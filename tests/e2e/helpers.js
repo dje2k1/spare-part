@@ -67,9 +67,9 @@ export async function chooseProfile(page, name, depot) {
   await page.locator('[data-action="login.user"]', { hasText: name }).click();
 }
 
-/** Connexion : dépôt et profil si nécessaire, puis PIN. */
-export async function login(page, { name = 'Administrateur', pin = '1234', depot, keepBriefing = false } = {}) {
-  await page.goto('./');
+/** Connexion : dépôt et profil si nécessaire, puis PIN. `stay` : sur la page déjà ouverte, sans la recharger. */
+export async function login(page, { name = 'Administrateur', pin = '1234', depot, keepBriefing = false, stay = false } = {}) {
+  if (!stay) await page.goto('./');
   await chooseProfile(page, name, depot);
   for (const d of pin) await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();

@@ -105,9 +105,11 @@ async function registerWorker() {
       w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
     });
     // Rechargement seulement lors d'une MISE À JOUR : la toute première installation prend le contrôle sans interrompre l'utilisateur.
-    let reloading = false;
-    const hadController = Boolean(navigator.serviceWorker.controller);
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+    let held = Boolean(navigator.serviceWorker.controller), reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (held && !reloading) { reloading = true; location.reload(); }
+      held = true; // la suivante sera une mise à jour, même si cette page date de la première visite
+    });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   } catch (err) {
     console.warn('Service worker non enregistré :', err);

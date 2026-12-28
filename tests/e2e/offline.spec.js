@@ -33,20 +33,22 @@ test('le manifeste et les icônes sont servis, scope et start_url sous le sous-c
   for (const i of m.icons) expect((await request.get(new URL(i.src, new URL(href, page.url())).href)).status(), i.src).toBe(200);
 });
 
-test('mise à jour : bandeau proposé (jamais imposé), puis rechargement sur la nouvelle version', async ({ page, context }) => {
+for (const first of [false, true]) test(`mise à jour${first ? ' dès la première visite' : ''} : bandeau proposé (jamais imposé), puis rechargement sur la nouvelle version`, async ({ page, context }) => {
   await seedDemo(page);
   await page.goto('./');
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 15_000 }).toBe('activated');
-  await page.reload();
+  if (!first) await page.reload();
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
-  await login(page);
+  await login(page, { stay: first });
 
   // Le serveur publie « 9.9.9 » (cookie lu par tests/serve.js) : le service worker change, une nouvelle version s'installe.
   await context.addCookies([{ name: 'swv', value: '9.9.9', url: page.url() }]);
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
   await expect(page.locator('.banner', { hasText: 'nouvelle version' })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('#view')).toBeVisible(); // pas de rechargement imposé : la session est intacte
+  await page.evaluate(() => { window.before = true; });
   await page.getByRole('button', { name: 'Mettre à jour' }).click();
+  await expect.poll(() => page.evaluate(() => window.before ?? 'rechargée').catch(() => ''), { timeout: 15_000 }).toBe('rechargée');
   // l'ancien cache est supprimé à l'activation ; la page se recharge seule (le contexte peut disparaître pendant le sondage)
   await expect.poll(() => page.evaluate(async () => (await caches.keys()).sort().join(',')).catch(() => ''), { timeout: 15_000 }).toBe('mode-stock-9.9.9');
   await expect(page.locator('#login, #app').first()).toBeVisible();
