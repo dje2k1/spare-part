@@ -53,7 +53,7 @@ function render() {
   const lead = d.kind === 'central' ? `délai fournisseur (fiche fournisseur, sinon ${s.leadDaysSupplier} j)` : `délai de livraison de l'entrepôt (${measuredLeadDays(db(), d.id) ?? s.leadDaysInternal} j${measuredLeadDays(db(), d.id) ? ', mesuré' : ', réglage'})`;
   const changed = proposals({ changedOnly: true, q: '' }).length;
   return html`<section>
-    ${pageHead({ eyebrow: 'Pilotage', title: 'Seuils intelligents', sub: d.name })}
+    ${pageHead({ title: 'Seuils intelligents', sub: d.name })}
     <div class="pad stack">
       <details class="explain"><summary>${icon('info', 'i--sm')} Comment sont calculés les seuils ?</summary>
         <p><strong>Seuil</strong> = consommation pendant le ${lead} + stock de sécurité (niveau de service ${s.serviceLevel} % sur la variabilité de la consommation).</p>

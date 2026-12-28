@@ -147,7 +147,7 @@ function renderJob(r) {
 }
 
 export const jobRoute = {
-  title: 'Réparation', back: true, perm: 'job', render: renderJob,
+  title: 'Réparation', back: true, perm: 'job', awake: true, render: renderJob,
   mount() { stopWedge?.(); stopWedge = listenWedge((code) => { if (current()?.job.status === 'open') pickCode('job', code); }); },
   unmount() { stopWedge?.(); stopWedge = null; resetPicker('job'); },
 };

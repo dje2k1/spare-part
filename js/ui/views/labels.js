@@ -129,7 +129,7 @@ function addEan(scanned) {
 
 export const labelsRoute = {
   title: 'Étiquettes', back: true, perm: 'labels', refresh: 'none',
-  render: () => html`<section>${pageHead({ eyebrow: 'Impression', title: 'Étiquettes', sub: depot().name })}<div id="labels-body" class="pad stack"></div></section>`,
+  render: () => html`<section>${pageHead({ title: 'Étiquettes', sub: depot().name })}<div id="labels-body" class="pad stack"></div></section>`,
   mount() { paint(); stopWedge?.(); stopWedge = listenWedge((code) => { L.tab = 'articles'; addEan(code); }); },
   unmount() { stopWedge?.(); stopWedge = null; },
 };

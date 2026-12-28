@@ -8,7 +8,7 @@ import { can } from './auth.js';
 import { stockOf } from './queries.js';
 import { isCode } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
-import { toInt } from '../lib/text.js';
+import { toInt, plural } from '../lib/text.js';
 
 const DAY = 86_400_000;
 
@@ -57,6 +57,30 @@ export function eanOf(v) {
   const s = String(v ?? '').trim();
   if (!isCode(s)) fail('Code invalide : 8 à 14 chiffres attendus.');
   return s;
+}
+
+/** Pièces {ean, qty} validées : connues du catalogue, quantités d'un même code additionnées. */
+export function readParts(db, raw, max, { allowZero = false } = {}) {
+  list(raw, max, 'pièces');
+  const out = new Map();
+  for (const r of raw) {
+    const l = obj(r);
+    const ean = eanOf(l.ean);
+    const a = own(db.articles, ean);
+    if (!a) fail(`Pièce ${ean} inconnue du catalogue.`, 'notfound');
+    const qty = allowZero ? qty0(l.qty) : qtyOf(l.qty);
+    const known = out.get(ean);
+    if (known) known.qty = allowZero ? qty : qtyOf(known.qty + qty);
+    else out.set(ean, { ean, name: a.name, qty, instead: typeof l.instead === 'string' ? l.instead : '' });
+  }
+  return [...out.values()];
+}
+/** Le dépôt a-t-il de quoi sortir toutes ces pièces ? Sinon, un seul message dit lesquelles manquent. */
+export function needStock(db, depotId, parts) {
+  const short = parts.map((l) => ({ ...l, cur: stockOf(db, depotId, l.ean) })).filter((l) => l.cur < l.qty);
+  if (!short.length) return;
+  const more = short.length - 3;
+  fail(`Stock insuffisant : ${short.slice(0, 3).map((l) => `${l.name} (${l.cur} en stock, ${l.qty} demandée${l.qty > 1 ? 's' : ''})`).join(' ; ')}${more > 0 ? ` et ${plural(more, 'autre pièce', 'autres pièces')}` : ''}.`, 'short');
 }
 
 /**

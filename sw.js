@@ -4,7 +4,7 @@
 // l'utilisateur (bandeau « Mettre à jour ») au lieu d'être imposée en pleine saisie.
 //
 // ⚠ La liste PRECACHE est générée : `npm run sw` (vérifiée par tests/unit/pwa.test.js).
-const VERSION = '3.3.0-cafdd958';
+const VERSION = '3.3.0-d76071da';
 const CACHE = `mode-stock-${VERSION}`;
 
 // <PRECACHE>
@@ -51,6 +51,7 @@ const PRECACHE = [
   'js/lib/qr.js',
   'js/lib/text.js',
   'js/main.js',
+  'js/ui/awake.js',
   'js/ui/briefing.js',
   'js/ui/codebar.js',
   'js/ui/components.js',
@@ -62,6 +63,7 @@ const PRECACHE = [
   'js/ui/keypad.js',
   'js/ui/keys.js',
   'js/ui/look.js',
+  'js/ui/lot.js',
   'js/ui/menu.js',
   'js/ui/more.js',
   'js/ui/morph.js',

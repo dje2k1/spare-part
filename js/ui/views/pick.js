@@ -82,9 +82,9 @@ function render(r) {
   init(r.rest[0]);
   const o = order();
   if (!o || o.kind !== 'internal' || !(o.status === 'submitted' || o.status === 'picking')) {
-    return html`<section>${pageHead({ eyebrow: 'Préparation', title: 'Commande indisponible' })}${emptyState({ icon: 'box', title: o ? 'Cette commande n\'est plus à préparer' : 'Commande introuvable', text: 'Elle a peut-être été expédiée ou annulée depuis un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/orders">Voir les commandes</a>` })}</section>`;
+    return html`<section>${pageHead({ title: 'Commande indisponible' })}${emptyState({ icon: 'box', title: o ? 'Cette commande n\'est plus à préparer' : 'Commande introuvable', text: 'Elle a peut-être été expédiée ou annulée depuis un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/orders">Voir les commandes</a>` })}</section>`;
   }
-  return html`<section>${pageHead({ eyebrow: 'Préparation', title: `${orderLabel(o)} · ${db().depots[o.depotId]?.name ?? '—'}`, sub: `Envoyée ${fmtRelative(o.submittedAt)}${o.submittedBy ? ` par ${o.submittedBy}` : ''}` })}<div id="pick-body"></div></section>`;
+  return html`<section>${pageHead({ title: `${orderLabel(o)} · ${db().depots[o.depotId]?.name ?? '—'}`, sub: `Envoyée ${fmtRelative(o.submittedAt)}${o.submittedBy ? ` par ${o.submittedBy}` : ''}` })}<div id="pick-body"></div></section>`;
 }
 
 function onCode(code) {
@@ -102,7 +102,7 @@ function onCode(code) {
 }
 
 export const pickRoute = {
-  title: 'Préparation', back: true, nav: null, perm: 'order.fulfil', refresh: 'none', render,
+  title: 'Préparation', back: true, nav: null, perm: 'order.fulfil', refresh: 'none', awake: true, render,
   mount() {
     const o = order();
     if (o && o.status === 'submitted') {

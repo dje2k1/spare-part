@@ -48,7 +48,7 @@ function render() {
   const d = depot();
   const central = centralDepot(db());
   if (!central) {
-    return html`<section>${pageHead({ eyebrow: 'Commande', title: 'Panier' })}${emptyState({ icon: 'store', title: 'Aucun entrepôt central', text: 'Un administrateur doit désigner l\'entrepôt central (Administration → Dépôts) avant de pouvoir commander.' })}</section>`;
+    return html`<section>${pageHead({ title: 'Panier' })}${emptyState({ icon: 'store', title: 'Aucun entrepôt central', text: 'Un administrateur doit désigner l\'entrepôt central (Administration → Dépôts) avant de pouvoir commander.' })}</section>`;
   }
   const o = draft();
   const lines = o?.lines ?? [];
@@ -56,7 +56,7 @@ function render() {
   const sugg = reorderList(db(), d.id, { withDraft: true });
   const units = lines.reduce((n, l) => n + l.qty, 0);
   return html`<section class="cart">
-    ${pageHead({ eyebrow: 'Commande à l\'entrepôt', title: 'Panier', sub: `${d.name} → ${central.name}` })}
+    ${pageHead({ title: 'Panier', sub: `${d.name} → ${central.name}` })}
     <div class="pad stack">
       ${sugg.length ? html`<div class="card card--gold suggest">
         <div class="flex flex--between"><strong>${plural(sugg.length, 'pièce')} à commander</strong><button type="button" class="btn btn--primary btn--sm" data-action="cart.addall">${icon('plus', 'i--sm')}Tout ajouter</button></div>

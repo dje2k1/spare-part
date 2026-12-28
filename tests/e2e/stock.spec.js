@@ -118,19 +118,27 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
     await expect(page.locator('#sheet .row').first()).toBeVisible();
   });
 
-  test('transfert reçu : le stock du dépôt de destination augmente', async ({ page }) => {
+  test('colis reçu : une pièce à part, puis tout le reste d\'un geste ; le stock de destination augmente', async ({ page }) => {
     const before = await db(page);
-    const t = Object.values(before.transfers).find((x) => x.status === 'pending' && x.toDepotId === Object.values(before.depots).find((d) => d.code === 'DEP-01').id);
-    const was = stockOf(before, 'Paris', t.ean);
+    const paris = Object.values(before.depots).find((d) => d.code === 'DEP-01').id;
+    const sent = Object.values(before.transfers).filter((x) => x.status === 'pending' && x.toDepotId === paris);
+    expect(sent.length).toBe(3);
     await go(page, '#/transfers');
-    await expect(page.locator('.tr-card')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Réceptionner' }).click();
-    await expect(toastText(page)).toContainText(/reçu|Réception/i);
+    await expect(page.locator('.tr-card')).toHaveCount(1); // un colis, pas trois transferts
+    await expect(page.locator('.tr-card')).toContainText('Colis de 3 références');
+    await page.getByRole('button', { name: `Réceptionner seulement ${sent[0].name}` }).click();
+    await expect(toastText(page)).toContainText(`${sent[0].name} reçu`);
+    await expect(page.locator('.tr-card')).toContainText('Colis de 2 références');
+    await page.getByRole('button', { name: 'Tout réceptionner' }).click();
+    await expect(toastText(page).last()).toContainText('Colis réceptionné');
+    await expect(page.locator('.tr-card')).toHaveCount(0);
     const after = await db(page);
-    expect(stockOf(after, 'Paris', t.ean)).toBe(was + t.qty);
-    expect(after.transfers[t.id].status).toBe('done');
+    for (const t of sent) {
+      expect(stockOf(after, 'Paris', t.ean)).toBe(stockOf(before, 'Paris', t.ean) + t.qty);
+      expect(after.transfers[t.id].status).toBe('done');
+    }
     const badge = Number(await page.locator('#orders-count').innerText().catch(() => '0')) || 0;
-    expect(badge).toBe(Object.values(after.orders).filter((o) => o.depotId === t.toDepotId && o.status === 'shipped').length, 'pastille : livraisons restant à réceptionner');
+    expect(badge).toBe(Object.values(after.orders).filter((o) => o.depotId === paris && o.status === 'shipped').length, 'pastille : livraisons restant à réceptionner');
   });
 
   test('journal : filtres par type et recherche, onglet audit réservé aux responsables', async ({ page }) => {

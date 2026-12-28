@@ -28,7 +28,7 @@ const total = (o) => o.lines.reduce((s, l) => s + l.qty * (l.price ?? 0), 0);
 // ── Liste ──
 function renderList(r) {
   const d = depot();
-  if (d.kind !== 'central') return html`<section>${pageHead({ eyebrow: 'Achats', title: 'Commandes fournisseurs' })}${emptyState({ icon: 'store', title: 'Réservé à l\'entrepôt central', text: 'Les ateliers commandent à l\'entrepôt (menu Commandes).' })}</section>`;
+  if (d.kind !== 'central') return html`<section>${pageHead({ title: 'Commandes fournisseurs' })}${emptyState({ icon: 'store', title: 'Réservé à l\'entrepôt central', text: 'Les ateliers commandent à l\'entrepôt (menu Commandes).' })}</section>`;
   const t = r.params.get('tab');
   if (['buy', 'drafts', 'open', 'past'].includes(t)) PU.tab = t;
   const ov = purchaseOverview(db(), d.id);
@@ -60,7 +60,7 @@ function renderList(r) {
     past: ov.past.length ? html`<ul class="list">${ov.past.slice(0, 60).map(row)}</ul>` : emptyState({ icon: 'clock', title: 'Aucun historique' }),
   }[PU.tab];
   return html`<section>
-    ${pageHead({ eyebrow: 'Achats', title: 'Commandes fournisseurs', sub: d.name, actions: can('supplier.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/suppliers">${icon('store', 'i--sm')}Fournisseurs</a>` : '' })}
+    ${pageHead({ title: 'Commandes fournisseurs', sub: d.name, actions: can('supplier.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/suppliers">${icon('store', 'i--sm')}Fournisseurs</a>` : '' })}
     <div class="pad">${segmented({ action: 'pu.tab', value: PU.tab, items, label: 'Commandes fournisseurs' })}</div>${content}</section>`;
 }
 
@@ -78,12 +78,12 @@ function editLine(o, l) {
 
 function renderOne(r) {
   const o = db().orders[r.rest[0]];
-  if (!o || o.kind !== 'supplier') return html`<section>${pageHead({ eyebrow: 'Achats', title: 'Commande introuvable' })}${emptyState({ icon: 'file', title: 'Commande introuvable', action: html`<a class="btn btn--secondary btn--sm" href="#/purchases">Retour</a>` })}</section>`;
+  if (!o || o.kind !== 'supplier') return html`<section>${pageHead({ title: 'Commande introuvable' })}${emptyState({ icon: 'file', title: 'Commande introuvable', action: html`<a class="btn btn--secondary btn--sm" href="#/purchases">Retour</a>` })}</section>`;
   const s = supplierOf(o);
   const draft = o.status === 'draft' && can('purchase.manage');
   const open = o.status === 'sent' || o.status === 'partial';
   return html`<section>
-    ${pageHead({ eyebrow: o.no ? orderLabel(o) : 'Brouillon', title: s?.name ?? '—', sub: `${plural(o.lines.length, 'ligne')} · ${fmtEur(total(o))}${o.sentAt ? ` · envoyée le ${fmtDateTime(o.sentAt)}` : ''}` })}
+    ${pageHead({ title: s?.name ?? '—', sub: `${o.no ? orderLabel(o) : 'Brouillon'} · ${plural(o.lines.length, 'ligne')} · ${fmtEur(total(o))}${o.sentAt ? ` · envoyée le ${fmtDateTime(o.sentAt)}` : ''}` })}
     <div class="pad pad--tight">${statusPill(o)}</div>
     ${draft ? html`<div class="pad stack">${codeBar({ id: 'po-q', placeholder: 'Ajouter une pièce (scan ou nom)', submit: 'pu.find', input: 'pu.search' })}<div id="po-results"></div></div>
       <ul class="list" data-flip>${o.lines.map((l) => editLine(o, l))}</ul>
@@ -114,7 +114,7 @@ function renderSuppliers() {
   const list = Object.values(db().suppliers).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const count = (id) => Object.values(db().articles).filter((a) => a.supplierId === id).length;
   return html`<section>
-    ${pageHead({ eyebrow: 'Achats', title: 'Fournisseurs', actions: html`<button type="button" class="btn btn--primary btn--sm" data-action="pu.supplier" data-id="">${icon('plus', 'i--sm')}Fournisseur</button>` })}
+    ${pageHead({ title: 'Fournisseurs', actions: html`<button type="button" class="btn btn--primary btn--sm" data-action="pu.supplier" data-id="">${icon('plus', 'i--sm')}Fournisseur</button>` })}
     ${list.length ? html`<ul class="list">${list.map((s) => html`<li><button type="button" class="row" data-action="pu.supplier" data-id="${s.id}"><span class="row__body"><span class="row__title">${s.name}</span>
       <span class="row__meta">${[s.email, s.phone, s.leadDays != null ? `délai ${s.leadDays} j` : ''].filter(Boolean).join(' · ') || '—'}</span></span>
       <span class="row__trail"><span class="row__sub">${plural(count(s.id), 'article')}</span></span></button></li>`)}</ul>`

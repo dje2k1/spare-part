@@ -148,7 +148,6 @@ a.ligne:active { transform: scale(0.995); }
 .camsheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 .camsheet .scanner { aspect-ratio: 1 / 1; max-height: 60dvh; }
 .camsheet__last { min-height: 1.5em; text-align: center; font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.06em; font-weight: 650; color: var(--ink-2); }
-.scan__find-hint { display: flex; gap: var(--s2); align-items: flex-start; font-size: var(--fs-sm); padding: var(--s2) 0; }
 
 /* ── Lignes de travail : la quantité passe sous le nom quand la place manque ── */
 .row--compact { min-height: 4rem; padding: var(--s3) var(--s4); gap: var(--s2) var(--s3); }
@@ -175,8 +174,8 @@ a.ligne:active { transform: scale(0.995); }
 /* Emplacement à prélever : plaque de rue */
 .pick-loc { flex: none; min-width: 4.5rem; padding: 0.35rem 0.55rem; border-radius: var(--r-xs); background: var(--brand-fill); color: #fff; box-shadow: inset 0 0 0 1.5px var(--brand-fill), inset 0 0 0 2.5px rgba(255, 255, 255, 0.82); font-size: var(--fs-sm); font-weight: 750; font-stretch: 82%; letter-spacing: 0.05em; text-align: center; font-variant-numeric: tabular-nums; }
 
-.sticky-action { position: sticky; bottom: calc(var(--dock) + var(--s2)); z-index: 30; padding: var(--s3) var(--s4); background: linear-gradient(to top, var(--bg) 70%, transparent); }
-body.no-tabbar .sticky-action { bottom: calc(var(--safe-b) + var(--s2)); }
+.sticky-action { position: sticky; bottom: var(--dock); z-index: 30; padding: var(--s4) var(--s4) calc(var(--s3) + var(--s2)); background: linear-gradient(to top, var(--bg) 80%, transparent); }
+body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + var(--s4)); }
 .sticky-action .btn { min-height: 3.5rem; font-size: var(--fs-base); border-radius: var(--r-lg); }
 
 /* ── Commandes ── */

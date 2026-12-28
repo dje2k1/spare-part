@@ -58,7 +58,7 @@ test.describe('scan continu', () => {
     await expect(page.locator('.scan-card')).toBeVisible(); // la fiche reste ouverte pour corriger
   });
 
-  test('stock consommé entre-temps dans un autre onglet : refus avec message clair, rien ne change', async ({ page }) => {
+  test('stock consommé entre-temps dans un autre onglet : la fiche ouverte se met à jour, la sortie est bloquée', async ({ page }) => {
     const data = await db(page);
     const art = stockedArticle(data, 'Paris', 2);
     const was = stockOf(data, 'Paris', art.ean);
@@ -75,10 +75,10 @@ test.describe('scan continu', () => {
     await other.locator('.scan-card__go').click();
     await expect(other.locator('.toast__text').last()).toContainText(`−1 × ${art.name}`);
     await other.close();
-    await page.locator('.scan-card__go').click();
-    await expect(toastText(page)).toContainText('Stock insuffisant');
+    await expect(page.locator('#scan-over')).toContainText(`Stock insuffisant : ${was - 1} disponible`);
+    await expect(page.locator('.scan-card__go')).toBeDisabled();
+    await expect(page.locator('[name=qty]')).toHaveValue(String(was)); // la quantité choisie n'est pas changée dans le dos de la personne
     expect(stockOf(await db(page), 'Paris', art.ean)).toBe(was - 1);
-    await expect(page.locator('.scan-card')).toBeVisible();
   });
 
   test('pièce inconnue : création avec l\'entrée (nom, famille, rangement)', async ({ page }) => {

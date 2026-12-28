@@ -324,6 +324,20 @@ export function articlesAt(db, depotId, locId) {
 // ── Transferts ──
 export const pendingIncoming = (db, depotId) => Object.values(db.transfers).filter((t) => t.status === 'pending' && t.toDepotId === depotId);
 export const pendingOutgoing = (db, depotId) => Object.values(db.transfers).filter((t) => t.status === 'pending' && t.fromDepotId === depotId);
+/** Transferts réunis par colis, dans l'ordre reçu (un transfert isolé est son propre colis). */
+export function parcels(rows) {
+  const by = new Map();
+  for (const t of rows) {
+    const id = t.batchId || t.id;
+    const p = by.get(id) ?? { id, batchId: t.batchId ?? '', rows: [], units: 0 };
+    p.rows.push(t);
+    p.units += t.qty;
+    by.set(id, p);
+  }
+  return [...by.values()];
+}
+/** Nombre de colis attendus d'autres dépôts. */
+export const incomingParcels = (db, depotId) => parcels(pendingIncoming(db, depotId)).length;
 
 export function transferOverview(db, depotId, now = new Date()) {
   const mine = Object.values(db.transfers).filter((t) => t.fromDepotId === depotId || t.toDepotId === depotId);

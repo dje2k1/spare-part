@@ -73,10 +73,10 @@ function render(r) {
   init(r.rest[0]);
   const o = order();
   const valid = o && ((o.kind === 'internal' && o.status === 'shipped') || (o.kind === 'supplier' && (o.status === 'sent' || o.status === 'partial')));
-  if (!valid) return html`<section>${pageHead({ eyebrow: 'Réception', title: 'Livraison introuvable' })}${emptyState({ icon: 'inbox', title: o ? 'Cette commande n\'attend pas de réception' : 'Commande introuvable', text: 'Elle a peut-être déjà été réceptionnée sur un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/orders">Voir les commandes</a>` })}</section>`;
+  if (!valid) return html`<section>${pageHead({ title: 'Livraison introuvable' })}${emptyState({ icon: 'inbox', title: o ? 'Cette commande n\'attend pas de réception' : 'Commande introuvable', text: 'Elle a peut-être déjà été réceptionnée sur un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/orders">Voir les commandes</a>` })}</section>`;
   const from = o.kind === 'supplier' ? db().suppliers[o.supplierId]?.name : db().depots[o.sourceId]?.name;
   const when = o.kind === 'supplier' ? `commandée ${fmtRelative(o.sentAt)}` : `expédiée ${fmtRelative(o.shippedAt)}${o.shippedBy ? ` par ${o.shippedBy}` : ''}`;
-  return html`<section>${pageHead({ eyebrow: 'Réception', title: orderLabel(o), sub: `${from ?? '—'} · ${when}` })}<div id="recv-body"></div></section>`;
+  return html`<section>${pageHead({ title: orderLabel(o), sub: `${from ?? '—'} · ${when}` })}<div id="recv-body"></div></section>`;
 }
 
 function onCode(code) {
@@ -95,7 +95,7 @@ function onCode(code) {
 }
 
 export const receiveRoute = {
-  title: 'Réception', back: true, nav: null, refresh: 'none', render,
+  title: 'Réception', back: true, nav: null, refresh: 'none', awake: true, render,
   mount() { paint(); stopWedge?.(); stopWedge = listenWedge(onCode); },
   unmount() { stopWedge?.(); stopWedge = null; R.id = null; },
 };

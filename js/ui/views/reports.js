@@ -16,7 +16,7 @@ function render() {
   const r = weeklyReport(db(), depot().id, new Date(), { days: RP.days });
   const max = Math.max(1, ...r.top.map((t) => t.units));
   return html`<section>
-    ${pageHead({ eyebrow: 'Pilotage', title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: `${depot().name} · du ${fmtDateTime(r.from)} au ${fmtDateTime(r.to)}`,
+    ${pageHead({ title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: `${depot().name} · du ${fmtDateTime(r.from)} au ${fmtDateTime(r.to)}`,
       actions: html`<button type="button" class="btn btn--secondary btn--sm" data-action="rp.print">${icon('printer', 'i--sm')}Imprimer</button>` })}
     <div class="pad pad--tight">${segmented({ action: 'rp.days', value: String(RP.days), label: 'Période', items: [{ value: '7', label: '7 jours' }, { value: '30', label: '30 jours' }] })}</div>
     <div class="kpis">

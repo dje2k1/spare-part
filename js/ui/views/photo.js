@@ -18,7 +18,7 @@ const PRIORITY = { high: ['pill--zero', 'Essentiel'], medium: ['pill--low', 'Cou
 const viaServer = () => state.serverMode && Boolean(serverConfig()?.ai);
 
 const render = () => html`<section>
-  ${pageHead({ eyebrow: 'Reconnaissance produit', title: 'Analyser une pièce', sub: 'Photographiez un article pour obtenir la liste de ses pièces détachées probables.' })}
+  ${pageHead({ title: 'Analyser une pièce', sub: 'Photographiez un article pour obtenir la liste de ses pièces détachées probables.' })}
   <div id="photo-body" class="pad stack"></div></section>`;
 
 function keyBox() {

@@ -15,37 +15,15 @@ import { can } from './auth.js';
 import { stockOf, levelOf, isLow, locCode } from './queries.js';
 import { intIn, plural } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, clean, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove,
+  fail, own, obj, need, depotFor, clean, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
 } from './ops-kit.js';
-
-/** Pièces {ean, qty} validées : connues du catalogue, quantités d'un même code additionnées. */
-function readParts(db, raw, max, { allowZero = false } = {}) {
-  list(raw, max, 'pièces');
-  const out = new Map();
-  for (const r of raw) {
-    const l = obj(r);
-    const ean = eanOf(l.ean);
-    const a = own(db.articles, ean);
-    if (!a) fail(`Pièce ${ean} inconnue du catalogue.`, 'notfound');
-    const qty = allowZero ? qty0(l.qty) : qtyOf(l.qty);
-    const known = out.get(ean);
-    if (known) known.qty = allowZero ? qty : qtyOf(known.qty + qty);
-    else out.set(ean, { ean, name: a.name, qty, instead: typeof l.instead === 'string' ? l.instead : '' });
-  }
-  return [...out.values()];
-}
 
 // ── Mouvements groupés ──
 /** Fait entrer ou sortir plusieurs pièces d'un coup. @returns {{batchId, lines, units}} */
 function moveParts(db, ctx, depot, { type, parts, reason = '', jobId = '' }) {
   if (!parts.length) fail('Ajoutez au moins une pièce.');
-  const short = [];
-  for (const l of parts) {
-    const cur = stockOf(db, depot.id, l.ean);
-    if (type === 'out' && cur < l.qty) short.push(`${l.name} (${cur} en stock, ${l.qty} demandée${l.qty > 1 ? 's' : ''})`);
-    if (type === 'in' && cur + l.qty > LIMITS.maxStock) fail('Stock maximal dépassé.');
-  }
-  if (short.length) fail(`Stock insuffisant : ${short.slice(0, 3).join(' ; ')}${short.length > 3 ? ` et ${plural(short.length - 3, 'autre pièce', 'autres pièces')}` : ''}.`, 'short');
+  if (type === 'out') needStock(db, depot.id, parts);
+  else if (parts.some((l) => stockOf(db, depot.id, l.ean) + l.qty > LIMITS.maxStock)) fail('Stock maximal dépassé.');
   const batchId = newId(ctx);
   const lines = parts.map((l) => {
     const a = db.articles[l.ean];

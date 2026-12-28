@@ -8,8 +8,13 @@ import { state, can } from './state.js';
 import { closeTransient } from './dialogs.js';
 import { toast } from './toast.js';
 import { enterSection } from './look.js';
+import { keepAwake } from './awake.js';
 
-/** @type {Record<string, {title:string|((r:object)=>string), nav?:string, back?:boolean, perm?:string, render:(r:object)=>import('../lib/text.js').SafeHtml, mount?:(root:HTMLElement,r:object)=>void, unmount?:()=>void, refresh?:'render'|'none'}>} */
+/**
+ * Un écran. `redirect` : autre adresse à ouvrir à la place ('' : aucune). `again` : son onglet, touché alors qu'il est déjà
+ * ouvert. `awake` : l'écran du téléphone reste allumé. `mount` est aussi appelé à chaque mise à jour (r.via === 'update').
+ * @type {Record<string, {title:string|((r:object)=>string), nav?:string, back?:boolean, perm?:string, awake?:boolean, redirect?:(r:object)=>string, again?:()=>void, render:(r:object)=>import('../lib/text.js').SafeHtml, mount?:(root:HTMLElement,r:object)=>void, unmount?:()=>void, refresh?:'render'|'none'}>}
+ */
 const routes = Object.create(null);
 let current = null;
 let currentDef = null;
@@ -51,7 +56,11 @@ function onLink(e) {
   if (!a) return;
   e.preventDefault();
   const hash = a.getAttribute('href');
-  if (hash === location.hash && a.closest('.tabbar')) { window.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' }); return; }
+  if (a.closest('.tabbar') && (hash === location.hash || (currentDef?.again && routes[parseHash(hash).name] === currentDef))) {
+    window.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' });
+    currentDef?.again?.();
+    return;
+  }
   origin = a;
   try { go(hash); } finally { origin = null; }
 }
@@ -102,9 +111,15 @@ export function render({ keepScroll = false } = {}) {
 }
 
 function renderNow({ keepScroll }) {
-  lastHash = location.hash;
-  const r = parseHash();
+  let r = parseHash();
   let def = routes[r.name];
+  const elsewhere = def?.redirect?.(r);
+  if (elsewhere) {
+    history.replaceState(history.state, '', `#/${elsewhere}${r.params.size ? `?${r.params}` : ''}`);
+    r = parseHash();
+    def = routes[r.name];
+  }
+  lastHash = location.hash;
   if (!def) { navigate('home', { replace: true }); return; }
   if (def.perm && !can(def.perm)) { toast('Accès réservé à un rôle supérieur.', { tone: 'error' }); navigate('home', { replace: true }); return; }
   const sameRoute = current && current.name === r.name && currentDef === def;
@@ -131,6 +146,7 @@ function renderNow({ keepScroll }) {
     setHtml(root, def.render(r));
   }
   def.mount?.(root, r);
+  keepAwake(Boolean(def.awake));
   document.body.classList.toggle('no-tabbar', def.nav === null);
   $('.topbar')?.classList.toggle('has-hero', Boolean(root.querySelector('.page-head, .hero')));
   if (!update) {
@@ -202,6 +218,7 @@ export function startRouter() {
 
 export function stopRouter() {
   currentDef?.unmount?.();
+  keepAwake(false);
   current = null; currentDef = null;
 }
 

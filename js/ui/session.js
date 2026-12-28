@@ -2,7 +2,7 @@
 import { state, store, run, depot, db, prefs } from './state.js';
 import { recordAuth } from '../core/ops.js';
 import { isIdle } from '../core/auth.js';
-import { pendingIncoming } from '../core/queries.js';
+import { incomingParcels } from '../core/queries.js';
 import { atelierOrders, centralQueue } from '../core/planning.js';
 import { $, setHtml, html, icon } from './dom.js';
 import { startRouter, stopRouter } from './router.js';
@@ -91,7 +91,7 @@ export function updateChrome() {
   chip.textContent = d.code || d.name;
   chip.title = d.name;
   // Pastille « Commandes » : ce qui attend une action dans ce dépôt
-  const n = d.kind === 'central' ? centralQueue(db(), d.id).toPrepare.length : atelierOrders(db(), d.id).toReceive.length + pendingIncoming(db(), d.id).length;
+  const n = d.kind === 'central' ? centralQueue(db(), d.id).toPrepare.length : atelierOrders(db(), d.id).toReceive.length + incomingParcels(db(), d.id);
   const count = $('#orders-count');
   count.hidden = n === 0;
   count.textContent = String(n);

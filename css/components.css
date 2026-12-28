@@ -133,6 +133,7 @@ button.row:active, a.row:active { background: var(--bg-sunken); }
 .row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.45rem; margin-top: 0.3rem; font-size: var(--fs-sm); color: var(--ink-3); overflow-wrap: anywhere; }
 span.row__meta { display: flex; }
 .row__trail { flex: none; text-align: right; }
+.row__trail > .row__qty + .pill { display: table; margin: 0.3rem 0 0 auto; }
 .row__qty { font-size: 1.625rem; font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
 .row__meta--ink { color: var(--ink-2); }
 .row > .i:last-child { flex: none; color: var(--ink-3); }

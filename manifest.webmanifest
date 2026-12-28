@@ -49,7 +49,7 @@
     {
       "name": "Rechercher une pièce",
       "short_name": "Rechercher",
-      "url": "./#/scan/find",
+      "url": "./#/search",
       "icons": [
         {
           "src": "icons/icon-192.png",

@@ -6,7 +6,7 @@ import { html, fmtInt, fmtLongDate, plural } from '../../lib/text.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
 import { state, db, depot, can, cached } from '../state.js';
-import { pendingIncoming, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
+import { incomingParcels, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
 import { atelierOrders, centralQueue, purchaseOverview, briefing, orderLabel } from '../../core/planning.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
 import { navigate } from '../router.js';
@@ -37,11 +37,11 @@ function tiles() {
     else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
   } else {
     const o = atelierOrders(db(), d.id);
-    const incoming = o.toReceive.length + pendingIncoming(db(), d.id).length;
+    const incoming = o.toReceive.length + incomingParcels(db(), d.id);
     const jobs = currentJobs(), ready = jobs.filter((v) => v.state === 'ready').length;
     out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
     out.push({ to: 'jobs', icon: 'wrench', fam: 'rose', title: 'Réparations', sub: ready ? plural(ready, 'prête à monter', 'prêtes à monter') : 'Pièces réservées', count: jobs.length, testid: 'tile-jobs' });
-    out.push({ to: o.toReceive.length === 1 && !pendingIncoming(db(), d.id).length ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
+    out.push({ to: o.toReceive.length === 1 && !incomingParcels(db(), d.id) ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
     if (can('order.request')) out.push({ to: 'order', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'À l\'entrepôt central', count: reorderList(db(), d.id, { withDraft: true }).length, testid: 'tile-order' });
     else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
   }
@@ -64,7 +64,7 @@ function heroStats(d, now) {
   const health = k.serviceRate; // même calcul que le tableau de bord : pièces suivies au-dessus de leur seuil
   const third = d.kind === 'central'
     ? { to: 'orders', value: centralQueue(db(), d.id).toPrepare.length, label: 'À préparer' }
-    : { to: 'orders', value: atelierOrders(db(), d.id).toReceive.length + pendingIncoming(db(), d.id).length, label: 'À recevoir' };
+    : { to: 'orders', value: atelierOrders(db(), d.id).toReceive.length + incomingParcels(db(), d.id), label: 'À recevoir' };
   return html`<div class="hstats">
     <a class="hstat" href="#/dashboard"><strong class="hstat__value num">${health}<small>%</small></strong><span class="hstat__label">Stock sain</span></a>
     <a class="hstat ${k.alerts ? 'is-alert' : ''}" href="#/articles?f=alert"><strong class="hstat__value num">${fmtInt(k.alerts)}</strong><span class="hstat__label">${k.alerts > 1 ? 'Alertes' : 'Alerte'}</span></a>

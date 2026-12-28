@@ -5,7 +5,7 @@
 import { html, fmtInt, fmtDateTime, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
 import { state, db, depot, can, run } from '../state.js';
-import { stockOf, pendingIncoming } from '../../core/queries.js';
+import { stockOf, incomingParcels } from '../../core/queries.js';
 import { atelierOrders, centralQueue, draftFor, orderLabel, orderUnits } from '../../core/planning.js';
 import { cancelOrder } from '../../core/ops-orders.js';
 import { ORDER_STATUS } from '../../core/config.js';
@@ -45,7 +45,7 @@ function render() {
 function renderAtelier(d) {
   const o = atelierOrders(db(), d.id);
   const draft = draftFor(db(), d.id);
-  const transfers = pendingIncoming(db(), d.id).length;
+  const transfers = incomingParcels(db(), d.id);
   O.tab ??= o.toReceive.length ? 'receive' : o.pending.length ? 'pending' : 'receive';
   const items = [
     { value: 'receive', label: 'À recevoir', badge: o.toReceive.length || '' },
@@ -59,7 +59,7 @@ function renderAtelier(d) {
     past: emptyState({ icon: 'clock', title: 'Aucun historique' }),
   }[O.tab];
   return html`<section>
-    ${pageHead({ eyebrow: 'Approvisionnement', title: 'Commandes', sub: `${d.name} ← ${Object.values(db().depots).find((x) => x.kind === 'central')?.name ?? 'aucun entrepôt central'}` })}
+    ${pageHead({ title: 'Commandes', sub: `${d.name} ← ${Object.values(db().depots).find((x) => x.kind === 'central')?.name ?? 'aucun entrepôt central'}` })}
     ${can('order.request') ? html`<div class="pad pad--tight"><a class="btn btn--primary btn--block" href="#/order" data-testid="new-order">${icon('cart')}${draft ? `Panier en cours · ${plural(draft.lines.length, 'ligne')}` : 'Nouvelle commande'}</a></div>` : ''}
     ${transfers ? html`<a class="banner banner--info banner--link" href="#/transfers">${icon('swap', 'i--sm')}<span class="banner__text">${plural(transfers, 'transfert')} d'un autre atelier à réceptionner</span>${icon('chevron', 'i--sm')}</a>` : ''}
     <div class="pad">${segmented({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}</div>
@@ -79,7 +79,7 @@ function renderCentral(d) {
   ];
   const list = { prepare: q.toPrepare, picking: q.picking, shipped: q.shipped, past: q.past.slice(0, 50) }[O.tab];
   return html`<section>
-    ${pageHead({ eyebrow: 'Entrepôt central', title: 'Commandes des ateliers', sub: d.name,
+    ${pageHead({ title: 'Commandes des ateliers', sub: d.name,
       actions: can('purchase.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/purchases">${icon('cart', 'i--sm')}Fournisseurs</a>` : '' })}
     ${chips({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}
     ${list.length ? html`<ul class="list">${list.map((x) => orderRow(x, { central: true }))}</ul>`

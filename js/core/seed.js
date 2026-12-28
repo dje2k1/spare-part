@@ -11,9 +11,9 @@ import { LIMITS } from './config.js';
 import { checkDigit } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
 import { localDay } from '../lib/text.js';
-import { stockOf, reorderList } from './queries.js';
+import { stockOf, reorderList, levelOf } from './queries.js';
 import { purchaseSuggestions, levelProposals } from './planning.js';
-import { moveStock, createTransfer, receiveTransfer, cancelTransfer, recordAuth } from './ops.js';
+import { moveStock, createTransfer, createParcel, receiveTransfer, cancelTransfer, recordAuth } from './ops.js';
 import { moveBatch, saveKit, saveJob, takeForJob, closeJob, linkEquivalent, countStock, settleCount } from './ops-work.js';
 import { setDraftLines, submitOrder, claimOrder, releaseOrder, shipOrder, receiveOrder, savePurchaseDraft, sendPurchase, receivePurchase, setLevels } from './ops-orders.js';
 
@@ -291,10 +291,18 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       const r = tryOp(() => setDraftLines(db, c, { lines: [{ ean: arts[4].ean, qty: 60 }, { ean: arts[7].ean, qty: 30 }, { ean: arts[15].ean, qty: 40 }] }));
       if (r?.orderId) tryOp(() => submitOrder(db, c, { id: r.orderId }));
     }
-    // Veille : Lyon envoie quelques pièces à Paris (transfert à réceptionner)
+    // Veille : Lyon envoie un colis de trois références à Paris (à réceptionner)
     if (day === SIM_DAYS - 1) {
-      const a = [...arts].sort((x, y) => stockOf(db, depots.lyon.id, y.ean) - stockOf(db, depots.lyon.id, x.ean))[0];
-      tryOp(() => createTransfer(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { ean: a.ean, qty: 8, toDepotId: depots.paris.id }));
+      const most = [...arts].sort((x, y) => stockOf(db, depots.lyon.id, y.ean) - stockOf(db, depots.lyon.id, x.ean)).slice(0, 3);
+      tryOp(() => createParcel(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { toDepotId: depots.paris.id, lines: most.map((a, i) => ({ ean: a.ean, qty: [8, 4, 6][i] })) }));
+    }
+    // Aujourd'hui : une production annulée laisse à Paris plus que son maximum de pièces qui manquent à Nice
+    if (last) {
+      for (const r of reorderList(db, depots.nice.id, { withDraft: true }).slice(0, 3)) {
+        const { max } = levelOf(db, depots.paris.id, r.article);
+        const over = max + 2 * r.article.pack - stockOf(db, depots.paris.id, r.article.ean);
+        if (over > 0) tryOp(() => moveStock(db, ctxFor(users['Julie Laurent'], depots.paris, tick(day)), { type: 'in', ean: r.article.ean, qty: over, reason: 'Retour atelier' }));
+      }
     }
     // 8. Quelques transferts entre ateliers
     if (day % 11 === 5) {

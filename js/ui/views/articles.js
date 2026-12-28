@@ -32,7 +32,7 @@ function render(r) {
   const fams = families(db());
   return html`
     <section>
-      ${pageHead({ eyebrow: 'Catalogue & stock', title: 'Articles', sub: `${plural(c.all, 'référence')} · ${depot().name}`,
+      ${pageHead({ title: 'Articles', sub: `${plural(c.all, 'référence')} · ${depot().name}`,
         actions: can('article.create') ? html`<button type="button" class="btn btn--primary btn--sm" data-action="articles.new">${icon('plus', 'i--sm')}Pièce</button>` : '' })}
       <div class="sticky-tools">
         <div class="searchbar">${icon('search')}<input class="input" type="search" id="articles-q" placeholder="Nom, code, famille, emplacement…" value="${A.q}" autocomplete="off" aria-label="Rechercher une pièce" data-input="articles.search"></div>
@@ -70,7 +70,7 @@ function renderReorder() {
   const total = rows.reduce((s, r) => s + r.cost, 0);
   return html`
     <section>
-      ${pageHead({ eyebrow: 'Réassort', title: 'À réapprovisionner', sub: rows.length ? `${plural(rows.length, 'référence')} sous le seuil · coût estimé ${fmtEur(total)}` : 'Tout est au-dessus des seuils.',
+      ${pageHead({ title: 'À réapprovisionner', sub: rows.length ? `${plural(rows.length, 'référence')} sous le seuil · coût estimé ${fmtEur(total)}` : 'Tout est au-dessus des seuils.',
         actions: rows.length ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="reorder.csv">${icon('download', 'i--sm')}CSV</button>` : '' })}
       ${rows.length ? html`<p class="pad muted">Quantité suggérée : jusqu'au stock maximum du dépôt (seuils du dépôt, sinon 2 × le seuil de la fiche), déduction faite de ce qui est déjà en route. Touchez une ligne pour ouvrir la fiche.</p><div class="list">${rows.map((r) => html`
         <button type="button" class="row" data-key="${r.article.ean}" data-action="article.open" data-ean="${r.article.ean}">

@@ -265,6 +265,7 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
       operator: str(t.operator, LIMITS.short), date: iso(t.date, nowIso), status,
     };
     if (safeId(t.operatorId)) tr.operatorId = t.operatorId;
+    if (safeId(t.batchId)) tr.batchId = t.batchId;
     for (const k of ['receivedBy', 'cancelledBy', 'note']) if (t[k]) tr[k] = str(t[k], LIMITS.name);
     for (const k of ['receivedDate', 'cancelledDate']) if (t[k]) tr[k] = iso(t[k], nowIso);
     out.transfers[tr.id] = tr;

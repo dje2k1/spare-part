@@ -120,7 +120,10 @@ function randomOp(db, rnd) {
   if (rnd() < 0.35) return randomWork(db, rnd, pick, eans, who);
   const r = rnd();
   if (r < 0.25) return ['moveStock', who, { type: rnd() < 0.5 ? 'in' : 'out', ean: pick(eans), qty: 1 + Math.floor(rnd() * 8) }];
-  if (r < 0.32) return ['createTransfer', who, { ean: pick(eans), qty: 1 + Math.floor(rnd() * 3), toDepotId: depot === IDS.paris ? IDS.lyon : IDS.paris }];
+  const other = depot === IDS.paris ? IDS.lyon : IDS.paris;
+  if (r < 0.29) return ['createTransfer', who, { ean: pick(eans), qty: 1 + Math.floor(rnd() * 3), toDepotId: other }];
+  if (r < 0.32) return ['createParcel', who, { toDepotId: other, lines: [1, 2].map(() => ({ ean: pick(eans), qty: 1 })) }];
+  if (r < 0.34) { const t = Object.values(db.transfers).find((x) => x.status === 'pending' && x.batchId); return t ? ['settleParcel', 'admin', { batchId: t.batchId, verdict: pick(['receive', 'refuse', 'cancel']) }] : null; }
   if (r < 0.38) { const t = pick(Object.values(db.transfers).filter((x) => x.status === 'pending')); return t ? [rnd() < 0.7 ? 'receiveTransfer' : 'cancelTransfer', 'admin', { id: t.id }] : null; }
   if (r < 0.50) return ['setDraftLines', who, { lines: [{ ean: pick(eans), qty: Math.floor(rnd() * 6) }] }];
   if (r < 0.58) { const d = orders.find((o) => o.status === 'draft'); return d ? ['submitOrder', 'admin', { id: d.id }] : null; }
@@ -167,7 +170,7 @@ test('propriété : 1 200 opérations aléatoires — l\'appareil qui applique l
   assert.ok(applied > 250 && refused > 10, `${applied} appliquées, ${refused} refusées`);
   for (const s of Object.values(server.stocks)) for (const q of Object.values(s)) assert.ok(Number.isInteger(q) && q >= 0);
   // Chaque opération de l'atelier a réussi au moins une fois : la propriété ne porte pas que sur des refus
-  for (const name of ['moveBatch', 'undoBatch', 'saveKit', 'deleteKit', 'saveJob', 'takeForJob', 'returnFromJob', 'closeJob', 'cancelJob', 'reopenJob', 'linkEquivalent', 'unlinkEquivalent', 'countStock', 'settleCount']) assert.ok(seen.has(name), `${name} jamais appliquée`);
+  for (const name of ['moveBatch', 'undoBatch', 'saveKit', 'deleteKit', 'saveJob', 'takeForJob', 'returnFromJob', 'closeJob', 'cancelJob', 'reopenJob', 'linkEquivalent', 'unlinkEquivalent', 'countStock', 'settleCount', 'createParcel', 'settleParcel']) assert.ok(seen.has(name), `${name} jamais appliquée`);
   // Comptabilité des dossiers : ce qu'un dossier dit avoir prélevé = ce que l'historique a sorti pour lui, retours déduits
   for (const job of Object.values(server.jobs)) {
     const net = new Map();

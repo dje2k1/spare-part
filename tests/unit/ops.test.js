@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as ops from '../../js/core/ops.js';
-import { stockOf, locCode, totalStock } from '../../js/core/queries.js';
+import { stockOf, locCode, totalStock, parcels } from '../../js/core/queries.js';
 import { LIMITS } from '../../js/core/config.js';
 import { isImageDataUrl } from '../../js/lib/image.js';
 import { NOW, IDS, EAN, FAKE_PIN, smallDb, ctxFor, expectOpError, prng } from './helpers.js';
@@ -210,6 +210,44 @@ test('transfert : seul son auteur ou un responsable peut annuler', () => {
   const t = ops.createTransfer(db, ctxFor(db, 'mgrParis'), { ean: EAN.zip, qty: 1, toDepotId: IDS.lyon }).transferId;
   expectOpError(() => ops.cancelTransfer(db, ctxFor(db, 'opParis'), t), /non autorisée/);
   assert.doesNotThrow(() => ops.cancelTransfer(db, ctxFor(db, 'mgrParis'), t));
+});
+
+// ── Colis (plusieurs pièces vers un même dépôt) ──
+test('colis : tout part ou rien ne part, puis tout arrive d\'un geste ; le groupe reste lisible dans le journal', () => {
+  const db = smallDb();
+  const julie = ctxFor(db, 'opParis');
+  const before = JSON.stringify(db);
+  expectOpError(() => ops.createParcel(db, julie, { toDepotId: IDS.lyon, lines: [{ ean: EAN.zip, qty: 4 }, { ean: EAN.button, qty: 9 }] }), /Bouton doré \(3 en stock, 9 demandées\)/);
+  for (const bad of [{ lines: [{ ean: EAN.zip, qty: 1 }] }, { toDepotId: IDS.paris, lines: [{ ean: EAN.zip, qty: 1 }] }, { toDepotId: IDS.lyon, lines: [] }, { toDepotId: IDS.lyon }, { toDepotId: IDS.lyon, lines: [{ ean: EAN.ghost, qty: 1 }] }, null]) expectOpError(() => ops.createParcel(db, julie, bad));
+  assert.equal(JSON.stringify(db), before, 'un refus ne laisse aucune trace');
+
+  const r = ops.createParcel(db, julie, { toDepotId: IDS.lyon, lines: [{ ean: EAN.zip, qty: 4 }, { ean: EAN.button, qty: 2 }, { ean: EAN.zip, qty: 1 }] });
+  assert.deepEqual([r.lines, r.units, r.to], [2, 7, 'Atelier Lyon']);
+  assert.deepEqual([stockOf(db, IDS.paris, EAN.zip), stockOf(db, IDS.paris, EAN.button)], [15, 1]);
+  assert.equal(stockOf(db, IDS.lyon, EAN.zip), 5, 'rien n\'arrive avant la réception');
+  assert.equal(parcels(Object.values(db.transfers)).length, 1);
+  expectOpError(() => ops.settleParcel(db, julie, { batchId: r.batchId, verdict: 'receive' }), /Accès refusé/); // pas son dépôt
+  expectOpError(() => ops.settleParcel(db, ctxFor(db, 'opLyon'), { batchId: r.batchId, verdict: 'constructor' }), /Décision invalide/);
+
+  ops.receiveTransfer(db, ctxFor(db, 'opLyon'), { id: r.transferIds[0] }); // une pièce à part, puis le reste
+  const rest = ops.settleParcel(db, ctxFor(db, 'opLyon'), { batchId: r.batchId, verdict: 'receive' });
+  assert.deepEqual(rest, { lines: 1, units: 2 });
+  assert.deepEqual([stockOf(db, IDS.lyon, EAN.zip), stockOf(db, IDS.lyon, EAN.button)], [10, 2]);
+  assert.ok(db.history.every((h) => h.batchId === r.batchId));
+  expectOpError(() => ops.settleParcel(db, ctxFor(db, 'opLyon'), { batchId: r.batchId, verdict: 'receive' }), /déjà traité/);
+});
+
+test('colis annulé par son auteur ou refusé par le destinataire : le stock revient en entier', () => {
+  for (const [who, verdict, status] of [['opParis', 'cancel', 'cancelled'], ['opLyon', 'refuse', 'refused']]) {
+    const db = smallDb();
+    const r = ops.createParcel(db, ctxFor(db, 'opParis'), { toDepotId: IDS.lyon, lines: [{ ean: EAN.zip, qty: 4 }, { ean: EAN.button, qty: 2 }] });
+    ops.settleParcel(db, ctxFor(db, who), { batchId: r.batchId, verdict });
+    assert.deepEqual([stockOf(db, IDS.paris, EAN.zip), stockOf(db, IDS.paris, EAN.button), stockOf(db, IDS.lyon, EAN.zip)], [20, 3, 5]);
+    assert.ok(Object.values(db.transfers).every((t) => t.status === status));
+  }
+  const db = smallDb();
+  const r = ops.createParcel(db, ctxFor(db, 'mgrParis'), { toDepotId: IDS.lyon, lines: [{ ean: EAN.zip, qty: 1 }] });
+  expectOpError(() => ops.settleParcel(db, ctxFor(db, 'opParis'), { batchId: r.batchId, verdict: 'cancel' }), /non autorisée/); // ni l'auteur, ni un responsable
 });
 
 // ── Inventaire ──

@@ -5,7 +5,7 @@
 // Appariement des éléments d'un même parent :
 //   - `data-key` (ou `id`) : retrouvé où qu'il soit — à poser sur les lignes d'une liste ;
 //   - sinon dans l'ordre, entre éléments de même nature (balise, première classe, nom de champ).
-// `data-keep` : contenu tenu par la vue elle-même (liste remplie après coup, canevas) — ses enfants ne sont pas touchés.
+// `data-keep` : contenu tenu par la vue elle-même (messages, vidéo) — ni ses enfants ni son style ne sont touchés.
 
 const keyOf = (el) => el.getAttribute('data-key') || el.id || '';
 
@@ -31,7 +31,7 @@ function morphNode(a, b) {
   if (!keep && a.isEqualNode(b)) return;
   const user = a.nodeName === 'DETAILS' ? 'open' : null; // un volet reste comme la personne l'a laissé
   for (const { name, value } of b.attributes) if (name !== user && a.getAttribute(name) !== value) a.setAttribute(name, value);
-  for (const { name } of [...a.attributes]) if (name !== user && !b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name } of [...a.attributes]) if (name !== user && !b.hasAttribute(name) && !(keep && name === 'style')) a.removeAttribute(name);
   if (!keep) morphChildren(a, b);
 }
 

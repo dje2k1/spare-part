@@ -12,10 +12,10 @@ import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
 import { locCode, stockOf, totalStock, levelOf, isLow } from './queries.js';
 import { isCode, nextInternalEan } from '../lib/ean.js';
 import { isImageDataUrl } from '../lib/image.js';
-import { toInt, intIn, toMoney } from '../lib/text.js';
+import { toInt, intIn, toMoney, plural } from '../lib/text.js';
 import { parse as parseCsv } from '../lib/csv.js';
 import {
-  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove,
+  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
 } from './ops-kit.js';
 
 /**
@@ -279,29 +279,72 @@ export function commitInventory(db, ctx, p) {
 }
 
 // ── Transferts ──
+// Un transfert = une pièce. Un colis = plusieurs transferts partis ensemble (même `batchId`) : ils se réceptionnent, se
+// refusent ou s'annulent d'un seul geste, ou pièce par pièce.
+function route(db, ctx, toDepotId) {
+  need(ctx, 'transfer.create');
+  const from = depotFor(db, ctx, ctx.depotId);
+  const to = own(db.depots, toDepotId);
+  if (!to) fail('Choisissez un dépôt destinataire.');
+  if (to.id === from.id) fail('Le dépôt destinataire doit être différent du dépôt source.');
+  return { from, to };
+}
+
+/** Départ d'une pièce : le stock est retiré tout de suite, et rendu si le transfert est annulé ou refusé. */
+function send(db, ctx, { from, to }, a, n, batchId = '') {
+  const left = stockOf(db, from.id, a.ean) - n;
+  setStock(db, from.id, a.ean, left);
+  addUsage(db, ctx, from.id, a.ean, n);
+  const tr = {
+    id: newId(ctx), ean: a.ean, name: a.name, qty: n, fromDepotId: from.id, fromDepotName: from.name, toDepotId: to.id, toDepotName: to.name,
+    operator: ctx.user.name, operatorId: ctx.user.id, date: ctx.now.toISOString(), status: 'pending', ...(batchId && { batchId }),
+  };
+  db.transfers[tr.id] = tr;
+  logMove(db, ctx, { ean: a.ean, name: a.name, type: 'transfer', qty: n, delta: -n, depotId: from.id, depotName: from.name, note: `→ ${to.name}`, transferId: tr.id, ...(batchId && { batchId }) });
+  return { transferId: tr.id, stock: left };
+}
+
 export function createTransfer(db, ctx, p) {
   const { qty, toDepotId } = obj(p);
   need(ctx, 'transfer.create');
   const ean = eanOf(obj(p).ean);
   const n = qtyOf(qty);
-  const from = depotFor(db, ctx, ctx.depotId);
-  const to = own(db.depots, toDepotId);
-  if (!to) fail('Choisissez un dépôt destinataire.');
-  if (to.id === from.id) fail('Le dépôt destinataire doit être différent du dépôt source.');
+  const way = route(db, ctx, toDepotId);
   const a = own(db.articles, ean);
   if (!a) fail('Article inconnu : créez-le avant de le transférer.', 'notfound');
-  const cur = stockOf(db, from.id, ean);
+  const cur = stockOf(db, way.from.id, ean);
   if (cur < n) fail(`Stock insuffisant pour le transfert : ${cur} disponible(s), ${n} demandé(s).`);
-  setStock(db, from.id, ean, cur - n);
-  addUsage(db, ctx, from.id, ean, n);
-  const tr = {
-    id: newId(ctx), ean, name: a.name, qty: n, fromDepotId: from.id, fromDepotName: from.name, toDepotId: to.id, toDepotName: to.name,
-    operator: ctx.user.name, operatorId: ctx.user.id, date: ctx.now.toISOString(), status: 'pending',
-  };
-  db.transfers[tr.id] = tr;
-  logMove(db, ctx, { ean, name: a.name, type: 'transfer', qty: n, delta: -n, depotId: from.id, depotName: from.name, note: `→ ${to.name}`, transferId: tr.id });
-  audit(db, ctx, 'transfer', `Transfert ${n} × ${a.name} → ${to.name}`, { ean, qty: n, fromDepot: from.name, toDepot: to.name }, from.id);
-  return { transferId: tr.id, stock: cur - n };
+  const done = send(db, ctx, way, a, n);
+  audit(db, ctx, 'transfer', `Transfert ${n} × ${a.name} → ${way.to.name}`, { ean, qty: n, fromDepot: way.from.name, toDepot: way.to.name }, way.from.id);
+  return done;
+}
+
+/** Colis : plusieurs pièces vers un même dépôt, tout part ou rien ne part. `{ toDepotId, lines: [{ean, qty}] }` */
+export function createParcel(db, ctx, p) {
+  const { toDepotId, lines } = obj(p);
+  const way = route(db, ctx, toDepotId);
+  const parts = readParts(db, lines, LIMITS.batchLines);
+  if (!parts.length) fail('Ajoutez au moins une pièce.');
+  needStock(db, way.from.id, parts);
+  const batchId = newId(ctx);
+  const transferIds = parts.map((l) => send(db, ctx, way, db.articles[l.ean], l.qty, batchId).transferId);
+  const units = parts.reduce((n, l) => n + l.qty, 0);
+  audit(db, ctx, 'transfer', `Colis de ${plural(parts.length, 'référence')}, ${plural(units, 'pièce')} → ${way.to.name}`, { batchId, lines: parts.length, qty: units, fromDepot: way.from.name, toDepot: way.to.name }, way.from.id);
+  return { batchId, transferIds, lines: parts.length, units, to: way.to.name };
+}
+
+const VERDICTS = { receive: ['Colis réceptionné', receiveOne], refuse: ['Colis refusé', giveBack], cancel: ['Colis annulé', giveBack] };
+/** Décision sur tout un colis (ce qui a déjà été traité pièce par pièce est ignoré). `{ batchId, verdict: 'receive'|'refuse'|'cancel' }` */
+export function settleParcel(db, ctx, p) {
+  const { batchId, verdict } = obj(p);
+  const [label, act] = own(VERDICTS, verdict) ?? fail('Décision invalide.');
+  const todo = typeof batchId === 'string' && batchId ? Object.values(db.transfers).filter((t) => t.batchId === batchId && t.status === 'pending') : [];
+  if (!todo.length) fail('Ce colis est déjà traité.');
+  for (const tr of todo) allowed(db, ctx, tr, verdict); // toutes les lignes, avant la première écriture
+  for (const tr of todo) act(db, ctx, tr, verdict);
+  const units = todo.reduce((n, t) => n + t.qty, 0);
+  audit(db, ctx, 'transfer', `${label} : ${plural(todo.length, 'référence')}, ${plural(units, 'pièce')} depuis ${todo[0].fromDepotName}`, { batchId, lines: todo.length, qty: units }, verdict === 'cancel' ? todo[0].fromDepotId : todo[0].toDepotId);
+  return { lines: todo.length, units };
 }
 
 function pendingTransfer(db, p) {
@@ -312,45 +355,67 @@ function pendingTransfer(db, p) {
   return tr;
 }
 
+/**
+ * Cette personne peut-elle décider du transfert, et la décision est-elle possible ? Rien n'est écrit ici.
+ *   receive, refuse : le dépôt destinataire ; cancel : l'expéditeur (son auteur, ou un responsable du dépôt source).
+ */
+function allowed(db, ctx, tr, verdict) {
+  if (verdict === 'cancel') {
+    depotFor(db, ctx, tr.fromDepotId);
+    if (tr.operatorId !== ctx.user.id) need(ctx, 'transfer.cancel');
+  } else {
+    need(ctx, 'transfer.receive');
+    depotFor(db, ctx, tr.toDepotId);
+  }
+  if (verdict === 'receive') {
+    if (stockOf(db, tr.toDepotId, tr.ean) + tr.qty > LIMITS.maxStock) fail('Stock maximal dépassé.');
+    if (!own(db.articles, tr.ean)) fail('Article supprimé du catalogue : réception impossible.');
+  } else if (!own(db.depots, tr.fromDepotId)) fail('Dépôt d\'origine supprimé : opération impossible.');
+}
+
+/** Arrivée au dépôt destinataire. @returns {number} stock après réception */
+function receiveOne(db, ctx, tr) {
+  const to = db.depots[tr.toDepotId];
+  const next = stockOf(db, to.id, tr.ean) + tr.qty;
+  setStock(db, to.id, tr.ean, next);
+  tr.status = 'done'; tr.receivedBy = ctx.user.name; tr.receivedDate = ctx.now.toISOString();
+  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_in', qty: tr.qty, delta: tr.qty, depotId: to.id, depotName: to.name, note: `← ${tr.fromDepotName}`, transferId: tr.id, ...(tr.batchId && { batchId: tr.batchId }) });
+  return next;
+}
+
+/** Transfert annulé ou refusé : le stock revient à la source. */
+function giveBack(db, ctx, tr, verdict) {
+  const from = db.depots[tr.fromDepotId];
+  setStock(db, from.id, tr.ean, Math.min(LIMITS.maxStock, stockOf(db, from.id, tr.ean) + tr.qty));
+  addUsage(db, ctx, from.id, tr.ean, -tr.qty, tr.date);
+  tr.status = verdict === 'cancel' ? 'cancelled' : 'refused'; tr.cancelledBy = ctx.user.name; tr.cancelledDate = ctx.now.toISOString();
+  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_cancel', qty: tr.qty, delta: tr.qty, depotId: from.id, depotName: from.name, note: returnNote(ctx, verdict), transferId: tr.id, ...(tr.batchId && { batchId: tr.batchId }) });
+}
+const returnNote = (ctx, verdict) => (verdict === 'cancel' ? 'Transfert annulé' : `Transfert refusé par ${ctx.user.name}`);
+
 export function receiveTransfer(db, ctx, p) {
   need(ctx, 'transfer.receive');
   const tr = pendingTransfer(db, p);
-  const to = depotFor(db, ctx, tr.toDepotId);
-  const cur = stockOf(db, to.id, tr.ean);
-  if (cur + tr.qty > LIMITS.maxStock) fail('Stock maximal dépassé.');
-  if (!own(db.articles, tr.ean)) fail('Article supprimé du catalogue : réception impossible.');
-  setStock(db, to.id, tr.ean, cur + tr.qty);
-  tr.status = 'done'; tr.receivedBy = ctx.user.name; tr.receivedDate = ctx.now.toISOString();
-  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_in', qty: tr.qty, delta: tr.qty, depotId: to.id, depotName: to.name, note: `← ${tr.fromDepotName}`, transferId: tr.id });
-  audit(db, ctx, 'transfer', `Réception ${tr.qty} × ${tr.name} depuis ${tr.fromDepotName}`, { ean: tr.ean, qty: tr.qty }, to.id);
-  return { stock: cur + tr.qty };
+  allowed(db, ctx, tr, 'receive');
+  const stock = receiveOne(db, ctx, tr);
+  audit(db, ctx, 'transfer', `Réception ${tr.qty} × ${tr.name} depuis ${tr.fromDepotName}`, { ean: tr.ean, qty: tr.qty }, tr.toDepotId);
+  return { stock };
 }
 
-function returnToSender(db, ctx, tr, status, note) {
-  const from = own(db.depots, tr.fromDepotId);
-  if (!from) fail('Dépôt d\'origine supprimé : opération impossible.');
-  const cur = stockOf(db, from.id, tr.ean);
-  setStock(db, from.id, tr.ean, Math.min(LIMITS.maxStock, cur + tr.qty));
-  addUsage(db, ctx, from.id, tr.ean, -tr.qty, tr.date);
-  tr.status = status; tr.cancelledBy = ctx.user.name; tr.cancelledDate = ctx.now.toISOString();
-  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_cancel', qty: tr.qty, delta: tr.qty, depotId: from.id, depotName: from.name, note, transferId: tr.id });
-  audit(db, ctx, 'transfer', `${note} : ${tr.qty} × ${tr.name}`, { ean: tr.ean, qty: tr.qty }, from.id);
+function endTransfer(db, ctx, p, verdict) {
+  const tr = pendingTransfer(db, p);
+  allowed(db, ctx, tr, verdict);
+  giveBack(db, ctx, tr, verdict);
+  audit(db, ctx, 'transfer', `${returnNote(ctx, verdict)} : ${tr.qty} × ${tr.name}`, { ean: tr.ean, qty: tr.qty }, tr.fromDepotId);
 }
 
 /** Annulation par l'expéditeur (son auteur, ou un responsable du dépôt source). Le stock revient à la source. */
-export function cancelTransfer(db, ctx, p) {
-  const tr = pendingTransfer(db, p);
-  depotFor(db, ctx, tr.fromDepotId);
-  if (tr.operatorId !== ctx.user.id) need(ctx, 'transfer.cancel');
-  returnToSender(db, ctx, tr, 'cancelled', 'Transfert annulé');
-}
+export const cancelTransfer = (db, ctx, p) => endTransfer(db, ctx, p, 'cancel');
 
 /** Refus par le destinataire (colis non reçu, erreur…). Le stock revient à la source. */
 export function refuseTransfer(db, ctx, p) {
   need(ctx, 'transfer.receive');
-  const tr = pendingTransfer(db, p);
-  depotFor(db, ctx, tr.toDepotId);
-  returnToSender(db, ctx, tr, 'refused', `Transfert refusé par ${ctx.user.name}`);
+  endTransfer(db, ctx, p, 'refuse');
 }
 
 // ── Emplacements (administration) ──

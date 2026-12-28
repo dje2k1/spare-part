@@ -26,12 +26,18 @@ function reflow(host, change) {
   }
 }
 
+const keyed = new Map(); // clé → fermeture du message affiché
+
+/** Referme le message affiché sous cette clé. */
+export const dismissToast = (key) => keyed.get(key)?.();
+
 /**
  * @param {string} message
- * @param {{tone?:'info'|'ok'|'error', ms?:number, action?:{label:string, run:()=>void}}} [opt]
+ * @param {{tone?:'info'|'ok'|'error', ms?:number, key?:string, action?:{label:string, run:()=>void}}} [opt]
+ *   `key` : ce message prend la place du précédent de même clé (gestes enchaînés : un seul « Annuler », le dernier)
  * @returns {() => void} fonction de fermeture
  */
-export function toast(message, { tone = 'info', ms, action } = {}) {
+export function toast(message, { tone = 'info', ms, key = '', action } = {}) {
   const host = document.getElementById('toasts');
   if (!host) return () => {};
   dockToasts();
@@ -49,6 +55,7 @@ export function toast(message, { tone = 'info', ms, action } = {}) {
     clearTimeout(timer);
     if (gone) return;
     gone = true;
+    if (keyed.get(key) === close) keyed.delete(key);
     const remove = () => reflow(host, () => el.remove());
     const from = el.style.transform || 'none';
     const out = animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : 'translateY(10px)', opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
@@ -60,6 +67,9 @@ export function toast(message, { tone = 'info', ms, action } = {}) {
     b.addEventListener('click', () => { close(); action.run(); });
     el.append(b);
   }
+  const last = keyed.get(key);
+  if (key) keyed.set(key, close);
+  last?.();
   reflow(host, () => {
     host.append(el);
     while (host.children.length > MAX) host.firstElementChild.remove();

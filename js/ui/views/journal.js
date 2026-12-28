@@ -33,7 +33,7 @@ function render() {
   const isMoves = J.tab === 'moves';
   return html`
     <section>
-      ${pageHead({ eyebrow: 'Traçabilité', title: 'Journal', sub: J.all && can('depot.any') ? 'Tous les dépôts' : depot().name,
+      ${pageHead({ title: 'Journal', sub: J.all && can('depot.any') ? 'Tous les dépôts' : depot().name,
         actions: can('export') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="journal.csv">${icon('download', 'i--sm')}CSV</button>` : '' })}
       <div class="sticky-tools">
         ${tabs ? html`<div class="pad pad--tight">${segmented({ action: 'journal.tab', value: J.tab, items: tabs, label: 'Journal' })}</div>` : ''}

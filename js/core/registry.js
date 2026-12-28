@@ -63,6 +63,8 @@ export const OPS = Object.freeze({
   reopenJob: work.reopenJob,
   linkEquivalent: work.linkEquivalent,
   unlinkEquivalent: work.unlinkEquivalent,
+  createParcel: stock.createParcel,
+  settleParcel: stock.settleParcel,
   countStock: work.countStock,
   settleCount: work.settleCount,
 });

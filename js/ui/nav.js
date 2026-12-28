@@ -1,7 +1,7 @@
 // Destinations de l'application, filtrées selon le rôle et le type de dépôt : une seule liste pour le menu « Plus », la
 // recherche et le rail des grands écrans.
 import { db, depot, can, cached } from './state.js';
-import { pendingIncoming } from '../core/queries.js';
+import { incomingParcels } from '../core/queries.js';
 import { openJobs, countPlan, gapsToSettle } from '../core/work.js';
 import { buildIndex } from '../core/search.js';
 
@@ -16,7 +16,7 @@ const ALL = [
   ['Stock', 'articles', 'box', 'Articles et stock', always, 'catalogue pièce liste'],
   ['Stock', 'scan/in', 'in', 'Entrée de stock', () => can('move'), 'ranger recevoir ajouter'],
   ['Stock', 'scan/out', 'out', 'Sortie de stock', () => can('move'), 'prélever consommer casse'],
-  ['Stock', 'transfers', 'swap', 'Transferts entre dépôts', always, 'envoyer recevoir atelier', () => pendingIncoming(db(), depot().id).length],
+  ['Stock', 'transfers', 'swap', 'Transferts entre dépôts', always, 'envoyer recevoir atelier', () => incomingParcels(db(), depot().id)],
   ['Stock', 'plan', 'map', 'Plan des emplacements', always, 'rack rayonnage étagère case'],
   ['Stock', 'inventory', 'clipboard', 'Inventaire guidé', () => can('inventory'), 'comptage complet signature'],
   ['Stock', 'labels', 'tag', 'Étiquettes', () => can('labels'), 'imprimer code-barres imprimante'],

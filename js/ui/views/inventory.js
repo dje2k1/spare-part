@@ -114,7 +114,7 @@ function paint() {
   if (input && I.phase === 'count') { input.focus({ preventScroll: true }); input.select?.(); }
 }
 
-const render = () => html`<section>${pageHead({ eyebrow: 'Comptage physique', title: 'Inventaire guidé', sub: depot().name })}<div id="inv-body" class="pad--x"></div></section>`;
+const render = () => html`<section>${pageHead({ title: 'Inventaire guidé', sub: depot().name })}<div id="inv-body" class="pad--x"></div></section>`;
 
 // ── Signature ──
 function initSig() {
@@ -142,7 +142,7 @@ const signatureData = () => {
 };
 
 export const inventoryRoute = {
-  title: 'Inventaire', back: true, perm: 'inventory', refresh: 'none', render,
+  title: 'Inventaire', back: true, perm: 'inventory', refresh: 'none', awake: true, render,
   mount: () => { I.phase = 'setup'; I.depotId = null; paint(); stopWedge?.(); stopWedge = listenWedge(countByScan); },
   unmount: () => { stopWedge?.(); stopWedge = null; },
 };

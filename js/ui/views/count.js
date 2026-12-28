@@ -19,6 +19,8 @@ const N = { more: 0, later: [], ean: null, qty: null, depotId: null }; // `qty` 
 let stopWedge = null;
 
 const plan = () => cached(`count:${N.more}`, () => countPlan(db(), depot().id, new Date(), { more: N.more }));
+/** Cette pièce fait-elle partie de celles à vérifier aujourd'hui ? */
+export const dueForCount = (ean) => cached('count:0', () => countPlan(db(), depot().id)).rows.some((r) => r.article.ean === ean);
 /** Pièces du jour ; celles qu'on a passées attendent la fin de la tournée. */
 function queue() {
   const { rows } = plan();
@@ -82,7 +84,7 @@ function render() {
 }
 
 export const countRoute = {
-  title: 'Comptage du jour', back: true, perm: 'count', render,
+  title: 'Comptage du jour', back: true, perm: 'count', awake: true, render,
   mount() { stopWedge?.(); stopWedge = listenWedge(onCode); },
   unmount() { stopWedge?.(); stopWedge = null; resetPicker('count'); N.qty = null; },
 };

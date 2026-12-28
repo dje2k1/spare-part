@@ -34,7 +34,7 @@ function render() {
   const lvl = (v) => (v === 0 ? 0 : Math.min(4, Math.ceil((v / (heat.max || 1)) * 4)));
   const multi = can('depot.any') && Object.keys(db().depots).length > 1;
   return html`<section>
-    ${pageHead({ eyebrow: 'Vue d\'ensemble', title: 'Tableau de bord', sub: d.name })}
+    ${pageHead({ title: 'Tableau de bord', sub: d.name })}
     <div class="pad pad--tight">${segmented({ action: 'dash.days', value: String(D.days), label: 'Période', items: [{ value: '7', label: '7 jours' }, { value: '30', label: '30 jours' }, { value: '90', label: '90 jours' }] })}</div>
     <div class="kpis">
       ${kpi({ label: 'Références', value: fmtInt(k.refs) })}

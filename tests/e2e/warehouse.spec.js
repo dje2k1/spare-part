@@ -64,9 +64,11 @@ test('scan : historique de la session, annulation après la disparition du toast
   await expect(page.locator('.recap')).toContainText('1 opération');
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); // le toast « Annuler » a disparu
   expect(stockAt(await db(page), art.ean)).toBe(was - 1);
-  await page.locator('.recap').getByRole('button', { name: 'Voir', exact: true }).click();
   const sheet = page.locator('#sheet[open]');
-  await expect(sheet).toContainText(art.name);
+  await expect(async () => { // (les touches sont ignorées 400 ms après une validation : un double appui n'ouvre rien)
+    await page.locator('.recap').getByRole('button', { name: 'Voir', exact: true }).click();
+    await expect(sheet).toContainText(art.name, { timeout: 500 });
+  }).toPass();
   await sheet.getByRole('button', { name: 'Annuler' }).click();
   await expect(sheet).toContainText('annulée');
   expect(stockAt(await db(page), art.ean)).toBe(was);

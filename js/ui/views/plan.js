@@ -18,7 +18,7 @@ function render() {
   const rate = m.total ? Math.round((m.occupied / m.total) * 100) : 0;
   return html`
     <section>
-      ${pageHead({ eyebrow: 'Plan d\'occupation', title: 'Emplacements', sub: d.name,
+      ${pageHead({ title: 'Emplacements', sub: d.name,
         actions: m.total && can('labels') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="plan.labels">${icon('printer', 'i--sm')}Étiquettes</button>` : '' })}
       ${multi ? html`<div class="pad"><select class="select" data-change="plan.depot" aria-label="Dépôt">${Object.values(db().depots).map((x) => html`<option value="${x.id}" ${x.id === d.id ? 'selected' : ''}>${x.name}</option>`)}</select></div>` : ''}
       ${m.total ? html`
