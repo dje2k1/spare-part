@@ -1,7 +1,7 @@
 // Accessibilité automatisée (axe-core, WCAG 2.1 A/AA) sur tous les écrans, thèmes clair et sombre.
 // Ne remplace pas un audit manuel (lecteur d'écran, zoom 200 %), mais attrape contrastes, noms, rôles, étiquettes.
 import { fileURLToPath } from 'node:url';
-import { test, expect, seedDemo, loginDemo, go, db, noCentral } from './helpers.js';
+import { test, expect, seedDemo, loginDemo, login, go, db, noCentral } from './helpers.js';
 import { audit } from './axe.js';
 
 /** Écrans par lots : chaque lot est un test, ils tournent en parallèle. */
@@ -91,6 +91,39 @@ for (const scheme of ['light', 'dark']) {
       await go(page, '#/purchases?tab=open');
       await page.locator('.order-row').first().click();
       await audit(page, 'livraison en retard');
+    });
+
+    test('livraison interne : tout est pris, partie, contrôlée, rangée', async ({ page }) => {
+      await loginDemo(page, { name: 'Karim Benali', pin: '2468', depot: 'Entrepôt', mutate(d) {
+        const cen = Object.values(d.depots).find((x) => x.kind === 'central').id;
+        for (const ean of Object.keys(d.articles)) d.stocks[cen][ean] = 500; // la préparation est complète
+      } });
+      await go(page, '#/orders');
+      await page.locator('[data-action="orders.open"]').first().click();
+      const now = page.getByTestId('check-now'), all = page.getByTestId('check-all');
+      await expect(now).toBeVisible();
+      while (!(await all.count())) {
+        const ean = await now.getAttribute('data-ean');
+        await page.getByTestId('check-ok').click();
+        await expect(page.locator(`.check-row.is-done[data-ean="${ean}"]`)).toBeVisible();
+      }
+      await audit(page, 'tout est pris');
+      await page.getByTestId('pick-ship').click();
+      await expect(page.getByTestId('terminus')).toContainText('est partie');
+      await audit(page, 'commande partie');
+
+      await login(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
+      const data = await db(page), here = Object.values(data.depots).find((x) => x.name.includes('Paris')).id;
+      const order = Object.values(data.orders).find((o) => o.kind === 'internal' && o.status === 'shipped' && o.depotId === here);
+      await go(page, `#/receive/${order.id}`);
+      await expect(now).toBeVisible();
+      await audit(page, 'réception');
+      await page.locator('[data-action="check.all"]').click();
+      await expect(all).toBeVisible();
+      await audit(page, 'tout est contrôlé');
+      await page.getByTestId('recv-validate').click();
+      await expect(page.getByTestId('terminus')).toContainText('au stock');
+      await audit(page, 'réception validée');
     });
 
     test('entrepôt central : préparation, achats, réception', async ({ page }) => {

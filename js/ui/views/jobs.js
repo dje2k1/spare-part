@@ -93,6 +93,9 @@ const place = (l) => (l.loc ? locCode(l.loc) : '￿');
 const walk = new Intl.Collator('fr', { numeric: true });
 const lineKey = (l) => (l.article ? l.ean : `${l.ean} (retirée du catalogue)`);
 
+/** Ce qui suit le nombre prélevé. Une pièce scannée sans avoir été prévue n'est pas « 1 sur 0 ». */
+const count = (l) => (!l.qty ? `${l.used > 1 ? ' prélevées' : ' prélevée'} · non prévue` : ` sur ${fmtInt(l.qty)}${l.extra ? ` · ${fmtInt(l.extra)} en plus` : ''}`);
+
 /** Une pièce du dossier : où la prendre, combien, et que faire si elle manque. */
 function lineRow(v, l) {
   const open = v.job.status === 'open';
@@ -101,7 +104,7 @@ function lineRow(v, l) {
   const coming = l.missing ? incomingQty(db(), v.job.depotId, l.ean) : 0;
   return html`<li class="row row--compact job-line ${done && open ? 'is-taken' : ''}" data-key="${l.ean}">
     <button type="button" class="row__body job-line__open" data-action="job.line" data-ean="${l.ean}" ${open ? '' : 'disabled'}>
-      <span class="job-line__where">${l.loc ? html`<span class="pick-loc num">${locCode(l.loc)}</span>` : ''}<span class="num">${open ? html`<span data-flap>${fmtInt(l.used)}</span> sur ${fmtInt(l.qty)}${l.extra ? ` · ${fmtInt(l.extra)} en plus` : ''} · stock ${fmtInt(l.stock)}` : plural(l.used, 'prélevée')}${coming ? ` · ${fmtInt(coming)} en route` : ''}</span></span>
+      <span class="job-line__where">${l.loc ? html`<span class="pick-loc num">${locCode(l.loc)}</span>` : ''}<span class="num">${open ? html`<span data-flap>${fmtInt(l.used)}</span>${count(l)} · stock ${fmtInt(l.stock)}` : plural(l.used, 'prélevée')}${coming ? ` · ${fmtInt(coming)} en route` : ''}</span></span>
       <span class="row__title">${l.name}</span></button>
     ${open ? done ? html`<span class="job-line__ok" role="img" aria-label="Prélevée">${icon('check', 'i--sm')}</span>`
       : l.got ? html`<button type="button" class="btn btn--primary btn--sm" data-action="job.take" data-ean="${l.ean}" data-qty="${l.got}" aria-label="Prélever ${fmtInt(l.got)} × ${l.name}">Prendre ${fmtInt(l.got)}</button>` : '' : ''}
