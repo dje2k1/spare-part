@@ -145,7 +145,7 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
     await go(page, '#/journal');
     await expect(page.locator('#journal-list .row').first()).toBeVisible();
     await page.getByRole('button', { name: 'Sorties' }).click();
-    for (const m of await page.locator('#journal-list .row__sub').allTextContents()) expect(m).toMatch(/Sortie/); // (innerText est vide hors écran : content-visibility)
+    for (const m of await page.locator('#journal-list .row__trail .row__sub').allTextContents()) expect(m).toMatch(/Sortie/); // (innerText est vide hors écran : content-visibility)
     await page.locator('[data-input="journal.search"]').fill('zzzzzz');
     await expect(page.locator('#journal-list')).toContainText('Aucun mouvement');
     await page.getByRole('button', { name: 'Audit' }).click();
@@ -159,7 +159,7 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
     await page.getByRole('button', { name: '7 jours' }).click();
     await expect(page.getByRole('button', { name: '7 jours' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#view')).toContainText('Entrées 7 j');
-    await expect(page.locator('.chart')).toBeVisible();
+    await expect(page.locator('[data-readout="dash.stock"]')).toHaveAttribute('data-n', '7');
   });
 });
 

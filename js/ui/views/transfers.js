@@ -32,9 +32,9 @@ const nameOf = (p) => (p.rows.length === 1 ? p.rows[0].name : `Colis de ${plural
 const trip = (t) => html`<p class="tr-card__route"><span class="tr-card__rail" aria-hidden="true"></span><span>${t.fromDepotName}</span><span><span class="sr-only">vers </span>${t.toDepotName}</span></p>`;
 
 /** Contenu d'un colis : la pièce, sa quantité et, à l'arrivée, le casier où la ranger. */
-const contents = (p, { check = false } = {}) => html`<ul class="tr-lines">${p.rows.map((t) => {
+const contents = (p, { check = false } = {}) => html`<ul class="sublines">${p.rows.map((t) => {
   const loc = check ? articleLocations(db(), t.ean, t.toDepotId)[0] : null;
-  return html`<li data-key="${t.id}"><span class="tr-lines__qty num">${fmtInt(t.qty)}</span><span class="grow">${loc ? html`<span class="pick-loc num">${locCode(loc)}</span>` : ''}<span class="tr-lines__name">${t.name}</span></span>
+  return html`<li data-key="${t.id}"><span class="sublines__qty num">${fmtInt(t.qty)}</span><span class="grow">${loc ? html`<span class="pick-loc num">${locCode(loc)}</span>` : ''}<span class="sublines__name">${t.name}</span></span>
     ${check && p.rows.length > 1 ? html`<button type="button" class="icon-btn" data-action="tr.line" data-id="${t.id}" aria-label="Réceptionner seulement ${t.name}">${icon('check')}</button>` : ''}</li>`;
 })}</ul>`;
 
@@ -64,7 +64,7 @@ function pastRow(p) {
       <span class="row__meta">${t.fromDepotName} → ${t.toDepotName} · ${fmtDateTime(t.receivedDate || t.cancelledDate || t.date)}${mixed ? '' : who}</span></span>
     <span class="row__trail"><span class="row__qty num">${fmtInt(p.units)}</span><span class="pill ${mixed ? 'pill--low' : TONES[t.status] ?? ''}">${mixed ? 'Reçu en partie' : TRANSFER_STATUS[t.status]}</span></span>`;
   return p.rows.length === 1 ? html`<li class="row" data-key="${p.id}">${row}</li>`
-    : html`<li data-key="${p.id}"><details class="tr-past"><summary class="row">${row}</summary>${contents(p)}</details></li>`;
+    : html`<li data-key="${p.id}"><details class="fold"><summary class="row">${row}</summary><div class="fold__body">${contents(p)}</div></details></li>`;
 }
 
 /** Pièces en trop ici, attendues ailleurs : un colis proposé par atelier. */
@@ -75,7 +75,7 @@ function surplus() {
     <p class="pad--x muted">Ces pièces dépassent votre maximum et manquent dans un autre atelier.</p>
     <ul class="tr-list">${list.map(({ to, rows, units }) => html`<li class="tr-card" data-key="to-${to.id}">
       <div class="tr-card__top"><strong class="tr-card__name">${to.name}</strong><span class="tr-card__qty num">${fmtInt(units)}</span></div>
-      <ul class="tr-lines">${rows.slice(0, 8).map((r) => html`<li data-key="${r.article.ean}"><span class="tr-lines__qty num">${fmtInt(r.send)}</span><span class="grow">${r.article.name}</span><span class="muted num">${fmtInt(r.qty)} ici</span></li>`)}
+      <ul class="sublines">${rows.slice(0, 8).map((r) => html`<li data-key="${r.article.ean}"><span class="sublines__qty num">${fmtInt(r.send)}</span><span class="grow">${r.article.name}</span><span class="muted num">${fmtInt(r.qty)} ici</span></li>`)}
         ${rows.length > 8 ? html`<li class="muted">et ${plural(rows.length - 8, 'autre référence', 'autres références')}</li>` : ''}</ul>
       <div class="tr-card__actions"><button type="button" class="btn btn--primary btn--sm" data-action="tr.prepare" data-id="${to.id}">${icon('swap', 'i--sm')}Préparer ce colis</button></div></li>`)}</ul></section>`;
 }

@@ -24,7 +24,7 @@ export function beep(kind = 'ok') {
 
 export function haptic(kind = 'ok') {
   if (!prefs.get('sound', true)) return;
-  try { navigator.vibrate?.(kind === 'error' ? [70, 40, 70] : 30); } catch { /* ignoré */ }
+  try { navigator.vibrate?.(kind === 'error' ? [70, 40, 70] : kind === 'tick' ? 5 : 30); } catch { /* ignoré */ }
 }
 
 export function feedback(kind = 'ok') { beep(kind); haptic(kind); }

@@ -2,7 +2,8 @@
 // rechercher », la ligne des commandes en cours (chaque commande sur le tronçon de son état réel), les 4 gestes du
 // quotidien adaptés au dépôt avec leur compteur, des raccourcis, 3 tâches « Aujourd'hui » au plus et l'activité de la
 // semaine. Le reste est dans le menu « Plus ».
-import { html, fmtInt, fmtLongDate, plural } from '../../lib/text.js';
+import { html, fmtInt, fmtDay, fmtLongDate, localDay, plural } from '../../lib/text.js';
+import { columnChart } from '../../lib/charts.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
 import { state, db, depot, can, cached } from '../state.js';
@@ -18,6 +19,7 @@ import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { depotHue, familyOf } from '../look.js';
 import { destinations } from '../nav.js';
+import { readouts } from '../readout.js';
 import { currentJobs } from './jobs.js';
 
 let stopWedge = null;
@@ -105,22 +107,14 @@ function ligne(d) {
   </a>`;
 }
 
-/** Entrées et sorties des 7 derniers jours (barres animées). */
-function activity(d, now) {
-  const days = flow(db(), d.id, { days: 7, now });
-  const max = Math.max(1, ...days.flatMap((b) => [b.ins, b.outs]));
-  const pct = (v) => (v ? Math.max(6, Math.round((v / max) * 100)) : 0);
-  const ins = days.reduce((n, b) => n + b.ins, 0);
-  const outs = days.reduce((n, b) => n + b.outs, 0);
-  return html`<section class="card activity" aria-labelledby="activity-title">
-    <header class="activity__head"><h3 class="card__title" id="activity-title">Cette semaine</h3>
-      <span class="activity__tot num"><span class="text-green">+${fmtInt(ins)}</span> · <span class="text-red">−${fmtInt(outs)}</span></span></header>
-    <div class="activity__bars" role="img" aria-label="${plural(ins, 'pièce')} entrée${ins > 1 ? 's' : ''} et ${plural(outs, 'pièce')} sortie${outs > 1 ? 's' : ''} sur 7 jours">
-      ${days.map((b, i) => html`<div class="activity__day ${i === days.length - 1 ? 'is-today' : ''}">
-        <span class="activity__cols"><i class="activity__in" style="--h:${pct(b.ins)}%"></i><i class="activity__out" style="--h:${pct(b.outs)}%"></i></span>
-        <span class="activity__lbl" aria-hidden="true">${DAYS[new Date(now.getTime() - (days.length - 1 - i) * 86_400_000).getDay()]}</span></div>`)}
-    </div>
-    <p class="activity__legend"><span><i class="is-in"></i>Entrées</span><span><i class="is-out"></i>Sorties</span></p>
+/** Entrées et sorties des 7 derniers jours : se lisent au doigt, jour par jour. */
+const week = (now) => cached('week', () => flow(db(), depot().id, { days: 7, now }));
+function activity(now) {
+  const days = week(now), ins = days.reduce((n, b) => n + b.ins, 0), outs = days.reduce((n, b) => n + b.outs, 0);
+  return html`<section class="card dash-card activity" aria-labelledby="activity-title">
+    <header class="dash-card__head"><h3 class="card__title" id="activity-title">Cette semaine</h3></header>
+    <p class="legend"><span><i class="legend__sw legend__sw--in"></i><strong class="num">${fmtInt(ins)}</strong> ${ins > 1 ? 'entrées' : 'entrée'}</span><span><i class="legend__sw legend__sw--out"></i><strong class="num">${fmtInt(outs)}</strong> ${outs > 1 ? 'sorties' : 'sortie'}</span></p>
+    ${columnChart(days.map((b) => ({ label: DAYS[new Date(b.endMs).getDay()], up: b.ins, down: b.outs })), { title: 'Cette semaine', summary: `${plural(ins, 'pièce entrée', 'pièces entrées')} et ${plural(outs, 'pièce sortie', 'pièces sorties')} en 7 jours`, name: 'home.week' })}
   </section>`;
 }
 
@@ -173,7 +167,7 @@ function render() {
           : html`<p class="today__clear">${icon('check', 'i--sm')} Rien d'urgent : tout est à jour.</p>`}
       </section>
 
-      ${cached('activity', () => activity(d, now))}
+      ${cached('activity', () => activity(now))}
 
       <p class="home__foot"><span class="pill pill--gold" data-testid="version-pill"><span class="pill__dot" aria-hidden="true"></span>${APP_LABEL}</span></p>
     </section>`;
@@ -196,6 +190,7 @@ export const homeRoute = {
 };
 
 export function initHome() {
+  readouts({ 'home.week': (i) => { const b = week(new Date())[i]; return b && { title: fmtDay(localDay(b.endMs)), rows: [[fmtInt(b.ins), b.ins > 1 ? 'entrées' : 'entrée', 'in'], [fmtInt(b.outs), b.outs > 1 ? 'sorties' : 'sortie', 'out']] }; } });
   actions({
     'home.briefing': () => openBriefing(),
     'home.depot': (el) => { switchDepot(el.value); updateChrome(); navigate('home', { replace: true }); },

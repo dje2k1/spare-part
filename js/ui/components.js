@@ -50,17 +50,21 @@ export function articleRow({ article, qty, status, locs, min = article.threshold
 }
 
 /** Ligne de mouvement (historique). */
-export function movementRow(h, { depot = false, now = new Date() } = {}) {
-  const m = MOVES[h.type] ?? { label: h.type, sign: '', tone: 'inv' };
+export const moveOf = (type) => MOVES[type] ?? { label: type, sign: '', tone: 'inv' };
+
+/**
+ * Mouvement de stock. `when` : date affichée ; `open` : toucher la ligne ouvre la fiche de la pièce ; `job` : dossier de
+ * réparation ; `extra` : ajout sous la ligne (annulation…).
+ */
+export function movementRow(h, { depot = false, when = fmtRelative(h.date), open = false, job = '', extra = '' } = {}) {
+  const m = moveOf(h.type);
   const qty = h.type === 'inv' ? html`→ ${fmtInt(h.qty)}` : html`${m.sign}${fmtInt(h.qty)}`;
-  const bits = [fmtRelative(h.date, now), h.operator, depot ? h.depotName : '', h.loc, h.reason, h.note].filter(Boolean);
+  const bits = [when, h.operator, depot ? h.depotName : '', h.loc, job || h.reason, h.note].filter(Boolean);
+  const body = html`<span class="row__title">${h.name}</span><span class="row__meta">${bits.join(' · ')}</span>`;
   return html`
     <div class="row ${h.undone ? 'is-undone' : ''}" data-key="${h.id}">
       <span class="row__bar row__bar--${m.tone}" aria-hidden="true"></span>
-      <span class="row__body">
-        <span class="row__title">${h.name}</span>
-        <span class="row__meta">${bits.join(' · ')}</span>
-      </span>
+      ${open ? html`<button type="button" class="row__body" data-action="article.open" data-ean="${h.ean}">${body}</button>` : html`<span class="row__body">${body}</span>`}${extra}
       <span class="row__trail">
         <span class="row__qty row__qty--${m.tone}">${qty}</span>
         <span class="row__sub">${m.label}${h.undone ? ' · annulé' : ''}${h.type === 'inv' && h.delta ? ` (${h.delta > 0 ? '+' : ''}${fmtInt(h.delta)})` : ''}</span>
@@ -110,6 +114,17 @@ export const miniQty = ({ step, change, ean, value, max = null, name }) => html`
 export function kpi({ label, value, tone = '', sub = '', action = '', data = '' }) {
   const inner = html`<span class="kpi__value kpi__value--${tone} num">${value}</span><span class="kpi__label">${label}</span>${sub ? html`<span class="kpi__sub">${sub}</span>` : ''}`;
   return action ? html`<button type="button" class="kpi" data-action="${action}" data-value="${data}">${inner}</button>` : html`<div class="kpi">${inner}</div>`;
+}
+
+/**
+ * Barres horizontales : un libellé, une longueur, une valeur. `rows` : [{ id, label, value, text, action? }] ; toucher une
+ * ligne qui porte une `action` ouvre ce qu'elle désigne (data-ean = id). `max` : longueur entière.
+ */
+export function bars(rows, max = Math.max(1, ...rows.map((r) => r.value))) {
+  return html`<div class="bars">${rows.map((r) => {
+    const inner = html`<span class="bar-row__label"><span>${r.label}</span></span><span class="bar"><i style="${cssVars({ w: r.value > 0 ? Math.max(2, (100 * r.value) / max) : 0 }, '%')}"></i></span><span class="bar-row__value num">${r.text}</span>`;
+    return r.action ? html`<button type="button" class="bar-row" data-key="${r.id}" data-action="${r.action}" data-ean="${r.id}">${inner}</button>` : html`<div class="bar-row" data-key="${r.id}">${inner}</div>`;
+  })}</div>`;
 }
 
 /** Contrôle segmenté (boutons à état pressé). `items` : [{value,label,tone?,badge?}] */

@@ -196,6 +196,7 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
     return saveJob(db, ctxFor(user, depot, at), { ref, title: title ?? pick(k.titles), due: localDay(due), kitId: k?.id, lines: partsOf(lines ?? k.lines) }).id;
   };
   const inDays = (from, n) => new Date(from.getTime() + n * DAY);
+  const asleep = (d, a) => d.key === 'paris' && a.ref === 'BND-TH-100'; // modèle arrêté à Paris : son stock y dort
 
   for (let day = 0; day <= SIM_DAYS; day++) {
     const date = new Date(start.getTime() + day * DAY);
@@ -247,6 +248,7 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       const depot = depots[d.key];
       const together = [];
       for (const a of arts) {
+        if (asleep(d, a)) continue;
         const mean = rate[a.ean] * d.activity * (dow === 6 ? 0.4 : 1);
         let qty = 0;
         for (let k = 0; k < 4; k++) qty += rnd() < mean / 4 ? 1 + Math.floor(rnd() * 1.6) : 0;
@@ -297,8 +299,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       tryOp(() => createParcel(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { toDepotId: depots.paris.id, lines: most.map((a, i) => ({ ean: a.ean, qty: [8, 4, 6][i] })) }));
     }
     // Aujourd'hui : une production annulée laisse à Paris plus que son maximum de pièces qui manquent à Nice
+    // (sauf la chaîne : la série « VITRINE-12 » doit l'attendre)
     if (last) {
-      for (const r of reorderList(db, depots.nice.id, { withDraft: true }).slice(0, 3)) {
+      for (const r of reorderList(db, depots.nice.id, { withDraft: true }).filter((x) => x.article.ref !== 'BND-CD-110').slice(0, 3)) {
         const { max } = levelOf(db, depots.paris.id, r.article);
         const over = max + 2 * r.article.pack - stockOf(db, depots.paris.id, r.article.ean);
         if (over > 0) tryOp(() => moveStock(db, ctxFor(users['Julie Laurent'], depots.paris, tick(day)), { type: 'in', ean: r.article.ean, qty: over, reason: 'Retour atelier' }));
@@ -308,7 +311,7 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
     if (day % 11 === 5) {
       const [from, to] = [pick(ateliers), pick(ateliers)];
       if (from.key !== to.key) {
-        const a = pick(arts);
+        const a = pick(arts.filter((x) => !asleep(from, x) && !asleep(to, x)));
         const r = tryOp(() => createTransfer(db, ctxFor(pick(staffOf[from.key]), depots[from.key], tick(day)), { ean: a.ean, qty: int(2, 6), toDepotId: depots[to.key].id }));
         if (r && day < SIM_DAYS - 3) {
           if (rnd() < 0.85) tryOp(() => receiveTransfer(db, ctxFor(pick(staffOf[to.key]), depots[to.key], tick(day + 1)), { id: r.transferId }));

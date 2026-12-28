@@ -11,6 +11,7 @@ import { detectServer, initServerMode, initSyncUi } from './ui/sync-ui.js';
 import { routes, initViews } from './ui/routes.js';
 import { initPicker } from './ui/picker.js';
 import { initKeys } from './ui/keys.js';
+import { initReadout } from './ui/readout.js';
 import { upgradeLegacyPins } from './core/auth.js';
 import { KEYS } from './core/config.js';
 import { toast } from './ui/toast.js';
@@ -114,6 +115,7 @@ async function boot() {
   initSyncUi();
   initPicker();
   initKeys();
+  initReadout();
   initViews();
   actions({
     'nav.back': () => back(),

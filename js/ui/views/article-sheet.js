@@ -1,6 +1,7 @@
 // Fiche d'une pièce : stock du moment et gestes en tête, puis Stock · Fiche · Rangement · Historique. S'ouvre depuis tous
 // les écrans, par-dessus celui où l'on est, et suit les données pendant qu'elle est ouverte.
 import { html, fmtInt, fmtEur, fmtDate, plural } from '../../lib/text.js';
+import { columnChart } from '../../lib/charts.js';
 import { nextInternalEan } from '../../lib/ean.js';
 import { shrink, isImageDataUrl } from '../../lib/image.js';
 import { icon, actions, val } from '../dom.js';
@@ -9,7 +10,7 @@ import { setLevels } from '../../core/ops-orders.js';
 import { linkEquivalent, unlinkEquivalent } from '../../core/ops-work.js';
 import { alternatives, jobsWaitingFor, jobName, kitsWith } from '../../core/work.js';
 import { LIMITS } from '../../core/config.js';
-import { proposeLevel, daysLeft } from '../../core/planning.js';
+import { proposeLevel, daysLeft, usageStats } from '../../core/planning.js';
 import { upsertArticle, deleteArticle, adjustStock, setArticleLocation, removeArticleLocation } from '../../core/ops.js';
 import { stockOf, articleLocations, locCode, families, depotLocationCodes, statusIn, levelOf, incomingQty, movements } from '../../core/queries.js';
 import { thumb, statusPill, movementRow, locBadge, segmented, emptyState } from '../components.js';
@@ -21,6 +22,7 @@ import { feedback } from '../feedback.js';
 import { remember, isFavorite, toggleFavorite } from '../habits.js';
 import { addToCart, askCount, doneWithUndo } from '../quick.js';
 import { picker, resetPicker } from '../picker.js';
+import { readouts } from '../readout.js';
 import { canOrder } from './order-cart.js';
 
 const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draft: {}, linking: false }; // `draft` : valeurs proposées pour une nouvelle pièce
@@ -75,6 +77,16 @@ function linkAlt(ean) {
   doneWithUndo(`${db().articles[ean].name} peut la remplacer.`, () => run(unlinkEquivalent, { ean: from, other: ean }));
 }
 
+/** Sorties semaine par semaine ; le repère est la moyenne. */
+function usageChart(a, st) {
+  const mean = st.avgDaily * 7;
+  return html`<div class="usage" data-key="usage-${a.ean}"><p class="usage__head"><strong>Sorties par semaine</strong>${mean >= 1 ? html`<span><i class="legend__mean"></i>moyenne ${fmtInt(Math.round(mean))}</span>` : ''}</p>${columnChart(st.series.map((up, i) => ({ label: weekLabel(i, st.series.length), up })), {
+    title: 'Sorties par semaine', summary: `environ ${fmtInt(Math.round(mean))} par semaine sur ${st.series.length} semaines`, name: 'art.usage', mean: mean >= 1 ? mean : null })}</div>`;
+}
+/** Lundi d'une semaine de la série (la dernière est la semaine passée). */
+const monday = (i, n, now = new Date()) => new Date(now.getTime() - (((now.getUTCDay() + 6) % 7) + 7 * (n - i)) * 86_400_000);
+const weekLabel = (i, n) => { const d = monday(i, n); return `${d.getDate()}/${d.getMonth() + 1}`; };
+
 function levelsBlock(a) {
   const d = depot();
   const lv = levelOf(db(), d.id, a);
@@ -83,7 +95,7 @@ function levelsBlock(a) {
   const left = pr ? daysLeft(q, pr.avgDaily) : Infinity;
   if (!pr && !can('levels.manage')) return '';
   return html`<div class="card card--soft level-card">
-    ${pr ? html`<p>${icon('chart', 'i--sm')} Consommation ≈ <span class="nowrap"><strong class="num">${pr.avgDaily.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</strong>/jour</span>${Number.isFinite(left) ? html` · rupture estimée vers le <strong>${fmtDate(new Date(Date.now() + left * 86_400_000))}</strong>` : ''}</p>` : html`<p class="muted">Pas encore de consommation observée dans ce dépôt.</p>`}
+    ${pr ? html`${usageChart(a, pr.stats)}<p>${icon('chart', 'i--sm')} Consommation ≈ <span class="nowrap"><strong class="num">${pr.avgDaily.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</strong>/jour</span>${Number.isFinite(left) ? html` · rupture estimée vers le <strong>${fmtDate(new Date(Date.now() + left * 86_400_000))}</strong>` : ''}</p>` : html`<p class="muted">Pas encore de consommation observée dans ce dépôt.</p>`}
     ${pr && can('levels.manage') && (pr.min !== lv.min || pr.max !== lv.max) ? html`<p class="level-card__prop">Seuils conseillés <strong class="num">${fmtInt(pr.min)} – ${fmtInt(pr.max)}</strong> <span class="muted">(actuels ${fmtInt(lv.min)} – ${fmtInt(lv.max)})</span>
       <button type="button" class="btn btn--text" data-action="art.level.apply" data-min="${pr.min}" data-max="${pr.max}">Appliquer</button></p>` : ''}
     ${can('levels.manage') ? html`<form class="level-form" data-submit="art.level" novalidate>
@@ -192,6 +204,10 @@ export function openArticle(ean, tab = 'stock', draft = {}) {
 const reopen = () => refreshSheet();
 
 export function initArticleSheet() {
+  readouts({ 'art.usage'(i) {
+    const { series } = usageStats(db(), depot().id, SH.ean);
+    return i < series.length ? { title: `Semaine du ${fmtDate(monday(i, series.length))}`, rows: [[fmtInt(series[i]), series[i] > 1 ? 'sorties' : 'sortie']] } : null;
+  } });
   actions({
     'article.open': (el) => openArticle(el.dataset.ean),
     'art.tab': (el) => { SH.tab = el.dataset.value; reopen(); },

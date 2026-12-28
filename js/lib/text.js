@@ -106,6 +106,15 @@ const asDate = (v) => (v instanceof Date ? v : new Date(v));
 export const fmtDate = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : dFmt.format(asDate(v)));
 export const fmtDateTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : `${dFmt.format(asDate(v))} ${tFmt.format(asDate(v))}`);
 export const fmtLongDate = (v) => longDate.format(asDate(v));
+export const fmtTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : tFmt.format(asDate(v)));
+/** Jour AAAA-MM-JJ en clair : « Aujourd'hui », « Hier », « lundi 21 décembre » (avec l'année si ce n'est pas celle-ci). */
+export function fmtDay(day, now = new Date()) {
+  if (day === localDay(now)) return 'Aujourd\'hui';
+  const d = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  if (day === localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12))) return 'Hier';
+  return `${longDate.format(d)}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+}
 
 /** « à l'instant », « il y a 5 min », « il y a 3 h », « il y a 2 j », sinon date courte. */
 export function fmtRelative(v, now = new Date()) {

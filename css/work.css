@@ -120,23 +120,8 @@ a.ligne:active { transform: scale(0.995); }
 .shortcut .disc .i { width: 1.4rem; height: 1.4rem; }
 .shortcut__count { position: absolute; top: 0.1rem; left: calc(50% + 0.75rem); min-width: 1.4rem; height: 1.4rem; padding: 0 0.35rem; border-radius: var(--r-pill); background: var(--ink); color: var(--bg); box-shadow: 0 0 0 2px var(--bg); font-size: var(--fs-xs); font-weight: 800; display: grid; place-items: center; }
 
-/* Activité de la semaine : barres pleines entrées / sorties */
-.activity { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-.activity__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
-.activity__head .card__title { margin: 0; }
-.activity__tot { font-size: var(--fs-md); font-weight: 750; font-stretch: 86%; color: var(--ink-3); }
-.activity__bars { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: var(--s2); height: 7rem; }
-.activity__day { display: grid; grid-template-rows: 1fr auto; gap: var(--s1); height: 100%; }
-.activity__cols { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 100%; padding: 0 2px; border-bottom: 1px solid var(--line-strong); }
-.activity__day.is-today .activity__cols { background: var(--bg-soft); border-radius: var(--r-xs) var(--r-xs) 0 0; }
-.activity__in, .activity__out { display: block; flex: 1; max-width: 0.75rem; height: var(--h, 0%); border-radius: 3px 3px 0 0; transform-origin: bottom; animation: bar-grow 600ms var(--ease-out) both; }
-.activity__in { background: var(--green-fill); }
-.activity__out { background: var(--red-fill); }
-.activity__lbl { font-size: var(--fs-xs); font-weight: 650; color: var(--ink-3); text-align: center; }
-.activity__day.is-today .activity__lbl { color: var(--ink); }
-.activity__legend { display: flex; gap: var(--s4); font-size: var(--fs-sm); color: var(--ink-3); }
-.activity__legend i { display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.35rem; border-radius: 2px; vertical-align: -0.05rem; }
-.activity__legend .is-in { background: var(--green-fill); } .activity__legend .is-out { background: var(--red-fill); }
+/* Activité de la semaine */
+.activity { margin: 0; --plot-h: 8rem; }
 
 .home__foot { text-align: center; margin-top: var(--s2); }
 

@@ -88,7 +88,7 @@ export function kpis(db, depotId, { days = 30, now = new Date() } = {}) {
     const dir = flowOf(db, h);
     if (dir === 'in') ins += h.qty; else if (dir === 'out') outs += h.qty;
   }
-  return { refs: arts.length, units, value, alerts, zeros, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves, net };
+  return { refs: arts.length, units, value, alerts, zeros, tracked, healthy, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves, net };
 }
 
 export function movesToday(db, depotId, now = new Date()) {
@@ -157,11 +157,13 @@ export function heatmap(db, depotId, { days = 30, now = new Date() } = {}) {
   return { grid, max };
 }
 
-export function topArticles(db, depotId, { days = 30, now = new Date(), n = 5 } = {}) {
+/** Pièces les plus mouvementées ; `dir` ('in' ou 'out') : les plus reçues ou les plus consommées. */
+export function topArticles(db, depotId, { days = 30, now = new Date(), n = 5, dir = '' } = {}) {
   const since = now.getTime() - days * DAY;
   const m = new Map();
   for (const h of db.history) {
     if (h.depotId !== depotId || h.type === 'inv' || new Date(h.date).getTime() < since) continue;
+    if (dir && flowOf(db, h) !== dir) continue;
     const e = m.get(h.ean) ?? { ean: h.ean, name: db.articles[h.ean]?.name ?? h.name, units: 0, moves: 0 };
     e.units += h.qty; e.moves++;
     m.set(h.ean, e);
@@ -355,15 +357,15 @@ export function transferOverview(db, depotId, now = new Date()) {
 
 // ── Journaux ──
 /** Mouvements filtrés (du plus récent au plus ancien). `depotId: null` = tous les dépôts. */
-export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200, jobId = '' } = {}) {
+export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200, jobId = '', jobs = false } = {}) {
   const out = [];
   for (const h of db.history) {
     if (depotId && h.depotId !== depotId) continue;
     if (ean && h.ean !== ean) continue;
     if (types && !types.includes(h.type)) continue;
-    if (jobId && h.jobId !== jobId) continue;
+    if (jobId ? h.jobId !== jobId : jobs && !h.jobId) continue;
     if (since && new Date(h.date).getTime() < since) continue;
-    if (q && !matches(q, h.name, h.ean, h.operator, h.loc, h.reason, h.note)) continue;
+    if (q && !matches(q, h.name, h.ean, h.operator, h.loc, h.reason, h.note, h.jobId && db.jobs[h.jobId]?.ref)) continue;
     out.push(h);
     if (out.length >= limit) break;
   }

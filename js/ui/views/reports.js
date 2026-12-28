@@ -5,7 +5,7 @@ import { stringify } from '../../lib/csv.js';
 import { icon, actions, download } from '../dom.js';
 import { db, depot } from '../state.js';
 import { weeklyReport } from '../../core/planning.js';
-import { pageHead, segmented, kpi } from '../components.js';
+import { pageHead, segmented, kpi, bars } from '../components.js';
 import { printDocument } from '../print.js';
 import { refresh } from '../router.js';
 
@@ -14,7 +14,6 @@ const pct = (v) => (v === null ? '—' : `${v} %`);
 
 function render() {
   const r = weeklyReport(db(), depot().id, new Date(), { days: RP.days });
-  const max = Math.max(1, ...r.top.map((t) => t.units));
   return html`<section>
     ${pageHead({ title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: `${depot().name} · du ${fmtDateTime(r.from)} au ${fmtDateTime(r.to)}`,
       actions: html`<button type="button" class="btn btn--secondary btn--sm" data-action="rp.print">${icon('printer', 'i--sm')}Imprimer</button>` })}
@@ -32,7 +31,7 @@ function render() {
     ${r.perAtelier.length ? html`<section class="card dash-card"><h3 class="card__title">Par atelier</h3>
       <ul class="plain-list">${r.perAtelier.map((x) => html`<li><span>${x.depot.name}</span><strong class="num">${fmtInt(x.orders)} cmd · ${fmtInt(x.units)} pièces</strong></li>`)}</ul></section>` : ''}
     <section class="card dash-card"><header class="flex flex--between"><h3 class="card__title">Plus fortes consommations</h3><button type="button" class="btn btn--text" data-action="rp.csv">CSV</button></header>
-      ${r.top.length ? html`<div class="bars">${r.top.map((t) => html`<div class="bar-row"><span class="bar-row__label" title="${t.name}">${t.name}</span><span class="bar"><i style="--w:${Math.max(3, Math.round((t.units / max) * 100))}%"></i></span><span class="bar-row__value num">${fmtInt(t.units)}</span></div>`)}</div>` : html`<p class="muted">Aucune sortie sur la période.</p>`}</section>
+      ${r.top.length ? bars(r.top.map((t) => ({ id: t.ean, action: db().articles[t.ean] ? 'article.open' : '', label: t.name, value: t.units, text: fmtInt(t.units) }))) : html`<p class="muted">Aucune sortie sur la période.</p>`}</section>
   </section>`;
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { qrMatrix, qrSvg, locationPayload, parseLocationPayload } from '../../js/lib/qr.js';
-import { niceTicks, lineChart, sparkline } from '../../js/lib/charts.js';
+import { niceTicks, lineChart, columnChart } from '../../js/lib/charts.js';
 import { uid, isUid, randomB64, bytesToB64, b64ToBytes } from '../../js/lib/id.js';
 
 const require = createRequire(import.meta.url);
@@ -71,7 +71,7 @@ test('lineChart : jamais de NaN/undefined (série vide, 1 point, plate, aléatoi
   ];
   for (const s of series) {
     const out = lineChart(s, { title: 'Test' }).value;
-    assert.ok(out.startsWith('<svg'), 'svg');
+    assert.ok(out.startsWith('<div class="plot'), 'cadre');
     assert.ok(!/NaN|undefined|Infinity/.test(out), out.slice(0, 200));
     assert.match(out, /aria-label="Test/);
   }
@@ -79,13 +79,32 @@ test('lineChart : jamais de NaN/undefined (série vide, 1 point, plate, aléatoi
 
 test('lineChart : axe Y gradué sans doublon sur une courbe presque plate', () => {
   const out = lineChart([{ label: 'a', value: 1044 }, { label: 'b', value: 1045 }]).value;
-  const labels = [...out.matchAll(/class="chart__label" x="[\d.]+" y="[\d.]+" text-anchor="end">([^<]+)</g)].map((m) => m[1]);
+  const labels = [...out.slice(0, out.indexOf('plot__area')).matchAll(/<span style="--y:[\d.]+%">([^<]+)</g)].map((m) => m[1]);
+  assert.ok(labels.length >= 2);
   assert.equal(new Set(labels).size, labels.length, `graduations en double : ${labels}`);
 });
 
-test('sparkline', () => {
-  assert.equal(sparkline([1]).value, '');
-  assert.ok(!sparkline([3, 3, 3]).value.includes('NaN'));
+test('lineChart : part de zéro (surface teintée) sauf si la courbe se joue loin de zéro ; repères jamais collés', () => {
+  const of = (values) => lineChart(values.map((value, i) => ({ label: `j${i}`, value })), { name: 'x' }).value;
+  assert.match(of([10, 80, 100]), /plot__fill/);
+  assert.doesNotMatch(of([980, 1000, 990]), /plot__fill/, 'une surface sous un axe tronqué tromperait');
+  const marks = [...of(Array.from({ length: 30 }, (_, i) => i)).matchAll(/>(j\d+)</g)].map((m) => Number(m[1].slice(1)));
+  assert.equal(marks.at(-1), 29);
+  assert.ok(marks.length <= 6 && marks.every((m, i) => !i || m - marks[i - 1] >= 4), String(marks));
+  assert.match(of([1, 2]), /data-readout="x"[^>]*role="slider"[^>]*aria-valuetext="j1 : 2"/);
+  assert.match(lineChart([{ label: 'a', value: 1 }]).value, /role="img"/, 'sans nom : image simple');
+});
+
+test('columnChart : entrées au-dessus, sorties au-dessous, même échelle ; jamais de NaN', () => {
+  const out = columnChart([{ label: 'a', up: 10, down: 5 }, { label: 'b', up: 0, down: 10 }], { title: 'T', summary: 's' }).value;
+  const heights = [...out.matchAll(/plot__bar--(in|out)" style="[^"]*--y:([\d.]+)%;--h:([\d.]+)%"/g)].map((m) => [m[1], Number(m[2]), Number(m[3])]);
+  assert.deepEqual(heights, [['in', 0, 50], ['out', 50, 25], ['out', 50, 50]]);
+  assert.deepEqual([...out.matchAll(/<span style="--y:[\d.]+%">([^<]+)</g)].map((m) => m[1]), ['10', '5', '0', '5', '10'], 'graduations sans signe');
+  for (const cols of [[], [{ label: 'a', up: 0 }], [{ label: 'a', up: 0, down: 3 }], Array.from({ length: 13 }, (_, i) => ({ label: `${i}`, up: i % 4 }))]) {
+    const v = columnChart(cols, { title: 'T', mean: 1 }).value;
+    assert.ok(!/NaN|undefined|Infinity/.test(v), v.slice(0, 300));
+  }
+  assert.match(columnChart([{ label: 'a', up: 4 }], { title: 'T' }).value, /plot__bar--one/);
 });
 
 test('uid : unique, caractères sûrs, triable dans le temps', () => {
