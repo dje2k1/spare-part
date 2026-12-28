@@ -8,6 +8,7 @@ import { weekOf } from '../../js/core/ops-kit.js';
 import { checkDigit } from '../../js/lib/ean.js';
 import { searchArticles, reorderList, planModel, kpis } from '../../js/core/queries.js';
 import { briefing, levelProposals, stockoutForecast, purchaseSuggestions } from '../../js/core/planning.js';
+import { openJobs, kitList, abcClasses, dormantStock, usefulElsewhere, countPlan } from '../../js/core/work.js';
 import { NOW } from './helpers.js';
 
 function bigDb({ articles = 3000, orders = 1200 } = {}) {
@@ -29,7 +30,7 @@ function bigDb({ articles = 3000, orders = 1200 } = {}) {
     const ean = body + checkDigit(body);
     eans.push(ean);
     const locations = Object.fromEntries(depots.map(([depotId], k) => [depotId, [locs[k * 600 + (i % 600)]]]));
-    db.articles[ean] = { ean, name: `Pièce ${i}`, family: `Famille ${i % 12}`, ref: `R-${i}`, price: 1 + (i % 40), threshold: 5 + (i % 15), photo: '', supplierId: 'supplier0001', supplierRef: '', pack: 1, locations };
+    db.articles[ean] = { ean, name: `Pièce ${i}`, family: `Famille ${i % 12}`, ref: `R-${i}`, price: 1 + (i % 40), threshold: 5 + (i % 15), photo: '', supplierId: 'supplier0001', supplierRef: '', pack: 1, note: '', locations };
     for (const [depotId] of depots) {
       db.stocks[depotId][ean] = (i * 7) % 50;
       (db.usage[depotId] ??= {})[ean] = { [w - 1]: i % 9, [w - 2]: i % 6, [w - 4]: i % 4 };
@@ -40,6 +41,15 @@ function bigDb({ articles = 3000, orders = 1200 } = {}) {
     const lines = Array.from({ length: 15 }, (_, j) => ({ ean: eans[(k * 31 + j * 17) % eans.length], name: 'x', qty: 5, shipped: 5, received: k % 3 ? 5 : undefined }));
     const status = ['submitted', 'picking', 'shipped', 'received'][k % 4];
     db.orders[id] = { id, kind: 'internal', no: k + 1, status, depotId: k % 2 ? 'depatelier01' : 'depatelier02', sourceId: 'depcentral01', lines, createdAt: NOW.toISOString(), createdBy: 'x', submittedAt: NOW.toISOString(), ...(status === 'received' ? { receivedAt: NOW.toISOString() } : {}) };
+  }
+  for (let k = 0; k < 400; k++) {
+    const id = `job${k.toString(36).padStart(9, '0')}`;
+    const lines = Array.from({ length: 6 }, (_, j) => ({ ean: eans[(k * 13 + j * 7) % eans.length], name: 'x', qty: 3, used: k % 3 }));
+    db.jobs[id] = { id, no: k + 1, depotId: 'depatelier01', status: k % 4 ? 'done' : 'open', ref: `R${k}`, title: '', note: '', lines, createdAt: NOW.toISOString(), createdBy: 'x' };
+  }
+  for (let k = 0; k < 120; k++) {
+    const id = `kit${k.toString(36).padStart(9, '0')}`;
+    db.kits[id] = { id, name: `Fiche ${k}`, note: '', lines: Array.from({ length: 8 }, (_, j) => ({ ean: eans[(k * 29 + j) % eans.length], qty: 2 })), createdAt: NOW.toISOString(), createdBy: 'x' };
   }
   return db;
 }
@@ -57,6 +67,12 @@ test('montée en charge : chaque écran se calcule en bien moins d\'une seconde'
     ['prévision de rupture', () => stockoutForecast(db, 'depatelier01', NOW), 800],
     ['liste des articles', () => searchArticles(db, 'depatelier01', {}), 800],
     ['recherche', () => searchArticles(db, 'depatelier01', { q: 'pièce 12' }), 800],
+    ['réparations en cours', () => openJobs(db, 'depatelier01', NOW), 800],
+    ['fiches de montage', () => kitList(db, 'depatelier01'), 800],
+    ['classes ABC', () => abcClasses(db, 'depatelier01'), 800],
+    ['stock dormant', () => dormantStock(db, 'depatelier01', NOW), 800],
+    ['utile ailleurs', () => usefulElsewhere(db, 'depatelier01'), 1500],
+    ['comptage du jour', () => countPlan(db, 'depatelier01', NOW), 800],
     ['plan des emplacements', () => planModel(db, 'depatelier01'), 800],
     ['indicateurs', () => kpis(db, 'depatelier01', { now: NOW }), 400],
   ];

@@ -1,5 +1,5 @@
 // Opérations métier : SEUL endroit où le stock et les données de référence sont modifiés.
-// (Commandes, fournisseurs et seuils : ops-orders.js.)
+// (Commandes, fournisseurs et seuils : ops-orders.js ; mouvements groupés, fiches, réparations, comptage : ops-work.js.)
 //
 // Contrat de chaque opération `op(db, ctx, params)` :
 //   1. vérifie permission, accès au dépôt et paramètres, et lève `OpError` AVANT toute mutation ;
@@ -15,7 +15,7 @@ import { isImageDataUrl } from '../lib/image.js';
 import { toInt, intIn, toMoney } from '../lib/text.js';
 import { parse as parseCsv } from '../lib/csv.js';
 import {
-  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage,
+  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove,
 } from './ops-kit.js';
 
 /**
@@ -83,6 +83,7 @@ function articleFields(db, f, { keep = {} } = {}) {
   return {
     name, family: clean(f.family, LIMITS.short), ref: clean(f.ref, LIMITS.ref), price, threshold, photo,
     supplierId, supplierRef: f.supplierRef === undefined ? (keep.supplierRef ?? '') : clean(f.supplierRef, LIMITS.ref), pack,
+    note: f.note === undefined ? (keep.note ?? '') : clean(f.note, LIMITS.note),
   };
 }
 
@@ -114,9 +115,19 @@ export function deleteArticle(db, ctx, p) {
   if (units > 0) fail(`Suppression impossible : ${units} unité(s) en stock. Ramenez le stock à 0 d'abord.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && t.ean === ean)) fail('Suppression impossible : un transfert en cours concerne cet article.');
   if (openOrderWith(db, ean)) fail('Suppression impossible : une commande en cours contient cet article.');
+  const kit = Object.values(db.kits).find((k) => k.lines.some((l) => l.ean === ean));
+  if (kit) fail(`Suppression impossible : la fiche de montage « ${kit.name} » utilise cette pièce.`);
+  if (Object.values(db.jobs).some((j) => j.status === 'open' && j.lines.some((l) => l.ean === ean))) fail('Suppression impossible : une réparation en cours utilise cette pièce.');
+  for (const other of a.alts ?? []) {
+    const b = own(db.articles, other);
+    if (!b?.alts) continue;
+    const next = b.alts.filter((x) => x !== ean);
+    if (next.length) b.alts = next; else delete b.alts;
+  }
   delete db.articles[ean];
   for (const m of Object.values(db.stocks)) delete m[ean];
   for (const m of Object.values(db.levels)) delete m[ean];
+  for (const id of Object.keys(db.counts)) setCount(db, id, ean, null);
   audit(db, ctx, 'admin', `Article supprimé : ${a.name}`, { ean });
 }
 
@@ -203,22 +214,8 @@ export function undoMovement(db, ctx, p) {
   const historyId = typeof p === 'object' && p ? p.historyId : p;
   const h = typeof historyId === 'string' ? db.history.find((x) => x.id === historyId) : undefined;
   if (!h) fail('Mouvement introuvable.', 'notfound');
-  if (h.type !== 'in' && h.type !== 'out') fail('Seules les entrées et sorties peuvent être annulées.');
-  // Une réception de commande fait partie d'un document (quantités reçues, écarts) : l'annuler ici
-  // désynchroniserait la commande et le stock.
-  if (h.orderId || h.transferId) fail('Ce mouvement fait partie d\'une commande ou d\'un transfert : corrigez le stock depuis la fiche de la pièce.');
-  if (h.undone || h.undoOf) fail('Ce mouvement est déjà annulé ou est une annulation.');
-  const depot = depotFor(db, ctx, h.depotId);
-  if (h.operatorId !== ctx.user.id && !can(ctx.user.role, 'stock.adjust')) fail('Vous ne pouvez annuler que vos propres mouvements.', 'forbidden');
-  if (ctx.now.getTime() - new Date(h.date).getTime() > LIMITS.undoWindowMs) fail('Délai d\'annulation dépassé : utilisez une correction de stock.');
-  const cur = stockOf(db, depot.id, h.ean);
-  const next = cur - h.delta;
-  if (next < 0) fail('Annulation impossible : le stock a déjà été consommé.');
-  if (next > LIMITS.maxStock) fail('Stock maximal dépassé.');
-  setStock(db, depot.id, h.ean, next);
-  if (h.type === 'out') addUsage(db, ctx, depot.id, h.ean, -h.qty, h.date);
-  h.undone = true;
-  logMove(db, ctx, { ean: h.ean, name: h.name, type: h.type === 'in' ? 'out' : 'in', qty: h.qty, delta: -h.delta, depotId: depot.id, depotName: depot.name, note: 'Annulation', undoOf: h.id });
+  const depot = checkUndo(db, ctx, h);
+  const next = reverseMove(db, ctx, depot, h);
   audit(db, ctx, h.type === 'in' ? 'out' : 'in', `Annulation de ${h.type === 'in' ? 'l\'entrée' : 'la sortie'} ${h.qty} × ${h.name}`, { ean: h.ean, qty: h.qty }, depot.id);
   return { ean: h.ean, stock: next };
 }
@@ -237,6 +234,7 @@ export function adjustStock(db, ctx, p) {
   if (next === cur) fail('Aucune modification : la quantité est identique.');
   setStock(db, depot.id, ean, next);
   logMove(db, ctx, { ean, name: a.name, type: 'inv', qty: next, delta: next - cur, depotId: depot.id, depotName: depot.name, ...(reason && { reason: clean(reason, 60) }) });
+  setCount(db, depot.id, ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: false });
   audit(db, ctx, 'inv', `Correction de stock : ${a.name} ${cur}→${next}`, { ean, old: cur, new: next }, depot.id);
   return { ean, stock: next, diff: next - cur };
 }
@@ -267,6 +265,7 @@ export function commitInventory(db, ctx, p) {
   for (const l of todo) {
     const cur = stockOf(db, depot.id, l.ean);
     if (!Number.isNaN(l.sys) && l.sys !== cur) conflicts++;
+    setCount(db, depot.id, l.ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: l.real === cur });
     if (l.real === cur) continue;
     setStock(db, depot.id, l.ean, l.real);
     logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: l.real, delta: l.real - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
@@ -424,7 +423,8 @@ export function deleteDepot(db, ctx, p) {
   if (units > 0) fail(`Ce dépôt contient ${units} unité(s) : transférez ou corrigez le stock avant suppression.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && (t.fromDepotId === id || t.toDepotId === id))) fail('Des transferts en cours concernent ce dépôt.');
   if (Object.values(db.orders).some((o) => (o.depotId === id || o.sourceId === id) && !CLOSED.includes(o.status))) fail('Des commandes en cours concernent ce dépôt.');
-  delete db.depots[id]; delete db.stocks[id]; delete db.levels[id]; delete db.usage[id];
+  if (Object.values(db.jobs).some((j) => j.depotId === id && j.status === 'open')) fail('Des réparations en cours concernent ce dépôt.');
+  delete db.depots[id]; delete db.stocks[id]; delete db.levels[id]; delete db.usage[id]; delete db.counts[id];
   for (const l of Object.values(db.locations)) if (l.depotId === id) delete db.locations[l.id];
   for (const a of Object.values(db.articles)) if (own(a.locations, id)) delete a.locations[id];
   audit(db, ctx, 'admin', `Dépôt supprimé : ${d.name}`, {}, ctx.depotId);
@@ -498,6 +498,7 @@ export function updateSettings(db, ctx, p) {
   num('coverDaysAtelier', 1, 120, 'Couverture des ateliers');
   num('coverDaysCentral', 1, 180, 'Couverture de l\'entrepôt');
   num('serviceLevel', 50, 99, 'Niveau de service');
+  num('countPerDay', 0, 100, 'Nombre de pièces à compter par jour');
   if (f.briefing !== undefined) next.briefing = f.briefing === true;
   db.meta.settings = next;
   const changed = Object.keys(next).filter((k) => next[k] !== s[k]);
@@ -571,7 +572,7 @@ export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = fa
     if (willSet) report.stockSet++;
     if (dryRun === true) continue;
     if (changed) {
-      db.articles[p.ean] = { ...(a ?? { locations: {}, photo: '', supplierId: '', supplierRef: '' }), ean: p.ean, ...next };
+      db.articles[p.ean] = { ...(a ?? { locations: {}, photo: '', supplierId: '', supplierRef: '', note: '' }), ean: p.ean, ...next };
       initStocks(db, p.ean);
     }
     if (willSet) {
@@ -598,7 +599,7 @@ export function importSuggestedParts(db, ctx, parts) {
     if (!name) continue;
     const ean = nextInternalEan(Object.keys(db.articles));
     const threshold = Math.max(0, intIn(p.typical_threshold ?? p.threshold, 0, 100000, 5));
-    db.articles[ean] = { ean, name, family: clean(p.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, locations: {} };
+    db.articles[ean] = { ean, name, family: clean(p.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} };
     initStocks(db, ean);
     created.push(ean);
   }

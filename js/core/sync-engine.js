@@ -14,8 +14,10 @@
 import { OPS, isOpName } from './registry.js';
 import { record, applyPatch, stateHash } from './recorder.js';
 import { seededIds, OpError } from './ops-kit.js';
+import { completeDb } from './schema.js';
 import { KEYS } from './config.js';
 import { uid } from '../lib/id.js';
+import { plural } from '../lib/text.js';
 
 export const REPLICA_LOGS = { history: 4000, audit: 1500 };
 const BATCH = 100;
@@ -36,13 +38,19 @@ const LABELS = {
   setLevels: 'Seuils', setDraftLines: 'Panier de commande', submitOrder: 'Envoi de commande', discardDraft: 'Panier vidé', cancelOrder: 'Annulation de commande',
   claimOrder: 'Prise en charge de commande', releaseOrder: 'Commande libérée', shipOrder: 'Expédition', receiveOrder: 'Réception de commande',
   savePurchaseDraft: 'Commande fournisseur', deletePurchaseDraft: 'Brouillon fournisseur supprimé', sendPurchase: 'Envoi au fournisseur',
-  receivePurchase: 'Réception fournisseur', closePurchase: 'Commande fournisseur soldée',
+  receivePurchase: 'Réception fournisseur', closePurchase: 'Commande fournisseur soldée', recallOrder: 'Commande rappelée',
+  undoBatch: 'Annulation d\'un mouvement groupé', saveKit: 'Fiche de montage', deleteKit: 'Suppression de fiche',
+  saveJob: 'Réparation', takeForJob: 'Prélèvement pour réparation', returnFromJob: 'Retour de réparation', closeJob: 'Réparation terminée',
+  cancelJob: 'Annulation de réparation', reopenJob: 'Réparation rouverte', linkEquivalent: 'Équivalence', unlinkEquivalent: 'Équivalence retirée',
+  countStock: 'Comptage', settleCount: 'Écart de comptage',
 };
+const MOVE_LABELS = { moveStock: ['Entrée', 'Sortie'], moveBatch: ['Entrée groupée', 'Sortie groupée'] };
 
 /** Libellé lisible d'une opération (file d'attente, refus). */
 export function describeOp(entry, db) {
   const p = entry?.params && typeof entry.params === 'object' ? entry.params : {};
-  const base = entry?.name === 'moveStock' ? (p.type === 'in' ? 'Entrée' : 'Sortie') : LABELS[entry?.name] ?? 'Opération';
+  const base = MOVE_LABELS[entry?.name]?.[p.type === 'in' ? 0 : 1] ?? LABELS[entry?.name] ?? 'Opération';
+  if (Array.isArray(p.lines) && p.lines.length && /^(moveBatch|takeForJob|returnFromJob)$/.test(entry.name)) return `${base} · ${plural(p.lines.length, 'référence')}`;
   const art = typeof p.ean === 'string' && db?.articles && Object.hasOwn(db.articles, p.ean) ? db.articles[p.ean].name : '';
   const qty = Number.isFinite(Number(p.qty)) && p.qty !== '' && p.qty !== undefined ? `${Number(p.qty)} × ` : '';
   return art ? `${base} · ${qty}${art}` : base;
@@ -133,6 +141,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     if (!snap?.db || !Number.isInteger(snap.v)) throw new Error('Instantané du serveur invalide');
     applied = []; // l'ancienne base est abandonnée telle quelle
     db = snap.db;
+    completeDb(db);
     v = snap.v;
     for (const id of snap.ops ?? []) confirm(id);
     prune();
@@ -281,7 +290,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
       const saved = await Promise.resolve(replica.load()).catch(() => null);
       if (saved?.db && Number.isInteger(saved.v)) {
         db = saved.db;
-        v = saved.v;
+        v = completeDb(db) ? -1 : saved.v; // copie d'une version antérieure : utilisable hors ligne, relue en entier au premier contact
         for (const id of saved.ops ?? []) confirm(id);
         prune();
         redoAll();

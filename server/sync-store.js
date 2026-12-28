@@ -24,7 +24,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
   const files = {
     snapshot: join(dataDir, 'snapshot.json'), events: join(dataDir, 'events.jsonl'), archive: join(dataDir, 'archive-history.jsonl'),
     archiveAudit: join(dataDir, 'archive-audit.jsonl'),
-    archiveOrders: join(dataDir, 'archive-orders.jsonl'), archiveTransfers: join(dataDir, 'archive-transfers.jsonl'),
+    archiveOrders: join(dataDir, 'archive-orders.jsonl'), archiveTransfers: join(dataDir, 'archive-transfers.jsonl'), archiveJobs: join(dataDir, 'archive-jobs.jsonl'),
   };
   let db = null;
   let v = 0;
@@ -170,22 +170,25 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
   }
 
   /**
-   * Archivage : commandes soldées (reçues, annulées, clôturées) et transferts terminés depuis plus de `days` jours
+   * Archivage : commandes soldées (reçues, annulées, clôturées), transferts terminés et réparations closes depuis plus de `days` jours
    * quittent la base vivante — envoyée en entier à chaque appareil — pour des fichiers d'archive sur le serveur.
    * Le retrait est un événement comme un autre : diffusé, journalisé, rejoué au redémarrage.
-   * @returns {{orders:number, transfers:number}}
+   * @returns {{orders:number, transfers:number, jobs:number}}
    */
   function archiveOld({ days = 400 } = {}) {
     const limit = now().getTime() - days * DAY;
     const old = (iso) => Boolean(iso) && Date.parse(iso) < limit;
     const orders = Object.values(db.orders).filter((o) => ['received', 'cancelled', 'closed'].includes(o.status) && old(o.receivedAt ?? o.cancelledAt ?? o.createdAt));
     const transfers = Object.values(db.transfers).filter((t) => t.status !== 'pending' && old(t.receivedDate ?? t.cancelledDate ?? t.date));
-    if (!orders.length && !transfers.length) return { orders: 0, transfers: 0 };
+    const jobs = Object.values(db.jobs).filter((j) => j.status !== 'open' && old(j.closedAt));
+    if (!orders.length && !transfers.length && !jobs.length) return { orders: 0, transfers: 0, jobs: 0 };
     if (orders.length) appendFileSync(files.archiveOrders, orders.map((o) => JSON.stringify(o)).join('\n') + '\n');
     if (transfers.length) appendFileSync(files.archiveTransfers, transfers.map((t) => JSON.stringify(t)).join('\n') + '\n');
+    if (jobs.length) appendFileSync(files.archiveJobs, jobs.map((j) => JSON.stringify(j)).join('\n') + '\n');
     const out = runRecorded(db, (d) => {
       for (const o of orders) delete d.orders[o.id];
       for (const t of transfers) delete d.transfers[t.id];
+      for (const j of jobs) delete d.jobs[j.id];
     });
     v += 1;
     const ev = { v, at: now().toISOString(), opId: uid(), name: 'archive', by: 'serveur', depotId: '', patch: out.patch };
@@ -195,8 +198,8 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     pushRing(pub);
     emit(pub);
     if (sinceSnapshot >= snapshotEvery) writeSnapshot();
-    log.info?.(`archivage : ${orders.length} commande(s), ${transfers.length} transfert(s) de plus de ${days} jours`);
-    return { orders: orders.length, transfers: transfers.length };
+    log.info?.(`archivage : ${orders.length} commande(s), ${transfers.length} transfert(s), ${jobs.length} réparation(s) de plus de ${days} jours`);
+    return { orders: orders.length, transfers: transfers.length, jobs: jobs.length };
   }
 
   return {

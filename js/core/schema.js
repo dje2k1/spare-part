@@ -1,8 +1,10 @@
-// Schéma de la base (v6) : création, migrations (dior_v4 → v5 → v6) et assainissement.
+// Schéma de la base (v7) : création, migrations (dior_v4 → v5 → v6 → v7) et assainissement.
 // v6 : entrepôt central / ateliers, fournisseurs, commandes, seuils par dépôt, consommation hebdomadaire,
 //      transferts indexés par identifiant.
+// v7 : fiches de montage (kits), réparations (jobs), derniers comptages par pièce (counts), consigne et
+//      équivalences d'une pièce, mouvements groupés (batchId) et rattachés à une réparation (jobId).
 // `normalizeDb` ne fait confiance à rien : il sert aussi à valider les sauvegardes importées.
-import { DB_VERSION, LIMITS, ROLES, DEFAULT_SETTINGS, MOVES, DEPOT_KINDS, ORDER_STATUS, ORDER_LIMITS, AUDIT_TYPES } from './config.js';
+import { DB_VERSION, LIMITS, ROLES, DEFAULT_SETTINGS, MOVES, DEPOT_KINDS, ORDER_STATUS, ORDER_LIMITS, AUDIT_TYPES, JOB_STATUS } from './config.js';
 import { isCode } from '../lib/ean.js';
 import { isImageDataUrl } from '../lib/image.js';
 import { isUid, uid } from '../lib/id.js';
@@ -12,10 +14,24 @@ import { weekOf, USAGE_WEEKS } from './ops-kit.js';
 export function emptyDb(now = new Date()) {
   return {
     v: DB_VERSION,
-    meta: { createdAt: now.toISOString(), demo: false, lastBackupAt: null, lastBackupRev: 0, rev: 0, orderSeq: 0, purchaseSeq: 0, settings: { ...DEFAULT_SETTINGS } },
+    meta: { createdAt: now.toISOString(), demo: false, lastBackupAt: null, lastBackupRev: 0, rev: 0, orderSeq: 0, purchaseSeq: 0, jobSeq: 0, settings: { ...DEFAULT_SETTINGS } },
     depots: {}, users: {}, articles: {}, stocks: {}, levels: {}, usage: {}, locations: {}, suppliers: {}, orders: {},
-    transfers: {}, history: [], audit: [],
+    transfers: {}, kits: {}, jobs: {}, counts: {}, history: [], audit: [],
   };
+}
+
+/**
+ * Copie locale écrite par une version antérieure de l'application : les tables apparues depuis sont ajoutées sur place.
+ * @returns {boolean} true si la copie datait (l'appelant doit alors redemander l'état complet)
+ */
+export function completeDb(db) {
+  const blank = emptyDb();
+  const old = db.v !== DB_VERSION;
+  for (const k of Object.keys(blank)) if (db[k] === undefined) db[k] = blank[k];
+  for (const k of ['orderSeq', 'purchaseSeq', 'jobSeq']) db.meta[k] ??= 0;
+  db.meta.settings = { ...DEFAULT_SETTINGS, ...db.meta.settings };
+  db.v = DB_VERSION;
+  return old;
 }
 
 const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -73,6 +89,7 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
     out.meta.rev = nonNeg(raw.meta.rev, 1e12);
     out.meta.orderSeq = nonNeg(raw.meta.orderSeq, 1e9);
     out.meta.purchaseSeq = nonNeg(raw.meta.purchaseSeq, 1e9);
+    out.meta.jobSeq = nonNeg(raw.meta.jobSeq, 1e9);
     const s = isObj(raw.meta.settings) ? raw.meta.settings : {};
     const setting = (key, min, max) => {
       const v = toInt(s[key]);
@@ -84,6 +101,7 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
     setting('coverDaysAtelier', 1, 120);
     setting('coverDaysCentral', 1, 180);
     setting('serviceLevel', 50, 99);
+    setting('countPerDay', 0, 100);
     out.meta.settings.briefing = s.briefing === undefined ? DEFAULT_SETTINGS.briefing : s.briefing === true;
   }
 
@@ -141,8 +159,19 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
       supplierId: out.suppliers[a.supplierId] ? a.supplierId : '',
       supplierRef: str(a.supplierRef, LIMITS.ref),
       pack: Math.max(1, Math.min(10000, nonNeg(a.pack, 10000) || 1)),
+      note: str(a.note, LIMITS.note),
       locations,
     };
+  }
+  // Équivalences : toujours réciproques, jamais vers une pièce absente
+  for (const a of Object.values(isObj(raw.articles) ? raw.articles : {})) {
+    const from = out.articles[String(a?.ean ?? '')];
+    if (!from || !Array.isArray(a.alts)) continue;
+    for (const other of a.alts.slice(0, LIMITS.alts)) {
+      const to = typeof other === 'string' && Object.hasOwn(out.articles, other) ? out.articles[other] : null;
+      if (!to || to === from) continue;
+      for (const [x, y] of [[from, to], [to, from]]) if (!(x.alts ??= []).includes(y.ean)) x.alts.push(y.ean);
+    }
   }
 
   // Stocks
@@ -158,6 +187,18 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
       if (!out.articles[ean] || !isObj(l)) continue;
       const min = nonNeg(l.min, LIMITS.maxStock);
       (out.levels[depotId] ??= {})[ean] = { min, max: Math.max(min, nonNeg(l.max, LIMITS.maxStock)) };
+    }
+  }
+
+  // Derniers comptages (et écarts signalés, en attente d'un responsable)
+  for (const [depotId, map] of Object.entries(isObj(raw.counts) ? raw.counts : {})) {
+    if (!out.depots[depotId] || !isObj(map)) continue;
+    for (const [ean, c] of Object.entries(map)) {
+      if (!out.articles[ean] || !isObj(c)) continue;
+      const count = {};
+      if (c.at) Object.assign(count, { at: iso(c.at, nowIso), by: str(c.by, LIMITS.short), ok: c.ok === true });
+      if (isObj(c.gap)) count.gap = { real: nonNeg(c.gap.real), sys: nonNeg(c.gap.sys), at: iso(c.gap.at, nowIso), by: str(c.gap.by, LIMITS.short) };
+      if (count.at || count.gap) (out.counts[depotId] ??= {})[ean] = count;
     }
   }
 
@@ -201,6 +242,8 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
     if (safeId(h.operatorId)) entry.operatorId = h.operatorId;
     if (safeId(h.transferId)) entry.transferId = h.transferId;
     if (safeId(h.orderId)) entry.orderId = h.orderId;
+    if (safeId(h.batchId)) entry.batchId = h.batchId;
+    if (safeId(h.jobId)) entry.jobId = h.jobId;
     for (const k of ['loc', 'reason', 'note', 'validatedBy']) if (h[k]) entry[k] = str(h[k], LIMITS.name);
     if (h.undone === true) entry.undone = true;
     if (safeId(h.undoOf)) entry.undoOf = h.undoOf;
@@ -233,6 +276,19 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
     if (order) out.orders[order.id] = order; else notes.push('commande invalide ignorée');
   }
 
+  // Fiches de montage et réparations
+  for (const k of Object.values(isObj(raw.kits) ? raw.kits : {}).slice(0, LIMITS.kits)) {
+    const id = safeId(k?.id);
+    const name = str(k?.name, LIMITS.name);
+    const lines = normParts(k?.lines, out, LIMITS.kitLines, (l) => ({ ean: l.ean, qty: Math.max(1, nonNeg(l.qty, LIMITS.maxQty)) })).filter((l) => out.articles[l.ean]);
+    if (!id || !name || !lines.length) { notes.push('fiche de montage invalide ignorée'); continue; }
+    out.kits[id] = { id, name, note: str(k.note, LIMITS.note), lines, createdAt: iso(k.createdAt, nowIso), createdBy: str(k.createdBy, LIMITS.short) };
+  }
+  for (const j of Object.values(isObj(raw.jobs) ? raw.jobs : {})) {
+    const job = normJob(j, out, nowIso);
+    if (job) out.jobs[job.id] = job; else notes.push('réparation invalide ignorée');
+  }
+
   if (!isObj(raw.usage)) {
     for (const h of out.history) {
       const consumed = h.type === 'out' || h.type === 'transfer';
@@ -263,6 +319,34 @@ export function normalizeDb(raw, now = new Date(), { limits = LIMITS } = {}) {
 
   if (wasLegacy) notes.push('données migrées depuis l\'ancien format');
   return { db: out, notes };
+}
+
+/** Lignes de pièces (fiche, réparation) : code valide, sans doublon. */
+function normParts(raw, out, max, shape) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).slice(0, max).flatMap((l) => {
+    const ean = String(l?.ean ?? '');
+    if (!isCode(ean) || seen.has(ean)) return [];
+    seen.add(ean);
+    return [shape({ ...l, ean, name: str(l.name || out.articles[ean]?.name || ean, LIMITS.name) })];
+  });
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function normJob(j, out, nowIso) {
+  if (!isObj(j)) return null;
+  const id = safeId(j.id);
+  if (!id || !out.depots[j.depotId] || !Object.hasOwn(JOB_STATUS, String(j.status))) return null;
+  const job = {
+    id, no: nonNeg(j.no, 1e9), depotId: j.depotId, status: j.status, ref: str(j.ref, LIMITS.ref), title: str(j.title, LIMITS.name), note: str(j.note, LIMITS.note),
+    lines: normParts(j.lines, out, LIMITS.jobLines, (l) => ({ ean: l.ean, name: l.name, qty: nonNeg(l.qty, LIMITS.maxQty), used: nonNeg(l.used, LIMITS.maxQty) })),
+    createdAt: iso(j.createdAt, nowIso), createdBy: str(j.createdBy, LIMITS.short),
+  };
+  if (typeof j.due === 'string' && DAY_RE.test(j.due) && !Number.isNaN(Date.parse(j.due))) job.due = j.due;
+  if (safeId(j.kitId)) job.kitId = j.kitId;
+  if (safeId(j.closedBatch)) job.closedBatch = j.closedBatch;
+  if (j.status !== 'open') { job.closedAt = iso(j.closedAt, nowIso); job.closedBy = str(j.closedBy, LIMITS.short); }
+  return job;
 }
 
 function normOrder(o, out, nowIso) {

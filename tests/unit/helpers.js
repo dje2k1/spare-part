@@ -39,7 +39,7 @@ export function smallDb(now = NOW) {
   user(IDS.opParis, 'Julie Laurent', 'operator', IDS.paris);
   user(IDS.mgrLyon, 'Marc Dubois', 'manager', IDS.lyon);
   user(IDS.opLyon, 'Pierre Blanc', 'operator', IDS.lyon);
-  const art = (ean, name, family, price, threshold) => { db.articles[ean] = { ean, name, family, ref: '', price, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, locations: {} }; };
+  const art = (ean, name, family, price, threshold) => { db.articles[ean] = { ean, name, family, ref: '', price, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} }; };
   art(EAN.zip, 'Zip YKK 20cm', 'Zips', 1.6, 10);
   art(EAN.button, 'Bouton doré', 'Boutons', 1.2, 5);
   art(EAN.clasp, 'Fermoir clip', 'Fermoirs', 4.2, 0);

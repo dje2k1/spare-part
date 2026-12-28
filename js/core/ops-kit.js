@@ -1,10 +1,11 @@
-// Outils communs aux opérations métier (ops.js, ops-orders.js). Aucune opération n'est exportée ici.
+// Outils communs aux opérations métier (ops.js, ops-orders.js, ops-work.js). Aucune opération n'est exportée ici.
 //
 // Robustesse : les paramètres peuvent venir d'un appareil distant (synchronisation) — ils ne sont jamais
 // supposés bien formés. Toute recherche par clé passe par `own()` : « __proto__ », « constructor »…
 // ne résolvent jamais vers un objet du prototype.
 import { LIMITS } from './config.js';
 import { can } from './auth.js';
+import { stockOf } from './queries.js';
 import { isCode } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
 import { toInt } from '../lib/text.js';
@@ -98,6 +99,14 @@ export function setStock(db, depotId, ean, qty) {
   (db.stocks[depotId] ??= {})[ean] = qty;
 }
 
+/** Dernier comptage d'une pièce dans un dépôt ; `null` efface. */
+export function setCount(db, depotId, ean, value) {
+  if (value) { (db.counts[depotId] ??= {})[ean] = value; return; }
+  if (!db.counts[depotId]) return;
+  delete db.counts[depotId][ean];
+  if (!Object.keys(db.counts[depotId]).length) delete db.counts[depotId];
+}
+
 // ── Consommation (base des seuils intelligents) ──
 // usage[dépôt][ean][semaine] = unités sorties (consommées ou expédiées). Indépendant de la durée de
 // conservation de l'historique : 27 semaines glissantes, quelques octets par article.
@@ -117,4 +126,37 @@ export function addUsage(db, ctx, depotId, ean, qty, date = ctx.now) {
   for (const k of Object.keys(weeks)) if (Number(k) <= nowW - USAGE_WEEKS) delete weeks[k];
   if (!Object.keys(weeks).length) delete byDepot[ean];
   if (!Object.keys(byDepot).length) delete db.usage[depotId];
+}
+
+// ── Annulation d'une entrée ou d'une sortie ──
+/** Vérifie qu'un mouvement peut être annulé par cet utilisateur, maintenant. @returns le dépôt concerné */
+export function checkUndo(db, ctx, h) {
+  if (h.type !== 'in' && h.type !== 'out') fail('Seules les entrées et sorties peuvent être annulées.');
+  // Une réception de commande fait partie d'un document (quantités reçues, écarts) : l'annuler ici
+  // désynchroniserait la commande et le stock.
+  if (h.orderId || h.transferId) fail('Ce mouvement fait partie d\'une commande ou d\'un transfert : corrigez le stock depuis la fiche de la pièce.');
+  if (h.jobId && h.type === 'in') fail('Ces pièces reviennent d\'une réparation : prélevez-les de nouveau depuis le dossier.');
+  if (h.undone || h.undoOf) fail('Ce mouvement est déjà annulé ou est une annulation.');
+  const depot = depotFor(db, ctx, h.depotId);
+  if (h.operatorId !== ctx.user.id && !can(ctx.user.role, 'stock.adjust')) fail('Vous ne pouvez annuler que vos propres mouvements.', 'forbidden');
+  if (ctx.now.getTime() - new Date(h.date).getTime() > LIMITS.undoWindowMs) fail('Délai d\'annulation dépassé : utilisez une correction de stock.');
+  const next = stockOf(db, depot.id, h.ean) - h.delta;
+  if (next < 0) fail(`Annulation impossible : ${h.name} a déjà été consommé.`);
+  if (next > LIMITS.maxStock) fail('Stock maximal dépassé.');
+  return depot;
+}
+
+/** Contre-mouvement tracé (l'historique n'est jamais réécrit). Le dossier de réparation concerné rend ses pièces. */
+export function reverseMove(db, ctx, depot, h, batchId = '') {
+  const next = stockOf(db, depot.id, h.ean) - h.delta;
+  setStock(db, depot.id, h.ean, next);
+  if (h.type === 'out') addUsage(db, ctx, depot.id, h.ean, -h.qty, h.date);
+  const line = h.jobId ? own(db.jobs, h.jobId)?.lines.find((l) => l.ean === h.ean) : null;
+  if (line) line.used = Math.max(0, line.used - h.qty);
+  h.undone = true;
+  logMove(db, ctx, {
+    ean: h.ean, name: h.name, type: h.type === 'in' ? 'out' : 'in', qty: h.qty, delta: -h.delta, depotId: depot.id, depotName: depot.name,
+    note: 'Annulation', undoOf: h.id, ...(batchId && { batchId }), ...(h.jobId && { jobId: h.jobId }),
+  });
+  return next;
 }

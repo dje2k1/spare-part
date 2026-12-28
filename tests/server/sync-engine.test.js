@@ -87,6 +87,32 @@ test('hors ligne : saisies conservées après fermeture de l\'application, envoy
   assert.equal(await again.engine.verify(), true);
 });
 
+test('appareil resté sur l\'ancien modèle : utilisable hors ligne, saisie conservée, base relue en entier au premier contact', async () => {
+  const a = await device('Sophie Martin', '2345');
+  await a.engine.resync();
+  a.engine.persist();
+  // Copie locale telle que la version 3 l'écrivait : ni réparations, ni fiches, ni comptages
+  const old = structuredClone(a.replica.data);
+  for (const k of ['jobs', 'kits', 'counts']) delete old.db[k];
+  delete old.db.meta.jobSeq;
+  old.db.v = 6;
+  const replica = memoryReplica();
+  replica.save(old);
+  const again = await device(null, null, { storage: a.storage, replica, http: a.c });
+  again.engine.setSession(a.me.user.id);
+  again.net.offline = true;
+  const ctx = { user: a.me.user, depotId: a.me.depotId, now: new Date() };
+  const ean = Object.keys(again.engine.db.stocks[a.me.depotId]).find((k) => again.engine.db.stocks[a.me.depotId][k] >= 3);
+  const { id } = again.engine.submit('saveJob', { ref: 'HORS-LIGNE', lines: [{ ean, qty: 1 }] }, ctx);
+  assert.deepEqual(Object.keys(again.engine.db.jobs), [id]);
+  again.net.offline = false;
+  await again.engine.flush();
+  assert.ok(Object.keys(again.engine.db.jobs).length > 1, 'les réparations du serveur sont arrivées');
+  assert.equal(srv.app.store.db.jobs[id].ref, 'HORS-LIGNE');
+  assert.equal(again.engine.db.jobs[id].no, srv.app.store.db.jobs[id].no, 'numéro attribué par le serveur');
+  assert.equal(await again.engine.verify(), true);
+});
+
 test('conflit entre deux sites hors ligne : le second refusé, motif signalé, base corrigée', async () => {
   const admin = await device('Administrateur', '1234');
   await admin.engine.resync();

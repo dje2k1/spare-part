@@ -249,25 +249,41 @@ export function incomingIndex(db, depotId, { withDraft = false, ean = null } = {
   }
   return out;
 }
+
+/** Pièces promises aux réparations en cours d'un dépôt et pas encore prélevées (Map ean → qté). */
+export function reservedIndex(db, depotId) {
+  const out = new Map();
+  for (const j of Object.values(db.jobs ?? {})) {
+    if (j.depotId !== depotId || j.status !== 'open') continue;
+    for (const l of j.lines) if (l.qty > l.used) out.set(l.ean, (out.get(l.ean) ?? 0) + l.qty - l.used);
+  }
+  return out;
+}
+
 const roundUp = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
 
 /**
- * Réassort : articles sous leur seuil (en tenant compte de ce qui est déjà en route), quantité suggérée
- * pour remonter au maximum, arrondie au conditionnement.
+ * Réassort : articles sous leur seuil (en comptant ce qui est déjà en route et ce qui est promis à une réparation),
+ * et pièces sans seuil qui manquent à une réparation. Quantité suggérée pour remonter au maximum, arrondie au
+ * conditionnement.
  */
 export function reorderList(db, depotId, { withDraft = false } = {}) {
   const rows = [];
   const route = incomingIndex(db, depotId, { withDraft });
+  const held = reservedIndex(db, depotId);
   for (const a of Object.values(db.articles)) {
-    const qty = stockOf(db, depotId, a.ean);
     const { min, max } = levelOf(db, depotId, a);
-    if (min <= 0) continue;
+    const reserved = held.get(a.ean) ?? 0;
+    if (min <= 0 && !reserved) continue;
+    const qty = stockOf(db, depotId, a.ean);
     const incoming = route.get(a.ean) ?? 0;
-    if (qty + incoming > min) continue;
-    const suggested = roundUp(Math.max(1, max - qty - incoming), a.pack || 1);
-    rows.push({ article: a, qty, min, max, threshold: min, target: max, incoming, suggested, cost: suggested * (a.price || 0), locs: articleLocations(db, a.ean, depotId) });
+    const free = qty + incoming - reserved;
+    if (min > 0 ? free > min : free >= 0) continue;
+    const suggested = roundUp(Math.max(1, max - free), a.pack || 1);
+    rows.push({ article: a, qty, min, max, threshold: min, target: max, incoming, reserved, suggested, cost: suggested * (a.price || 0), locs: articleLocations(db, a.ean, depotId) });
   }
-  return rows.sort((x, y) => x.qty / x.min - y.qty / y.min || nat(x.article.name, y.article.name));
+  const urgency = (r) => (r.qty - r.reserved) / Math.max(1, r.min);
+  return rows.sort((x, y) => urgency(x) - urgency(y) || nat(x.article.name, y.article.name));
 }
 
 // ── Plan des emplacements ──
@@ -353,12 +369,13 @@ export function transferOverview(db, depotId, now = new Date()) {
 
 // ── Journaux ──
 /** Mouvements filtrés (du plus récent au plus ancien). `depotId: null` = tous les dépôts. */
-export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200 } = {}) {
+export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200, jobId = '' } = {}) {
   const out = [];
   for (const h of db.history) {
     if (depotId && h.depotId !== depotId) continue;
     if (ean && h.ean !== ean) continue;
     if (types && !types.includes(h.type)) continue;
+    if (jobId && h.jobId !== jobId) continue;
     if (since && new Date(h.date).getTime() < since) continue;
     if (q && !matches(q, h.name, h.ean, h.operator, h.loc, h.reason, h.note)) continue;
     out.push(h);

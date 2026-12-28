@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as q from '../../js/core/queries.js';
+import { openJobs, countPlan, gapsToSettle } from '../../js/core/work.js';
 import * as ops from '../../js/core/ops.js';
 import { buildDemoDb, buildFreshDb } from '../../js/core/seed.js';
 import { normalizeDb } from '../../js/core/schema.js';
@@ -269,6 +270,12 @@ test('démo : aussi riche un lundi ou un mardi (après un dimanche fermé) que l
     const paris = byCode(db, 'DEP-01').id;
     assert.ok(q.pendingIncoming(db, paris).length >= 1, `jour ${now.getDay()} : un transfert à réceptionner`);
     assert.ok(Object.values(db.orders).some((o) => o.depotId === paris && o.status === 'shipped'), `jour ${now.getDay()} : une livraison à réceptionner`);
+    // Atelier : dossiers dans tous les états, comptage du jour, un écart à valider
+    const jobs = openJobs(db, paris, now);
+    for (const state of ['ready', 'waiting', 'taken']) assert.ok(jobs.some((v) => v.state === state), `jour ${now.getDay()} : une réparation « ${state} »`);
+    assert.ok(jobs.some((v) => v.late) && jobs.some((v) => v.used && v.left), `jour ${now.getDay()} : une réparation en retard, une entamée`);
+    assert.ok(countPlan(db, paris, now).rows.length >= 3, `jour ${now.getDay()} : des pièces à compter`);
+    assert.equal(gapsToSettle(db, paris).length, 1);
   }
 });
 
@@ -295,7 +302,7 @@ test('démo : traverse normalizeDb sans aucune perte (JSON → base)', async () 
   const { db: back, notes } = normalizeDb(JSON.parse(JSON.stringify(db)), NOW);
   assert.deepEqual(notes, []);
   for (const k of ['depots', 'users', 'articles', 'locations', 'suppliers', 'transfers']) assert.equal(Object.keys(back[k]).length, Object.keys(db[k]).length, k);
-  for (const k of ['orders', 'levels', 'usage', 'stocks']) assert.deepEqual(back[k], JSON.parse(JSON.stringify(db[k])), k);
+  for (const k of ['orders', 'levels', 'usage', 'stocks', 'articles', 'kits', 'jobs', 'counts']) assert.deepEqual(back[k], JSON.parse(JSON.stringify(db[k])), k);
   assert.equal(back.history.length, db.history.length);
   assert.equal(back.audit.length, db.audit.length);
   assert.deepEqual(back.meta.demoPins, db.meta.demoPins);

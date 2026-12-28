@@ -1,7 +1,7 @@
 // Opérations : approvisionnement des ateliers par l'entrepôt central, commandes fournisseurs, seuils par dépôt.
 //
 // Commande interne (atelier → entrepôt central)
-//   brouillon (panier partagé de l'atelier) → envoyée → en préparation (prise en charge par un préparateur)
+//   brouillon (panier partagé de l'atelier) → envoyée (rappelable tant qu'elle n'est pas prise) → en préparation (prise en charge par un préparateur)
 //   → expédiée (le stock quitte l'entrepôt, reliquat éventuel = nouvelle commande) → reçue (écarts tracés)
 //   Annulation possible tant que la préparation n'a pas commencé ; l'entrepôt peut refuser avec un motif.
 // Commande fournisseur (entrepôt central → fournisseur)
@@ -98,6 +98,14 @@ export function setLevels(db, ctx, p) {
 // ── Commandes internes (atelier → entrepôt central) ──
 const draftOf = (db, depotId) => Object.values(db.orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === depotId) ?? null;
 
+/** Panier abandonné : effacé, sauf s'il s'agit d'une commande rappelée (elle a un numéro) — elle reste, annulée. */
+function dropDraft(db, ctx, o) {
+  if (!o.no) { delete db.orders[o.id]; return; }
+  o.status = 'cancelled';
+  o.cancelledAt = ctx.now.toISOString();
+  o.cancelledBy = ctx.user.name;
+}
+
 function requester(db, ctx) {
   need(ctx, 'order.request');
   const depot = depotFor(db, ctx, ctx.depotId);
@@ -123,7 +131,7 @@ export function setDraftLines(db, ctx, p) {
   }
   if (next.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
   if (!next.size) {
-    if (o) delete db.orders[o.id];
+    if (o) dropDraft(db, ctx, o);
     return { orderId: null, lines: 0 };
   }
   if (!o) {
@@ -146,7 +154,7 @@ export function submitOrder(db, ctx, p) {
   if (!lines.length) fail('La commande est vide.');
   o.lines = lines.map((l) => ({ ean: l.ean, name: db.articles[l.ean].name, qty: l.qty }));
   o.sourceId = central.id;
-  o.no = ++db.meta.orderSeq;
+  if (!o.no) o.no = ++db.meta.orderSeq; // une commande rappelée puis renvoyée garde son numéro
   o.status = 'submitted';
   o.submittedAt = ctx.now.toISOString();
   o.submittedBy = ctx.user.name;
@@ -155,12 +163,38 @@ export function submitOrder(db, ctx, p) {
   return { orderId: o.id, no: o.no };
 }
 
+/**
+ * Rappelle une commande envoyée dont la préparation n'a pas commencé : elle redevient le panier de l'atelier, avec son
+ * numéro. Ce que contenait déjà le panier s'y ajoute.
+ */
+export function recallOrder(db, ctx, p) {
+  requester(db, ctx);
+  const o = orderOf(db, p, 'internal');
+  depotFor(db, ctx, o.depotId);
+  if (o.status === 'picking') fail('La préparation a commencé : contactez l\'entrepôt central.');
+  if (o.status !== 'submitted') fail('Cette commande ne peut plus être modifiée.');
+  if (o.submittedBy !== ctx.user.name) need(ctx, 'order.manage');
+  const cart = draftOf(db, o.depotId);
+  const lines = new Map(o.lines.map((l) => [l.ean, { ean: l.ean, name: l.name, qty: l.qty }]));
+  for (const l of cart?.lines ?? []) {
+    const cur = lines.get(l.ean);
+    if (cur) cur.qty = Math.min(LIMITS.maxQty, cur.qty + l.qty); else lines.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty });
+  }
+  if (lines.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
+  if (cart) delete db.orders[cart.id];
+  o.lines = [...lines.values()];
+  o.status = 'draft';
+  delete o.submittedAt; delete o.submittedBy;
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} rappelée pour modification`, { orderId: o.id }, o.depotId);
+  return { orderId: o.id };
+}
+
 export function discardDraft(db, ctx, p) {
   need(ctx, 'order.request');
   const o = orderOf(db, p, 'internal');
   depotFor(db, ctx, o.depotId);
   if (o.status !== 'draft') fail('Seul un brouillon peut être supprimé.');
-  delete db.orders[o.id];
+  dropDraft(db, ctx, o);
 }
 
 /**

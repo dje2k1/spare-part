@@ -254,12 +254,14 @@ export function weeklyReport(db, depotId, now = new Date(), { days: span = 7 } =
   const price = (ean) => db.articles[ean]?.price || 0;
   const consumed = new Map();
   for (const h of moves) {
-    if (h.type !== 'out' && h.type !== 'transfer') continue;
+    const back = h.type === 'in' && h.jobId; // pièce rendue par une réparation : elle n'a pas été consommée
+    if (h.type !== 'out' && h.type !== 'transfer' && !back) continue;
     const e = consumed.get(h.ean) ?? { ean: h.ean, name: db.articles[h.ean]?.name ?? h.name, units: 0, value: 0 };
-    e.units += h.qty; e.value += h.qty * price(h.ean);
+    const n = back ? -h.qty : h.qty;
+    e.units += n; e.value += n * price(h.ean);
     consumed.set(h.ean, e);
   }
-  const top = [...consumed.values()].sort((a, b) => b.units - a.units).slice(0, 10);
+  const top = [...consumed.values()].filter((e) => e.units > 0).sort((a, b) => b.units - a.units).slice(0, 10);
   const internal = Object.values(db.orders).filter((o) => o.kind === 'internal' && (o.depotId === depotId || o.sourceId === depotId));
   const shipped = internal.filter((o) => inRange(o.shippedAt));
   const received = internal.filter((o) => inRange(o.receivedAt) && o.status === 'received');

@@ -83,13 +83,41 @@ test('PIN jamais diffusés : delta et copie publique sans empreinte', () => {
   assert.equal(stateHash(publicDb(db)), stateHash(db), 'les PIN ne font pas partie de l\'empreinte d\'état');
 });
 
-/** Générateur d'opérations aléatoires sur une organisation (stock, transferts, commandes, achats, seuils). */
+/** Opérations aléatoires de l'atelier : mouvements groupés, fiches, réparations, équivalences, comptages. */
+function randomWork(db, rnd, pick, eans, who) {
+  const some = () => Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => ({ ean: pick(eans), qty: 1 + Math.floor(rnd() * 3) }));
+  const jobs = Object.values(db.jobs);
+  const job = pick(jobs.filter((j) => j.status === 'open'));
+  const r = rnd();
+  if (r < 0.15) return ['moveBatch', who, { type: rnd() < 0.6 ? 'in' : 'out', lines: some() }];
+  if (r < 0.25) { const h = db.history.find((x) => x.batchId); return h ? ['undoBatch', 'admin', { batchId: h.batchId }] : null; }
+  if (r < 0.30) { const h = db.history.find((x) => x.jobId); return h ? ['undoMovement', 'admin', { historyId: h.id }] : null; }
+  if (r < 0.35) return ['saveKit', 'mgrParis', { id: rnd() < 0.5 ? Object.keys(db.kits)[0] : undefined, name: `Fiche ${Math.floor(rnd() * 9)}`, lines: some() }];
+  if (r < 0.37) { const k = pick(Object.keys(db.kits)); return k ? ['deleteKit', 'mgrParis', { id: k }] : null; }
+  if (r < 0.50) return ['saveJob', who, { ref: `R-${Math.floor(rnd() * 1000)}`, due: rnd() < 0.5 ? '2026-10-20' : '', lines: some() }];
+  if (r < 0.56) return job ? ['saveJob', 'admin', { id: job.id, lines: some(), replace: rnd() < 0.5 }] : null;
+  if (r < 0.72) return job?.lines.length ? ['takeForJob', 'admin', { id: job.id, lines: [{ ean: pick(eans), qty: 1, instead: job.lines[0].ean }, { ean: job.lines[0].ean, qty: 1 }], close: rnd() < 0.3 }] : null;
+  if (r < 0.77) { const l = job?.lines.find((x) => x.used); return l ? ['returnFromJob', 'admin', { id: job.id, lines: [{ ean: l.ean, qty: 1 }] }] : null; }
+  if (r < 0.80) return job ? ['closeJob', 'admin', { id: job.id }] : null;
+  if (r < 0.84) return job ? ['cancelJob', 'admin', { id: job.id, restock: rnd() < 0.7 }] : null;
+  if (r < 0.86) { const j = pick(jobs.filter((x) => x.status !== 'open')); return j ? ['reopenJob', 'admin', { id: j.id }] : null; }
+  if (r < 0.90) {
+    const linked = Object.values(db.articles).find((a) => a.alts?.length);
+    return linked && rnd() < 0.5 ? ['unlinkEquivalent', 'mgrParis', { ean: linked.ean, other: linked.alts[0] }] : ['linkEquivalent', 'mgrParis', { ean: pick(eans), other: pick(eans) }];
+  }
+  if (r < 0.97) return ['countStock', who, { ean: pick(eans), real: Math.floor(rnd() * 12), sys: 5 }];
+  const gap = Object.entries(db.counts[IDS.paris] ?? {}).find(([, c]) => c.gap);
+  return gap ? ['settleCount', 'mgrParis', { ean: gap[0], accept: rnd() < 0.7 }] : null;
+}
+
+/** Générateur d'opérations aléatoires sur une organisation (stock, transferts, commandes, achats, seuils, atelier). */
 function randomOp(db, rnd) {
   const pick = (a) => a[Math.floor(rnd() * a.length)];
   const eans = Object.keys(db.articles);
   const ateliers = [['opParis', IDS.paris], ['mgrParis', IDS.paris], ['opLyon', IDS.lyon], ['mgrLyon', IDS.lyon]];
   const [who, depot] = pick(ateliers);
   const orders = Object.values(db.orders);
+  if (rnd() < 0.35) return randomWork(db, rnd, pick, eans, who);
   const r = rnd();
   if (r < 0.25) return ['moveStock', who, { type: rnd() < 0.5 ? 'in' : 'out', ean: pick(eans), qty: 1 + Math.floor(rnd() * 8) }];
   if (r < 0.32) return ['createTransfer', who, { ean: pick(eans), qty: 1 + Math.floor(rnd() * 3), toDepotId: depot === IDS.paris ? IDS.lyon : IDS.paris }];
@@ -106,22 +134,26 @@ function randomOp(db, rnd) {
   return ['upsertArticle', 'mgrParis', { ean: pick(eans), name: `Article ${Math.floor(rnd() * 100)}`, threshold: Math.floor(rnd() * 20) }];
 }
 
-test('propriété : 600 opérations aléatoires — l\'appareil qui applique les deltas reste identique au serveur', () => {
+test('propriété : 1 200 opérations aléatoires — l\'appareil qui applique les deltas reste identique au serveur', () => {
   const server = orgDb();
   const replica = publicDb(server);
   const rnd = prng(42);
   let applied = 0, refused = 0;
-  for (let i = 0; i < 600; i++) {
+  const seen = new Set();
+  let clock = NOW.getTime();
+  for (let i = 0; i < 1200; i++) {
+    clock += rnd() < 0.8 ? 120_000 : 8 * 3_600_000; // rafales (annulations possibles) et changements de jour, de semaine
     const op = randomOp(server, rnd);
     if (!op) continue;
     const [name, who, params] = op;
-    const ctx = { ...ctxFor(server, who, { now: new Date(NOW.getTime() + i * 3_600_000) }), limits: { history: 1e9, audit: 1e9 } };
+    const ctx = { ...ctxFor(server, who, { now: new Date(clock) }), limits: { history: 1e9, audit: 1e9 } };
     const before = stateHash(server);
     const len = server.history.length;
     try {
       const { patch } = exec(server, name, ctx, params);
       applyPatch(replica, publicPatch(patch));
       applied++;
+      seen.add(name);
     } catch (e) {
       assert.ok(e.isOpError, `${name} : erreur non métier ${e.stack}`);
       assert.equal(stateHash(server), before, `${name} refusé mais base modifiée`);
@@ -134,6 +166,14 @@ test('propriété : 600 opérations aléatoires — l\'appareil qui applique les
   assert.deepEqual(replica.history.map((h) => h.id), server.history.map((h) => h.id));
   assert.ok(applied > 250 && refused > 10, `${applied} appliquées, ${refused} refusées`);
   for (const s of Object.values(server.stocks)) for (const q of Object.values(s)) assert.ok(Number.isInteger(q) && q >= 0);
+  // Chaque opération de l'atelier a réussi au moins une fois : la propriété ne porte pas que sur des refus
+  for (const name of ['moveBatch', 'undoBatch', 'saveKit', 'deleteKit', 'saveJob', 'takeForJob', 'returnFromJob', 'closeJob', 'cancelJob', 'reopenJob', 'linkEquivalent', 'unlinkEquivalent', 'countStock', 'settleCount']) assert.ok(seen.has(name), `${name} jamais appliquée`);
+  // Comptabilité des dossiers : ce qu'un dossier dit avoir prélevé = ce que l'historique a sorti pour lui, retours déduits
+  for (const job of Object.values(server.jobs)) {
+    const net = new Map();
+    for (const h of server.history) if (h.jobId === job.id) net.set(h.ean, (net.get(h.ean) ?? 0) - h.delta);
+    for (const [ean, n] of net) assert.equal(job.lines.find((l) => l.ean === ean)?.used ?? 0, n, `dossier ${job.ref}`);
+  }
 });
 
 test('fuzz : paramètres hostiles sur TOUTES les opérations — jamais de base corrompue ni de prototype pollué', () => {
@@ -161,7 +201,7 @@ test('fuzz : paramètres hostiles sur TOUTES les opérations — jamais de base 
     }
   }
   assert.equal(({}).polluted, undefined, 'Object.prototype pollué');
-  for (const table of ['depots', 'users', 'articles', 'locations', 'suppliers', 'orders', 'transfers', 'stocks', 'levels', 'usage']) {
+  for (const table of ['depots', 'users', 'articles', 'locations', 'suppliers', 'orders', 'transfers', 'kits', 'jobs', 'stocks', 'levels', 'usage', 'counts']) {
     for (const k of ['__proto__', 'constructor', 'toString', 'undefined', 'null']) assert.ok(!Object.hasOwn(db[table], k), `${table}.${k}`);
     assert.equal(Object.getPrototypeOf(db[table]), Object.prototype, `${table} : prototype remplacé`);
   }

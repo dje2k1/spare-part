@@ -2,7 +2,7 @@
 
 export const APP_VERSION = '3.3.0';
 export const APP_LABEL = 'Version 3.3'; // pastille affichée sur l'accueil
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 export const KEYS = {
   db: 'mode_stock_v5',
@@ -34,18 +34,25 @@ export const LIMITS = {
   rows: 5000, // lignes d'un import CSV
   backupBytes: 25 * 1024 * 1024,
   undoWindowMs: 15 * 60 * 1000,
+  batchLines: 200, // pièces d'un mouvement groupé
+  kits: 500,
+  kitLines: 60,
+  jobLines: 100,
+  alts: 12, // équivalences d'une pièce
+  note: 200,
 };
 
 export const ROLES = {
   admin: { label: 'Administrateur', hint: 'Accès complet, tous les dépôts' },
   manager: { label: 'Responsable dépôt', hint: 'Stock, catalogue, inventaire, exports' },
-  operator: { label: 'Opérateur', hint: 'Entrées, sorties, transferts' },
+  operator: { label: 'Opérateur', hint: 'Entrées, sorties, réparations, comptage, transferts' },
 };
 
 // order.fulfil (préparer/expédier) n'est utilisable que par le personnel de l'entrepôt central : contrôlé dans ops-orders.js.
-const OPERATOR = ['move', 'transfer.create', 'transfer.receive', 'article.create', 'order.request', 'order.receive', 'order.fulfil', 'labels'];
+const OPERATOR = ['move', 'transfer.create', 'transfer.receive', 'article.create', 'order.request', 'order.receive', 'order.fulfil', 'labels',
+  'job', 'count'];
 const MANAGER = [...OPERATOR, 'article.edit', 'stock.adjust', 'inventory', 'import', 'export', 'audit.view', 'location.edit', 'transfer.cancel',
-  'order.manage', 'purchase.manage', 'supplier.manage', 'levels.manage', 'reports'];
+  'order.manage', 'purchase.manage', 'supplier.manage', 'levels.manage', 'reports', 'kit.manage'];
 const ADMIN = [...MANAGER, 'user.manage', 'depot.manage', 'data.manage', 'depot.any'];
 export const PERMISSIONS = {
   operator: new Set(OPERATOR),
@@ -65,11 +72,11 @@ export const MOVES = {
 
 export const REASONS = {
   in: ['Réception fournisseur', 'Retour atelier', 'Production', 'Autre'],
-  out: ['Production', 'Casse / rebut', 'Retour fournisseur', 'Échantillon', 'Autre'],
+  out: ['Production', 'Réparation', 'Casse / rebut', 'Retour fournisseur', 'Échantillon', 'Autre'],
 };
 
 export const AUDIT_TYPES = {
-  in: 'Entrées', out: 'Sorties', inv: 'Inventaires', transfer: 'Transferts', order: 'Commandes', login: 'Connexions', admin: 'Administration',
+  in: 'Entrées', out: 'Sorties', inv: 'Inventaires', transfer: 'Transferts', order: 'Commandes', job: 'Réparations', login: 'Connexions', admin: 'Administration',
 };
 
 export const TRANSFER_STATUS = {
@@ -88,6 +95,9 @@ export const ORDER_STATUS = {
 };
 export const ORDER_LIMITS = { lines: 500 };
 
+/** Dossier de réparation : ouvert, il réserve ses pièces (voir ops-work.js). */
+export const JOB_STATUS = { open: 'En cours', done: 'Terminée', cancelled: 'Annulée' };
+
 export const DEFAULT_SETTINGS = {
   sessionMinutes: 15,
   leadDaysInternal: 2, // délai entrepôt → atelier (remplacé par le délai mesuré dès qu'il existe)
@@ -96,4 +106,5 @@ export const DEFAULT_SETTINGS = {
   coverDaysCentral: 30,
   serviceLevel: 95, // % : probabilité de ne pas être en rupture pendant le délai de réapprovisionnement
   briefing: true, // « Votre journée » à la première ouverture du jour
+  countPerDay: 8, // comptage tournant : pièces à vérifier par jour et par dépôt (0 = désactivé)
 };

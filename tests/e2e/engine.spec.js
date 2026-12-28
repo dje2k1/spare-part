@@ -149,7 +149,7 @@ test('liste longue : 60 lignes d\'abord, la suite arrive en défilant', async ({
   await loginDemo(page, SOPHIE);
   await page.evaluate(async () => {
     const { store } = await import(new URL('js/ui/state.js', document.baseURI).href);
-    store.run((d) => { for (let i = 0; i < 400; i++) { const ean = String(2000000000000 + i); d.articles[ean] = { ean, name: `Essai ${i}`, family: 'Essai', ref: '', price: 1, threshold: 0, photo: '', supplierId: '', supplierRef: '', pack: 1, locations: {} }; } });
+    store.run((d) => { for (let i = 0; i < 400; i++) { const ean = String(2000000000000 + i); d.articles[ean] = { ean, name: `Essai ${i}`, family: 'Essai', ref: '', price: 1, threshold: 0, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} }; } });
   });
   await go(page, '#/articles');
   const rows = page.locator('#articles-list .row');

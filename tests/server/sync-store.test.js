@@ -242,6 +242,8 @@ test('archivage : commandes soldées et transferts terminés anciens retirés, a
   // Écriture directe (préparation du test) puis instantané : l'état de départ contient des documents anciens
   Object.assign(store.db.orders, { oldorder0001: order('oldorder0001', 'received', long), neworder0001: order('neworder0001', 'received', recent), openorder001: { ...order('openorder001', 'submitted', long), receivedAt: undefined } });
   Object.assign(store.db.transfers, { oldtransfer1: transfer('oldtransfer1', 'done', long), pendtransfer: transfer('pendtransfer', 'pending', long) });
+  const job = (id, status, at) => ({ id, no: 900, depotId: atelier, status, ref: id, title: '', note: '', lines: [{ ean, name: 'x', qty: 1, used: 1 }], createdAt: at, createdBy: 'x', ...(status === 'open' ? {} : { closedAt: at, closedBy: 'x' }) });
+  Object.assign(store.db.jobs, { oldjob000001: job('oldjob000001', 'done', long), newjob000001: job('newjob000001', 'cancelled', recent), openjob00001: job('openjob00001', 'open', long) });
   store.flush();
   const replica = structuredClone(publicDb(store.db));
   const seen = [];
@@ -253,6 +255,9 @@ test('archivage : commandes soldées et transferts terminés anciens retirés, a
   assert.ok(store.db.orders.openorder001, 'commande ouverte conservée, même ancienne');
   assert.equal(store.db.transfers.oldtransfer1, undefined);
   assert.ok(store.db.transfers.pendtransfer, 'transfert en cours conservé');
+  assert.equal(store.db.jobs.oldjob000001, undefined, 'réparation close ancienne archivée');
+  assert.ok(store.db.jobs.newjob000001 && store.db.jobs.openjob00001, 'réparation récente, ou encore ouverte : conservée');
+  assert.match(readFileSync(join(dir, 'archive-jobs.jsonl'), 'utf8'), /oldjob000001/);
   assert.match(readFileSync(join(dir, 'archive-orders.jsonl'), 'utf8'), /oldorder0001/);
   assert.match(readFileSync(join(dir, 'archive-transfers.jsonl'), 'utf8'), /oldtransfer1/);
   // Diffusé aux appareils comme une opération : leur copie suit
@@ -261,7 +266,7 @@ test('archivage : commandes soldées et transferts terminés anciens retirés, a
   assert.equal(replica.orders.oldorder0001, undefined);
   assert.ok(replica.orders.neworder0001);
   assert.equal(stateHash(replica), stateHash(store.db), 'copie de l\'appareil identique à la base du serveur');
-  assert.deepEqual(store.archiveOld({ days: 400 }), { orders: 0, transfers: 0 }, 'rien de plus à archiver');
+  assert.deepEqual(store.archiveOld({ days: 400 }), { orders: 0, transfers: 0, jobs: 0 }, 'rien de plus à archiver');
   // Redémarrage : le journal rejoue le retrait
   const v = store.version;
   store.close();

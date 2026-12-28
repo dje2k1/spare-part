@@ -3,6 +3,7 @@
 // Toute opération a la forme `(db, ctx, params)` où `params` est un objet sérialisable en JSON.
 import * as stock from './ops.js';
 import * as orders from './ops-orders.js';
+import * as work from './ops-work.js';
 
 /** Import CSV : `{ rows, dryRun?, applyStock? }`. */
 export const importCatalogueOp = (db, ctx, p) => stock.importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true });
@@ -49,6 +50,21 @@ export const OPS = Object.freeze({
   sendPurchase: orders.sendPurchase,
   receivePurchase: orders.receivePurchase,
   closePurchase: orders.closePurchase,
+  recallOrder: orders.recallOrder,
+  moveBatch: work.moveBatch,
+  undoBatch: work.undoBatch,
+  saveKit: work.saveKit,
+  deleteKit: work.deleteKit,
+  saveJob: work.saveJob,
+  takeForJob: work.takeForJob,
+  returnFromJob: work.returnFromJob,
+  closeJob: work.closeJob,
+  cancelJob: work.cancelJob,
+  reopenJob: work.reopenJob,
+  linkEquivalent: work.linkEquivalent,
+  unlinkEquivalent: work.unlinkEquivalent,
+  countStock: work.countStock,
+  settleCount: work.settleCount,
 });
 
 const NAMES = new Map(Object.entries(OPS).map(([name, fn]) => [fn, name]));
