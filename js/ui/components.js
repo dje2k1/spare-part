@@ -100,8 +100,18 @@ export function emptyState({ icon: ic = 'box', title, text = '', action = '' }) 
 export function voie(done, total, label) {
   const n = Math.max(1, total), all = n <= 14;
   const p = !all ? done / n : n === 1 ? Number(done > 0) : Math.max(0, done - 1) / (n - 1);
-  return html`<div class="voie" role="img" aria-label="${label}"><span class="voie__rail"><i style="${cssVars({ p })}"></i></span>
-    ${Array.from({ length: all ? n : 2 }, (_, i) => html`<i class="voie__stop ${(all ? i < done : i ? done >= n : done > 0) ? 'is-done' : ''}"></i>`)}</div>`;
+  return html`<span class="voie" role="img" aria-label="${label}"><span class="voie__rail"><i style="${cssVars({ p })}"></i></span>
+    ${Array.from({ length: all ? n : 2 }, (_, i) => html`<i class="voie__stop ${(all ? i < done : i ? done >= n : done > 0) ? 'is-done' : ''}"></i>`)}</span>`;
+}
+
+/** Fin d'un travail : la rame quitte `from` vers `to` (`at` : où elle en est, de 0 à 1), puis ce qu'on peut faire ensuite. */
+export function terminus({ title, text, from, to, at = 1, actions = '' }) {
+  return html`<div class="page-head terminus" role="status" data-testid="terminus">
+    <h2 class="page-head__title">${title}</h2>
+    <div class="trip" aria-hidden="true"><i class="trip__rail"></i><i class="trip__stop"></i><i class="trip__stop trip__stop--end"></i><i class="trip__lane" style="${cssVars({ x: at * 100 }, '%')}"><i class="trip__train"></i></i></div>
+    <p class="trip__names"><span>${from}</span><span>${to}</span></p>
+    <p class="page-head__sub">${text}</p></div>
+    <div class="pad stack">${actions}</div>`;
 }
 
 /** Quantité d'une ligne de travail : moins, champ, plus. `step` et `change` reçoivent data-ean (et data-delta). */

@@ -7,33 +7,36 @@ import { icon, actions } from '../dom.js';
 import { state, db, depot, can, run } from '../state.js';
 import { stockOf, incomingParcels } from '../../core/queries.js';
 import { atelierOrders, centralQueue, draftFor, orderLabel, orderUnits } from '../../core/planning.js';
-import { cancelOrder } from '../../core/ops-orders.js';
+import { cancelOrder, recallOrder } from '../../core/ops-orders.js';
 import { ORDER_STATUS } from '../../core/config.js';
-import { pageHead, segmented, chips, emptyState } from '../components.js';
+import { pageHead, segmented, chips, emptyState, voie } from '../components.js';
+import { PAGE, moreButton } from '../more.js';
 import { openSheet, closeSheet, promptDialog, confirmDialog } from '../dialogs.js';
 import { printDocument } from '../print.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 
-const O = { tab: null, depotId: null };
+const O = { tab: null, depotId: null, limit: PAGE };
 const TONE = { draft: '', submitted: 'pill--info', picking: 'pill--info', shipped: 'pill--low', received: 'pill--ok', cancelled: 'pill--zero', sent: 'pill--info', partial: 'pill--low', closed: 'pill--ok' };
 export const statusPill = (o) => html`<span class="pill ${TONE[o.status] ?? ''}">${ORDER_STATUS[o.status]}</span>`;
 
 const depotName = (id) => db().depots[id]?.name ?? '—';
 
-function orderRow(o, { central = false } = {}) {
+function orderRow(o, { central = false, pill = true } = {}) {
   const who = central ? depotName(o.depotId) : o.kind === 'supplier' ? db().suppliers[o.supplierId]?.name : depotName(o.sourceId);
   const units = o.status === 'shipped' || o.status === 'received' ? orderUnits(o, o.status === 'received' ? 'received' : 'shipped') : orderUnits(o);
   const when = { submitted: o.submittedAt, picking: o.pickingAt, shipped: o.shippedAt, received: o.receivedAt, cancelled: o.cancelledAt }[o.status] ?? o.createdAt;
-  const short = central && (o.status === 'submitted' || o.status === 'picking') && o.lines.some((l) => stockOf(db(), o.sourceId, l.ean) < l.qty);
-  return html`<li><button type="button" class="row order-row" data-action="orders.open" data-id="${o.id}">
+  const short = central && (o.status === 'submitted' || o.status === 'picking') ? o.lines.filter((l) => stockOf(db(), o.sourceId, l.ean) < l.qty).length : 0;
+  const stop = central ? 0 : { submitted: 1, picking: 2, shipped: 3 }[o.status] ?? 0; // l'atelier suit sa commande, station par station
+  return html`<li data-key="${o.id}"><button type="button" class="row order-row" data-action="orders.open" data-id="${o.id}">
     <span class="row__lead order-row__no num">${o.no || '—'}</span>
     <span class="row__body"><span class="row__title">${who}</span>
       <span class="row__meta">${plural(o.lines.length, 'ligne')} · ${plural(units, 'pièce')} · ${fmtRelative(when)}${o.status === 'picking' && o.pickedBy ? ` · ${o.pickedBy}` : ''}${o.backorderOf ? ' · reliquat' : ''}</span>
-      ${short ? html`<span class="row__meta text-amber">${icon('alert', 'i--sm')} Stock insuffisant pour certaines lignes</span>` : ''}
+      ${short ? html`<span class="row__note text-amber">${icon('alert', 'i--sm')}<span>${plural(short, 'ligne')} sans assez de stock</span></span>` : ''}
+      ${stop ? voie(stop, 4, `Étape ${stop} sur 4 : ${ORDER_STATUS[o.status]}`) : ''}
       ${o.status === 'cancelled' && o.reason ? html`<span class="row__meta text-red">${o.reason}</span>` : ''}
       ${o.gaps ? html`<span class="row__meta text-amber">${plural(o.gaps, 'écart')} à la réception</span>` : ''}</span>
-    <span class="row__trail">${statusPill(o)}</span></button></li>`;
+    ${pill ? html`<span class="row__trail">${statusPill(o)}</span>` : ''}</button></li>`;
 }
 
 function render() {
@@ -52,18 +55,18 @@ function renderAtelier(d) {
     { value: 'pending', label: 'En cours', badge: '' },
     { value: 'past', label: 'Historique' },
   ];
-  const list = { receive: o.toReceive, pending: o.pending, past: o.past.slice(0, 50) }[O.tab];
+  const all = { receive: o.toReceive, pending: o.pending, past: o.past }[O.tab], list = all.slice(0, O.limit);
   const empty = {
     receive: emptyState({ icon: 'inbox', title: 'Aucune livraison attendue', text: 'Les commandes expédiées par l\'entrepôt apparaîtront ici.', action: can('move') ? html`<a class="btn btn--secondary btn--sm" href="#/scan/in">${icon('in', 'i--sm')}Entrée hors commande</a>` : '' }),
     pending: emptyState({ icon: 'truck', title: 'Aucune commande en cours', text: 'Créez une commande à partir des pièces à réapprovisionner.' }),
     past: emptyState({ icon: 'clock', title: 'Aucun historique' }),
   }[O.tab];
   return html`<section>
-    ${pageHead({ title: 'Commandes', sub: `${d.name} ← ${Object.values(db().depots).find((x) => x.kind === 'central')?.name ?? 'aucun entrepôt central'}` })}
+    ${pageHead({ title: 'Commandes', sub: d.name })}
     ${can('order.request') ? html`<div class="pad pad--tight"><a class="btn btn--primary btn--block" href="#/order" data-testid="new-order">${icon('cart')}${draft ? `Panier en cours · ${plural(draft.lines.length, 'ligne')}` : 'Nouvelle commande'}</a></div>` : ''}
     ${transfers ? html`<a class="banner banner--info banner--link" href="#/transfers">${icon('swap', 'i--sm')}<span class="banner__text">${plural(transfers, 'transfert')} d'un autre atelier à réceptionner</span>${icon('chevron', 'i--sm')}</a>` : ''}
     <div class="pad">${segmented({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}</div>
-    ${list.length ? html`<ul class="list">${list.map((x) => orderRow(x))}</ul>` : empty}
+    ${list.length ? html`<ul class="list list--long">${list.map((x) => orderRow(x, { pill: O.tab !== 'receive' }))}</ul>${moreButton('orders.more', list.length, all.length)}` : empty}
   </section>`;
 }
 
@@ -77,15 +80,18 @@ function renderCentral(d) {
     { value: 'shipped', label: 'Expédiées', count: q.shipped.length },
     { value: 'past', label: 'Historique' },
   ];
-  const list = { prepare: q.toPrepare, picking: q.picking, shipped: q.shipped, past: q.past.slice(0, 50) }[O.tab];
+  const all = { prepare: q.toPrepare, picking: q.picking, shipped: q.shipped, past: q.past }[O.tab], list = all.slice(0, O.limit);
   return html`<section>
     ${pageHead({ title: 'Commandes des ateliers', sub: d.name,
       actions: can('purchase.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/purchases">${icon('cart', 'i--sm')}Fournisseurs</a>` : '' })}
     ${chips({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}
-    ${list.length ? html`<ul class="list">${list.map((x) => orderRow(x, { central: true }))}</ul>`
+    ${list.length ? html`<ul class="list list--long">${list.map((x) => orderRow(x, { central: true, pill: O.tab === 'past' }))}</ul>${moreButton('orders.more', list.length, all.length)}`
       : emptyState({ icon: 'box', title: O.tab === 'prepare' ? 'Rien à préparer' : 'Aucune commande', text: O.tab === 'prepare' ? 'Les commandes envoyées par les ateliers apparaîtront ici, les plus anciennes en premier.' : '' })}
   </section>`;
 }
+
+/** La liste s'ouvrira sur les commandes en cours (celle qu'on vient d'envoyer). */
+export const showPending = () => Object.assign(O, { tab: 'pending', depotId: depot().id, limit: PAGE });
 
 export const ordersRoute = { title: 'Commandes', nav: 'orders', render };
 
@@ -111,7 +117,7 @@ export function openOrder(id) {
         <tbody>${o.lines.map((l) => html`<tr class="${o.status === 'received' && l.received !== l.shipped ? 'lines__gap' : ''}"><td>${l.name}<span class="muted lines__ean num">${l.ean}</span></td><td class="num">${fmtInt(l.qty)}</td>${shipped ? html`<td class="num">${fmtInt(l.shipped ?? 0)}</td>` : ''}${o.status === 'received' ? html`<td class="num">${fmtInt(l.received ?? 0)}</td>` : ''}</tr>`)}</tbody></table>`,
     foot: html`
       ${shipped ? html`<button type="button" class="btn btn--secondary" data-action="orders.slip" data-id="${o.id}">${icon('printer', 'i--sm')}Bon</button>` : ''}
-      ${canCancel ? html`<button type="button" class="btn btn--danger" data-action="orders.cancel" data-id="${o.id}">Annuler</button>` : ''}
+      ${canCancel ? html`<button type="button" class="btn btn--danger" data-action="orders.cancel" data-id="${o.id}">Annuler</button><button type="button" class="btn btn--primary" data-action="orders.recall" data-id="${o.id}">${icon('edit', 'i--sm')}Modifier</button>` : ''}
       ${canRefuse ? html`<button type="button" class="btn btn--danger" data-action="orders.refuse" data-id="${o.id}">Refuser</button>` : ''}
       ${o.status === 'shipped' && !atCentral && can('order.receive') ? html`<button type="button" class="btn btn--primary" data-action="orders.go" data-to="receive/${o.id}">Réceptionner</button>` : ''}
       ${(o.status === 'submitted' || o.status === 'picking') && atCentral && can('order.fulfil') ? html`<button type="button" class="btn btn--primary" data-action="orders.go" data-to="pick/${o.id}">Préparer</button>` : ''}`,
@@ -135,7 +141,13 @@ export function printSlip(o) {
 
 export function initOrders() {
   actions({
-    'orders.tab': (el) => { O.tab = el.dataset.value; refresh(); },
+    'orders.tab': (el) => { O.tab = el.dataset.value; O.limit = PAGE; refresh(); },
+    'orders.more': () => { O.limit += PAGE; refresh(); },
+    async 'orders.recall'(el) {
+      run(recallOrder, { id: el.dataset.id });
+      await closeSheet();
+      navigate('order');
+    },
     'orders.open'(el) {
       const o = db().orders[el.dataset.id];
       if (!o) return;

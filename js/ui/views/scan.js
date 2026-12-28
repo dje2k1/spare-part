@@ -148,7 +148,7 @@ function qtyBlock(max = null) {
   const over = max !== null && S.qty > max;
   return html`<div class="field"><span class="field__label">Quantité</span>
     <div class="qty"><button type="button" class="qty__btn" data-action="scan.qty" data-delta="-1" aria-label="Moins un">${icon('minus')}</button>
-      <input class="qty__input" name="qty" type="number" inputmode="numeric" min="1" ${max !== null ? html`max="${Math.max(1, max)}" aria-describedby="scan-over"` : ''} step="1" value="${S.qty || ''}" aria-label="Quantité" data-input="scan.qty.input" data-change="scan.qty.end">
+      <input class="qty__input" name="qty" type="number" inputmode="numeric" min="1" ${max !== null ? html`max="${Math.max(1, max)}" aria-describedby="scan-over"` : ''} step="1" value="${S.qty || ''}" aria-label="Quantité" data-ean="${S.ean}" data-input="scan.qty.input" data-change="scan.qty.end">
       <button type="button" class="qty__btn" data-action="scan.qty" data-delta="1" aria-label="Plus un">${icon('plus')}</button></div>
     <div class="presets">${PRESETS.map((n) => html`<button type="button" class="chip" data-action="scan.qty" data-delta="${n}">+${n}</button>`)}${max > 1 ? html`<button type="button" class="chip" data-action="scan.qty.set" data-value="${max}">Tout (${fmtInt(max)})</button>` : ''}</div>
     ${max !== null ? html`<p class="field__error" id="scan-over" role="status" ${over ? '' : 'hidden'}>Stock insuffisant : ${fmtInt(max)} disponible${max > 1 ? 's' : ''} ici.</p>` : ''}</div>`;
@@ -164,7 +164,7 @@ function purpose(jobs = [], reason = S.reason, action = 'scan.reason') {
 }
 
 const locField = (def, locs = []) => html`<div class="field"><label class="field__label" for="scan-loc">Rangement${def ? ` (par défaut ${def})` : ''}</label>
-  <input class="input input--mono" id="scan-loc" name="loc" list="scan-locs" autocomplete="off" autocapitalize="characters" placeholder="R1-A2-E1" value="${S.loc || def}" data-input="scan.loc">
+  <input class="input input--mono" id="scan-loc" name="loc" list="scan-locs" autocomplete="off" autocapitalize="characters" placeholder="R1-A2-E1" value="${S.loc || def}" data-ean="${S.ean}" data-input="scan.loc">
   <datalist id="scan-locs">${depotLocationCodes(db(), depot().id).map((c) => html`<option value="${c}"></option>`)}</datalist>
   ${locs.length > 1 ? html`<div class="chips chips--wrap">${locs.map((l) => html`<button type="button" class="chip" data-action="scan.useloc" data-value="${locCode(l)}">${locCode(l)}</button>`)}</div>` : ''}</div>`;
 

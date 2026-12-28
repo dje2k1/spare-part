@@ -1,6 +1,6 @@
 // Moteur d'affichage : mise à jour sans reconstruction (morph), saisie jamais perdue, défilement retrouvé au retour,
 // feuille agrandie du pouce, listes longues, animations qui ne laissent rien derrière elles.
-import { test, expect, loginDemo, go, db } from './helpers.js';
+import { test, expect, loginDemo, go, db, wedge } from './helpers.js';
 
 const SOPHIE = { name: 'Sophie Martin', pin: '2345', depot: 'Paris' };
 
@@ -193,4 +193,36 @@ test.describe('avec les animations', () => {
     await expect(first).toHaveCount(0);
     await expect(page.locator('.toast', { hasText: 'Seconde' })).toBeVisible();
   });
+});
+
+test('un champ suit la pièce dont il parle : la saisie est gardée pour la même, jamais montrée pour une autre', async ({ page }) => {
+  await page.goto('./');
+  const values = await page.evaluate(async () => {
+    const at = (path) => import(new URL(path, document.baseURI).href);
+    const [{ patchHtml }, { html }] = [await at('js/ui/patch.js'), await at('js/lib/text.js')];
+    const host = document.body.appendChild(document.createElement('div'));
+    const show = (ean, qty) => { patchHtml(host, html`<p>${ean}</p><div class="qty"><input class="q" type="number" data-ean="${ean}" value="${qty}"></div>`); return host.querySelector('input').value; };
+    show('A', 1);
+    const input = host.querySelector('input');
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return [show('A', 1), show('B', 3)];
+  });
+  expect(values).toEqual(['7', '3']);
+});
+
+test('scanner une autre pièce pendant qu\'on tape une quantité : les deux passent en liste, avec la bonne quantité', async ({ page }) => {
+  await loginDemo(page, SOPHIE);
+  const d = await db(page);
+  const paris = Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
+  const [a, b] = Object.keys(d.articles).sort((x, y) => (d.stocks[paris][y] ?? 0) - (d.stocks[paris][x] ?? 0));
+  await go(page, '#/scan/in');
+  await wedge(page, a);
+  const qty = page.locator('.scan-card input[name="qty"]');
+  await qty.click();
+  await qty.fill('7');
+  await wedge(page, b);
+  await expect(page.getByRole('spinbutton', { name: `Quantité de ${d.articles[a].name}` })).toHaveValue('7');
+  await expect(page.getByRole('spinbutton', { name: `Quantité de ${d.articles[b].name}` })).toHaveValue('1');
 });

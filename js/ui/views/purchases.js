@@ -11,8 +11,10 @@ import { stockOf, resolveEan } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { purchaseOverview, purchaseSuggestions, orderLabel, orderUnits } from '../../core/planning.js';
 import { savePurchaseDraft, deletePurchaseDraft, sendPurchase, closePurchase, saveSupplier, deleteSupplier } from '../../core/ops-orders.js';
-import { pageHead, segmented, emptyState } from '../components.js';
-import { openSheet, closeSheet, confirmDialog } from '../dialogs.js';
+import { pageHead, chips, emptyState } from '../components.js';
+import { PAGE, moreButton } from '../more.js';
+import { doneWithUndo } from '../quick.js';
+import { openSheet, closeSheet, confirmDialog, choiceDialog } from '../dialogs.js';
 import { printDocument } from '../print.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
@@ -20,7 +22,7 @@ import { feedback } from '../feedback.js';
 import { codeBar, listenWedge } from '../codebar.js';
 import { statusPill } from './orders.js';
 
-const PU = { tab: null, q: '' };
+const PU = { tab: null, q: '', limit: PAGE };
 let stopWedge = null;
 const supplierOf = (o) => db().suppliers[o.supplierId];
 const total = (o) => o.lines.reduce((s, l) => s + l.qty * (l.price ?? 0), 0);
@@ -35,8 +37,8 @@ function renderList(r) {
   const sugg = can('purchase.manage') ? purchaseSuggestions(db(), d.id) : [];
   PU.tab ??= ov.open.length ? 'open' : 'buy';
   const items = [
-    ...(can('purchase.manage') ? [{ value: 'buy', label: 'À commander', badge: sugg.reduce((n, g) => n + g.rows.length, 0) || '' }, { value: 'drafts', label: 'Brouillons', badge: ov.drafts.length || '' }] : []),
-    { value: 'open', label: 'Attendues', badge: ov.late.length || '' },
+    ...(can('purchase.manage') ? [{ value: 'buy', label: 'À commander', count: sugg.reduce((n, g) => n + g.rows.length, 0) }, { value: 'drafts', label: 'Brouillons', count: ov.drafts.length }] : []),
+    { value: 'open', label: 'Attendues', count: ov.open.length },
     { value: 'past', label: 'Historique' },
   ];
   if (!items.some((i) => i.value === PU.tab)) PU.tab = 'open';
@@ -45,7 +47,7 @@ function renderList(r) {
     <span class="row__lead order-row__no num">${o.no || '—'}</span>
     <span class="row__body"><span class="row__title">${supplierOf(o)?.name ?? '—'}</span>
       <span class="row__meta">${plural(o.lines.length, 'ligne')} · ${fmtEur(total(o))} · ${fmtRelative(o.sentAt ?? o.createdAt)}</span>
-      ${lateIds.has(o.id) ? html`<span class="row__meta text-red">${icon('clock', 'i--sm')} En retard sur le délai annoncé</span>` : ''}</span>
+      ${lateIds.has(o.id) ? html`<span class="row__note text-red">${icon('clock', 'i--sm')}<span>En retard sur le délai annoncé</span></span>` : ''}</span>
     <span class="row__trail">${statusPill(o)}</span></button></li>`;
   const content = {
     buy: sugg.length ? html`<div class="pad stack">${sugg.map((g) => html`<div class="card supplier-card">
@@ -57,11 +59,11 @@ function renderList(r) {
       : emptyState({ icon: 'check', title: 'Rien à commander', text: 'Tous les articles de l\'entrepôt sont au-dessus de leur seuil (en comptant les commandes en cours).' }),
     drafts: ov.drafts.length ? html`<ul class="list">${ov.drafts.map(row)}</ul>` : emptyState({ icon: 'file', title: 'Aucun brouillon' }),
     open: ov.open.length ? html`<ul class="list">${ov.open.map(row)}</ul>` : emptyState({ icon: 'truck', title: 'Aucune livraison attendue' }),
-    past: ov.past.length ? html`<ul class="list">${ov.past.slice(0, 60).map(row)}</ul>` : emptyState({ icon: 'clock', title: 'Aucun historique' }),
+    past: ov.past.length ? html`<ul class="list list--long">${ov.past.slice(0, PU.limit).map(row)}</ul>${moreButton('pu.more', Math.min(PU.limit, ov.past.length), ov.past.length)}` : emptyState({ icon: 'clock', title: 'Aucun historique' }),
   }[PU.tab];
   return html`<section>
     ${pageHead({ title: 'Commandes fournisseurs', sub: d.name, actions: can('supplier.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/suppliers">${icon('store', 'i--sm')}Fournisseurs</a>` : '' })}
-    <div class="pad">${segmented({ action: 'pu.tab', value: PU.tab, items, label: 'Commandes fournisseurs' })}</div>${content}</section>`;
+    ${chips({ action: 'pu.tab', value: PU.tab, items, label: 'Commandes fournisseurs' })}${content}</section>`;
 }
 
 export const purchasesRoute = { title: 'Commandes fournisseurs', back: true, perm: 'order.receive', render: renderList };
@@ -189,7 +191,8 @@ function addToPo(scanned) {
 
 export function initPurchases() {
   actions({
-    'pu.tab': (el) => { PU.tab = el.dataset.value; refresh(); },
+    'pu.tab': (el) => { PU.tab = el.dataset.value; PU.limit = PAGE; refresh(); },
+    'pu.more': () => { PU.limit += PAGE; refresh(); },
     'pu.open'(el) {
       const o = db().orders[el.dataset.id];
       navigate(`purchase/${o.id}`);
@@ -229,20 +232,26 @@ export function initPurchases() {
       saveLines(o, o.lines.map((l) => (l.ean === el.dataset.ean ? { ...l, price: p } : l)));
     },
     'pu.note'(el) { const o = current(); run(savePurchaseDraft, { id: o.id, supplierId: o.supplierId, lines: o.lines, note: el.value }); },
-    async 'pu.delete'() {
-      const o = current();
-      if (!(await confirmDialog({ title: 'Supprimer ce brouillon ?', confirmLabel: 'Supprimer', danger: true }))) return;
-      run(deletePurchaseDraft, { id: o.id });
-      navigate('purchases');
+    'pu.delete'() {
+      const { id, supplierId, note } = current();
+      const lines = current().lines.map(({ ean, qty, price }) => ({ ean, qty, price }));
+      navigate('purchases', { replace: true });
+      run(deletePurchaseDraft, { id });
+      doneWithUndo('Brouillon supprimé.', () => navigate(`purchase/${run(savePurchaseDraft, { supplierId, lines, note }).orderId}`), { after: 'Brouillon rétabli.' });
     },
+    // Une seule question : par quel moyen la commande part-elle ?
     async 'pu.send'() {
-      const o = current();
-      const s = supplierOf(o);
-      if (!(await confirmDialog({ title: `Envoyer à ${s?.name} ?`, message: `${plural(o.lines.length, 'ligne')}, ${plural(orderUnits(o), 'pièce')}, ${fmtEur(total(o))}. Vous pourrez ensuite l'imprimer, l'exporter ou l'envoyer par e-mail.`, confirmLabel: 'Envoyer' }))) return;
+      const o = current(), s = supplierOf(o);
+      const how = await choiceDialog({
+        title: `Envoyer à ${s?.name} ?`, message: `${plural(o.lines.length, 'ligne')}, ${plural(orderUnits(o), 'pièce')}, ${fmtEur(total(o))}.`,
+        choices: [...(s?.email ? [{ value: 'mail', label: 'Par e-mail', tone: 'primary' }] : []), { value: 'print', label: 'Imprimer le bon de commande', ...(s?.email ? {} : { tone: 'primary' }) }, { value: 'done', label: 'Déjà passée (téléphone, site)' }],
+      });
+      if (!how) return;
       const r = run(sendPurchase, { id: o.id });
-      toast(`Commande ${orderLabel({ kind: 'supplier', no: r.no })} enregistrée comme envoyée.`, { tone: 'ok' });
-      refresh();
-      if (s?.email && await confirmDialog({ title: 'Préparer l\'e-mail au fournisseur ?', message: `Un e-mail à ${s.email} sera prérempli dans votre messagerie.`, confirmLabel: 'Ouvrir la messagerie', cancelLabel: 'Plus tard' })) mailPo(db().orders[o.id]);
+      feedback('ok');
+      toast(`Commande ${orderLabel({ kind: 'supplier', no: r.no })} notée comme envoyée.`, { tone: 'ok' });
+      if (how === 'mail') mailPo(db().orders[o.id]);
+      if (how === 'print') printPo(db().orders[o.id]);
     },
     'pu.print': (el) => printPo(db().orders[el.dataset.id]),
     'pu.csv'(el) { const o = db().orders[el.dataset.id]; download(`commande-${orderLabel(o).replace(' ', '-')}.csv`, csvOf(o), 'text/csv'); },

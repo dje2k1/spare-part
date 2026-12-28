@@ -14,17 +14,21 @@ test('douchette pendant qu\'un champ quantité a le focus : le champ est restaur
   test.skip(!order, 'aucune livraison à plusieurs lignes dans la démonstration');
   await go(page, `#/receive/${order.id}`);
   const [a, b] = order.lines;
-  const qtyA = page.locator(`#line-${a.ean} .mini-qty__input`);
+  const now = page.getByTestId('check-now');
+  const qtyA = now.locator(`input[data-ean="${a.ean}"]`);
   await expect(qtyA).toHaveValue(String(a.shipped));
   await qtyA.click();
   await wedge(page, b.ean); // rafale tapée par erreur dans la quantité de A
-  await expect(page.locator(`#line-${b.ean}`)).toHaveClass(/is-checked/);
-  await expect(page.locator(`#line-${a.ean} .mini-qty__input`)).toHaveValue(String(a.shipped));
-  await expect(page.locator(`#line-${a.ean}`)).not.toHaveClass(/is-checked/);
+  await expect(now).toHaveAttribute('data-ean', b.ean);
+  await expect(now.locator('input')).toHaveValue(String(b.shipped));
+  const rowA = page.locator(`.check-row[data-ean="${a.ean}"]`);
+  await expect(rowA.locator('.row__qty')).toHaveText(String(a.shipped));
+  await expect(rowA).not.toHaveClass(/is-done/);
   // Une saisie humaine (lente) reste une saisie
-  await page.locator(`#line-${a.ean} .mini-qty__input`).fill(String(a.shipped + 2));
-  await page.locator(`#line-${a.ean} .mini-qty__input`).press('Tab');
-  await expect(page.locator(`#line-${a.ean}`)).toContainText('Surplus 2');
+  await rowA.click();
+  await qtyA.fill(String(a.shipped + 2));
+  await qtyA.press('Tab');
+  await expect(now).toContainText('2 de plus');
 });
 
 test('inventaire : chaque lecture de la pièce affichée ajoute 1 ; une autre pièce de l\'inventaire s\'affiche', async ({ page }) => {
@@ -137,5 +141,5 @@ test('indicateurs d\'un atelier : les livraisons de l\'entrepôt comptent comme 
   await go(page, '#/dashboard');
   const entries = page.locator('.kpi', { hasText: 'Entrées 30 j' }).locator('.kpi__value');
   await expect(entries).not.toHaveText('+0');
-  await expect(page.locator('.kpi', { hasText: 'Stock sain' })).toBeVisible();
+  await expect(page.getByTestId('dash-health')).toContainText('au-dessus de leur seuil');
 });

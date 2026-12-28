@@ -9,14 +9,15 @@ import { db, depot, can, run } from '../state.js';
 import { stockOf, levelOf, reorderList, resolveEan } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { draftFor, orderLabel } from '../../core/planning.js';
-import { setDraftLines, submitOrder, discardDraft } from '../../core/ops-orders.js';
+import { setDraftLines, submitOrder, recallOrder, discardDraft } from '../../core/ops-orders.js';
 import { centralDepot } from '../../core/ops-kit.js';
 import { pageHead, emptyState, thumb } from '../components.js';
-import { confirmDialog } from '../dialogs.js';
+import { doneWithUndo } from '../quick.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { codeBar, listenWedge, openCamera } from '../codebar.js';
+import { showPending } from './orders.js';
 
 const C = { q: '' };
 let stopWedge = null;
@@ -63,21 +64,22 @@ function render() {
         <p class="muted suggest__text">Sous le seuil, rien en route. Quantité proposée : jusqu'au maximum, au conditionnement.</p>
         <ul class="suggest__list" data-flip>${sugg.slice(0, 5).map((r) => html`<li data-key="${r.article.ean}"><span class="grow">${r.article.name} <span class="muted">· stock ${fmtInt(r.qty)}/${fmtInt(r.min)}</span></span><button type="button" class="btn btn--text" data-action="cart.addone" data-ean="${r.article.ean}" data-qty="${r.suggested}">+${fmtInt(r.suggested)}</button></li>`)}</ul>
         ${sugg.length > 5 ? html`<p class="muted">… et ${sugg.length - 5} autre(s)</p>` : ''}</div>` : ''}
-      ${codeBar({ id: 'cart-q', placeholder: 'Ajouter : scanner ou rechercher une pièce', submit: 'cart.find', input: 'cart.search', camera: 'cart.camera' })}
+      ${codeBar({ id: 'cart-q', placeholder: 'Scanner ou chercher une pièce', submit: 'cart.find', input: 'cart.search', camera: 'cart.camera' })}
       <div id="cart-results" aria-live="polite">${results()}</div>
     </div>
     ${lines.length ? html`<h3 class="eyebrow section-title">${plural(lines.length, 'ligne')} · ${plural(units, 'pièce')}</h3>
       <ul class="list" data-flip>${lines.map(lineRow)}</ul>
       <div class="pad stack"><label class="field"><span class="field__label">Note pour l'entrepôt (facultatif)</span><input class="input" maxlength="200" value="${o.note ?? ''}" placeholder="Urgent pour mardi…" data-change="cart.note"></label>
         <button type="button" class="btn btn--ghost btn--sm" data-action="cart.discard">${icon('trash', 'i--sm')}Vider le panier</button></div>
-      <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="cart.submit" data-testid="cart-submit">${icon('send')}Envoyer la commande · ${plural(units, 'pièce')}</button></div>`
+      <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="cart.submit" data-testid="cart-submit">${icon('send')}Envoyer · ${plural(units, 'pièce')}</button></div>`
       : emptyState({ icon: 'cart', title: 'Panier vide', text: sugg.length ? 'Ajoutez les pièces suggérées ou scannez celles dont vous avez besoin.' : 'Aucune pièce sous le seuil. Scannez ou recherchez une pièce pour l\'ajouter.' })}
   </section>`;
 }
 
 function setLine(ean, qty) {
+  const was = draft()?.lines.find((l) => l.ean === ean)?.qty ?? 0;
   run(setDraftLines, { lines: [{ ean, qty: Math.max(0, qty) }] });
-  refresh();
+  if (was && qty <= 0) doneWithUndo(`${db().articles[ean].name} : retirée du panier.`, () => run(setDraftLines, { lines: [{ ean, qty: was }] }), { after: 'De retour au panier.', key: 'cart' });
 }
 
 function addEan(scanned, qty) {
@@ -87,7 +89,7 @@ function addEan(scanned, qty) {
   const cur = draft()?.lines.find((l) => l.ean === code)?.qty ?? 0;
   setLine(code, cur + (qty ?? packOf(code)));
   C.q = '';
-  toast(`${db().articles[code].name} : ${cur + (qty ?? packOf(code))} au panier`);
+  toast(`${db().articles[code].name} : ${cur + (qty ?? packOf(code))} au panier`, { key: 'cart' });
   return true;
 }
 
@@ -119,8 +121,7 @@ export function initCart() {
       const lines = reorderList(db(), depot().id, { withDraft: true }).filter((r) => !have.has(r.article.ean)).map((r) => ({ ean: r.article.ean, qty: r.suggested }));
       if (!lines.length) return;
       run(setDraftLines, { lines });
-      toast(`${plural(lines.length, 'pièce')} ajoutée(s) au panier.`, { tone: 'ok' });
-      refresh();
+      toast(`${plural(lines.length, 'pièce ajoutée', 'pièces ajoutées')} au panier.`, { tone: 'ok', key: 'cart' });
     },
     'cart.step'(el) {
       const ean = el.dataset.ean;
@@ -135,22 +136,21 @@ export function initCart() {
       setLine(el.dataset.ean, n);
     },
     'cart.note'(el) { const o = draft(); if (o) run(setDraftLines, { lines: [], note: el.value }); },
-    async 'cart.discard'() {
+    'cart.discard'() {
       const o = draft();
-      if (!o || !(await confirmDialog({ title: 'Vider le panier ?', message: 'Toutes les lignes seront retirées.', confirmLabel: 'Vider', danger: true }))) return;
+      if (!o) return;
+      const lines = o.lines.map(({ ean, qty }) => ({ ean, qty })), { note } = o;
       run(discardDraft, { id: o.id });
-      refresh();
+      doneWithUndo('Panier vidé.', () => run(setDraftLines, { lines, note }), { after: 'Panier rétabli.', key: 'cart' });
     },
-    async 'cart.submit'(el) {
+    'cart.submit'() {
       const o = draft();
       if (!o) return;
       const units = o.lines.reduce((n, l) => n + l.qty, 0);
-      if (!(await confirmDialog({ title: 'Envoyer la commande ?', message: `${plural(o.lines.length, 'ligne')}, ${plural(units, 'pièce')} à ${centralDepot(db())?.name}.`, confirmLabel: 'Envoyer' }))) return;
-      el.disabled = true;
       const r = run(submitOrder, { id: o.id });
-      feedback('ok');
-      toast(`Commande ${orderLabel({ kind: 'internal', no: r.no })} envoyée à l'entrepôt.`, { tone: 'ok' });
+      showPending();
       navigate('orders');
+      doneWithUndo(`Commande ${orderLabel({ kind: 'internal', no: r.no })} envoyée · ${plural(units, 'pièce')}`, () => { run(recallOrder, { id: r.orderId }); navigate('order'); }, { after: 'Commande reprise : elle est de nouveau au panier.', key: 'cart' });
     },
   });
 }

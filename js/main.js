@@ -10,6 +10,7 @@ import { initBriefing } from './ui/briefing.js';
 import { detectServer, initServerMode, initSyncUi } from './ui/sync-ui.js';
 import { routes, initViews } from './ui/routes.js';
 import { initPicker } from './ui/picker.js';
+import { initChecklist } from './ui/checklist.js';
 import { initKeys } from './ui/keys.js';
 import { initReadout } from './ui/readout.js';
 import { upgradeLegacyPins } from './core/auth.js';
@@ -114,6 +115,7 @@ async function boot() {
   initBriefing();
   initSyncUi();
   initPicker();
+  initChecklist();
   initKeys();
   initReadout();
   initViews();

@@ -4,14 +4,18 @@
 //
 // Appariement des éléments d'un même parent :
 //   - `data-key` (ou `id`) : retrouvé où qu'il soit — à poser sur les lignes d'une liste ;
-//   - sinon dans l'ordre, entre éléments de même nature (balise, première classe, nom de champ).
+//   - sinon dans l'ordre, entre éléments de même nature (balise, première classe, nom de champ, pièce concernée).
 // `data-keep` : contenu tenu par la vue elle-même (messages, vidéo) — ni ses enfants ni son style ne sont touchés.
 
 const keyOf = (el) => el.getAttribute('data-key') || el.id || '';
 
-/** Deux éléments de même nature : l'un peut devenir l'autre sans changer d'identité à l'écran. */
+/**
+ * Deux éléments de même nature : l'un peut devenir l'autre sans changer d'identité à l'écran. Un champ qui parle d'une autre
+ * pièce (`data-ean`, `data-id`) est un autre champ : ce qu'on y tapait pour la première ne reste jamais affiché pour la suivante.
+ */
 const alike = (a, b) => a.nodeName === b.nodeName && a.classList[0] === b.classList[0]
-  && a.getAttribute('name') === b.getAttribute('name') && a.getAttribute('type') === b.getAttribute('type');
+  && a.getAttribute('name') === b.getAttribute('name') && a.getAttribute('type') === b.getAttribute('type')
+  && (!/^(INPUT|SELECT|TEXTAREA)$/.test(a.nodeName) || (a.dataset.ean === b.dataset.ean && a.dataset.id === b.dataset.id));
 
 /** Rend `from` identique à `to` (dont les nœuds nouveaux sont repris tels quels). */
 export function morph(from, to) {

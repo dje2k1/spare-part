@@ -1,31 +1,33 @@
 // Seuils intelligents (responsables) : pour chaque pièce consommée dans le dépôt, le seuil et le maximum
 // actuels face à ceux calculés sur la consommation réelle, le délai de réapprovisionnement et le niveau
-// de service. Sélection puis « Appliquer ». Calcul détaillé dans core/planning.js (proposeLevel).
+// de service. Ce qui mérite d'être changé est déjà coché : un appui l'applique, un autre l'annule.
+// Calcul détaillé dans core/planning.js (proposeLevel).
 import { html, fmtInt, plural } from '../../lib/text.js';
-import { icon, actions, $ } from '../dom.js';
-import { patchHtml } from '../patch.js';
+import { icon, actions } from '../dom.js';
 import { PAGE, moreButton } from '../more.js';
 import { db, depot, run, cached } from '../state.js';
 import { levelProposals, measuredLeadDays } from '../../core/planning.js';
 import { setLevels } from '../../core/ops-orders.js';
 import { pageHead, segmented, emptyState } from '../components.js';
-import { confirmDialog } from '../dialogs.js';
+import { doneWithUndo } from '../quick.js';
 import { refresh } from '../router.js';
-import { toast } from '../toast.js';
 
-const V = { filter: 'changed', q: '', selected: new Set(), depotId: null, limit: PAGE };
+const V = { filter: 'changed', q: '', picks: new Map(), depotId: null, limit: PAGE }; // `picks` : cases touchées (sinon : cochée si le seuil change)
 const CONF = { high: ['pill--ok', 'Fiable'], medium: ['pill--info', 'Correct'], low: ['pill--low', 'Peu de données'] };
 const fmtRate = (r) => (r >= 10 ? fmtInt(Math.round(r)) : r.toLocaleString('fr-FR', { maximumFractionDigits: 1 }));
 const fmtDays = (d) => (Number.isFinite(d) ? `${fmtInt(Math.floor(d))} j` : '—');
 
 const proposals = (opt) => cached(`levels|${JSON.stringify(opt)}`, () => levelProposals(db(), depot().id, new Date(), opt));
 const rows = () => proposals({ changedOnly: V.filter === 'changed', q: V.q });
+const picked = (r) => V.picks.get(r.article.ean) ?? (r.significant && r.proposed.confidence !== 'low');
+const chosen = () => proposals({}).filter((r) => picked(r) && !same(r));
+const same = (r) => r.current.min === r.proposed.min && r.current.max === r.proposed.max;
 
 function list() {
   const r = rows();
   if (!r.length) return emptyState({ icon: 'check', title: V.filter === 'changed' ? 'Aucun seuil à revoir' : 'Aucune consommation observée', text: V.filter === 'changed' ? 'Les seuils actuels correspondent à la consommation réelle.' : 'Les propositions apparaissent dès que des pièces sortent du stock.' });
   return html`<ul class="list levels list--long" data-flip>${r.slice(0, V.limit).map((x) => {
-    const sel = V.selected.has(x.article.ean);
+    const sel = picked(x);
     const [cls, label] = CONF[x.proposed.confidence] ?? ['', ''];
     return html`<li class="row levels__row ${sel ? 'is-selected' : ''}" data-key="${x.article.ean}">
       <label class="levels__pick"><input type="checkbox" data-change="lv.toggle" data-ean="${x.article.ean}" ${sel ? 'checked' : ''} aria-label="Sélectionner ${x.article.name}"></label>
@@ -38,20 +40,12 @@ function list() {
   })}</ul>${moreButton('lv.more', V.limit, r.length)}`;
 }
 
-function paintList() {
-  const host = $('#levels-list');
-  if (host) patchHtml(host, list());
-  const n = V.selected.size;
-  const btn = $('#levels-apply');
-  if (btn) { btn.disabled = !n; btn.lastChild.textContent = `Appliquer ${plural(n, 'seuil')}`; }
-}
-
 function render() {
   const d = depot();
-  if (V.depotId !== d.id) { V.depotId = d.id; V.selected = new Set(); }
+  if (V.depotId !== d.id) { V.depotId = d.id; V.picks = new Map(); }
   const s = db().meta.settings;
   const lead = d.kind === 'central' ? `délai fournisseur (fiche fournisseur, sinon ${s.leadDaysSupplier} j)` : `délai de livraison de l'entrepôt (${measuredLeadDays(db(), d.id) ?? s.leadDaysInternal} j${measuredLeadDays(db(), d.id) ? ', mesuré' : ', réglage'})`;
-  const changed = proposals({ changedOnly: true, q: '' }).length;
+  const changed = proposals({ changedOnly: true, q: '' }).length, n = chosen().length;
   return html`<section>
     ${pageHead({ title: 'Seuils intelligents', sub: d.name })}
     <div class="pad stack">
@@ -61,10 +55,10 @@ function render() {
         <p class="muted">Réglages modifiables par un administrateur (Administration → Données et sécurité).</p></details>
       ${segmented({ action: 'lv.filter', value: V.filter, label: 'Filtre', items: [{ value: 'changed', label: 'À revoir', badge: changed || '' }, { value: 'all', label: 'Toutes les pièces' }] })}
       <div class="searchbar searchbar--flat">${icon('search')}<input class="input" type="search" placeholder="Rechercher une pièce" value="${V.q}" aria-label="Rechercher une pièce" data-input="lv.search"></div>
-      <div class="flex flex--between"><button type="button" class="btn btn--text" data-action="lv.all">Tout sélectionner</button><button type="button" class="btn btn--text" data-action="lv.none">Aucune</button></div>
+      <div class="flex flex--between"><button type="button" class="btn btn--text" data-action="lv.all" data-on="1">Tout cocher</button><button type="button" class="btn btn--text" data-action="lv.all" data-on="">Tout décocher</button></div>
     </div>
-    <div id="levels-list">${list()}</div>
-    <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" id="levels-apply" data-action="lv.apply" ${V.selected.size ? '' : 'disabled'}>${icon('check')}<span>Appliquer ${plural(V.selected.size, 'seuil')}</span></button></div>
+    ${list()}
+    ${n ? html`<div class="sticky-action"><button type="button" class="btn btn--primary btn--block" id="levels-apply" data-action="lv.apply">${icon('check')}<span>Appliquer ${plural(n, 'seuil')}</span></button></div>` : ''}
   </section>`;
 }
 
@@ -74,20 +68,18 @@ export function initLevels() {
   let timer = null;
   actions({
     'lv.filter': (el) => { V.filter = el.dataset.value; V.limit = PAGE; refresh(); },
-    'lv.more': () => { V.limit += PAGE; paintList(); },
-    'lv.search': (el) => { clearTimeout(timer); timer = setTimeout(() => { V.q = el.value.trim(); V.limit = PAGE; paintList(); }, 150); },
-    'lv.toggle': (el) => { if (el.checked) V.selected.add(el.dataset.ean); else V.selected.delete(el.dataset.ean); paintList(); },
-    'lv.all': () => { for (const r of rows()) V.selected.add(r.article.ean); paintList(); },
-    'lv.none': () => { V.selected.clear(); paintList(); },
-    async 'lv.apply'() {
-      const all = proposals({});
-      const items = all.filter((r) => V.selected.has(r.article.ean)).map((r) => ({ ean: r.article.ean, min: r.proposed.min, max: r.proposed.max }));
-      if (!items.length) return;
-      if (!(await confirmDialog({ title: `Appliquer ${plural(items.length, 'seuil')} ?`, message: `Les alertes et les quantités suggérées de ${depot().name} utiliseront ces nouveaux seuils.`, confirmLabel: 'Appliquer' }))) return;
-      run(setLevels, { depotId: depot().id, items });
-      V.selected.clear();
-      toast(`${plural(items.length, 'seuil')} mis à jour.`, { tone: 'ok' });
-      refresh();
+    'lv.more': () => { V.limit += PAGE; refresh(); },
+    'lv.search': (el) => { clearTimeout(timer); timer = setTimeout(() => { V.q = el.value.trim(); V.limit = PAGE; refresh(); }, 150); },
+    'lv.toggle': (el) => { V.picks.set(el.dataset.ean, el.checked); refresh(); },
+    'lv.all': (el) => { for (const r of rows()) V.picks.set(r.article.ean, el.dataset.on === '1'); refresh(); },
+    'lv.apply'() {
+      const list = chosen(), depotId = depot().id;
+      if (!list.length) return;
+      // Pour revenir en arrière : le seuil propre au dépôt s'il existait, sinon celui de la fiche
+      const before = list.map((r) => (r.current.source === 'article' ? { ean: r.article.ean, reset: true } : { ean: r.article.ean, min: r.current.min, max: r.current.max }));
+      run(setLevels, { depotId, items: list.map((r) => ({ ean: r.article.ean, min: r.proposed.min, max: r.proposed.max })) });
+      V.picks.clear();
+      doneWithUndo(`${plural(list.length, 'seuil mis à jour', 'seuils mis à jour')}.`, () => run(setLevels, { depotId, items: before }), { after: 'Seuils précédents rétablis.' });
     },
   });
 }

@@ -15,10 +15,10 @@ import { toast } from './toast.js';
 
 const signed = (n) => `${n > 0 ? '+' : '−'}${fmtInt(Math.abs(n))}`;
 
-/** Message de réussite avec « Annuler ». `undo` : opération inverse. */
-export function doneWithUndo(message, undo, { after = 'Opération annulée.' } = {}) {
+/** Message de réussite avec « Annuler ». `undo` : opération inverse ; `key` : remplace le message précédent du même sujet. */
+export function doneWithUndo(message, undo, { after = 'Opération annulée.', key = '' } = {}) {
   feedback('ok');
-  toast(message, { tone: 'ok', action: { label: 'Annuler', run() {
+  toast(message, { tone: 'ok', key, action: { label: 'Annuler', run() {
     try { undo(); feedback('ok'); toast(after); } catch (e) { reportError(e); }
   } } });
 }
@@ -42,7 +42,7 @@ export function addToCart(lines) {
   run(setDraftLines, { lines: lines.map((l, i) => ({ ean: l.ean, qty: before[i].qty + l.qty })) });
   feedback('ok');
   const what = lines.length === 1 ? `${db().articles[lines[0].ean].name} : ${fmtInt(before[0].qty + lines[0].qty)}` : `${lines.length} pièces`;
-  toast(`${what} au panier.`, { tone: 'ok', action: { label: 'Voir', run: () => navigate('order') } });
+  toast(`${what} au panier.`, { tone: 'ok', key: 'cart', action: { label: 'Voir', run: () => navigate('order') } });
 }
 
 /** « Combien en reste-t-il ? » : vérifie le stock d'une pièce. @returns {Promise<object|null>} résultat du comptage */
