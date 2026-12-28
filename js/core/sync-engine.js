@@ -15,14 +15,19 @@ import { OPS, isOpName } from './registry.js';
 import { record, applyPatch, stateHash } from './recorder.js';
 import { seededIds, OpError } from './ops-kit.js';
 import { completeDb } from './schema.js';
-import { KEYS } from './config.js';
+import { KEYS, SYNC_BYTES } from './config.js';
 import { uid } from '../lib/id.js';
 import { plural } from '../lib/text.js';
 
 export const REPLICA_LOGS = { history: 4000, audit: 1500 };
 const BATCH = 100;
+const MAX_BYTES = SYNC_BYTES - 4096; // le reste de la requête (compte, version) doit tenir aussi
 const MAX_CONFIRMED = 5000;
 const MAX_REJECTED = 50;
+
+/** Une opération telle qu'elle part au serveur, et son poids en octets. */
+const wire = (e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at });
+const weigh = (e) => new TextEncoder().encode(JSON.stringify(wire(e))).length;
 
 export class AuthExpired extends Error {
   constructor() { super('Session serveur expirée'); this.name = 'AuthExpired'; }
@@ -42,7 +47,7 @@ const LABELS = {
   undoBatch: 'Annulation d\'un mouvement groupé', saveKit: 'Fiche de montage', deleteKit: 'Suppression de fiche',
   saveJob: 'Réparation', takeForJob: 'Prélèvement pour réparation', returnFromJob: 'Retour de réparation', closeJob: 'Réparation terminée',
   cancelJob: 'Annulation de réparation', reopenJob: 'Réparation rouverte', linkEquivalent: 'Équivalence', unlinkEquivalent: 'Équivalence retirée',
-  countStock: 'Comptage', settleCount: 'Écart de comptage',
+  countStock: 'Comptage', settleCount: 'Écart de comptage', saveLocations: 'Série d\'emplacements', dropLocations: 'Retrait d\'emplacements vides',
 };
 const MOVE_LABELS = { moveStock: ['Entrée', 'Sortie'], moveBatch: ['Entrée groupée', 'Sortie groupée'] };
 
@@ -79,6 +84,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   let flushing = null;
   let retryTimer = null;
   let retryDelay = 0;
+  let maxBytes = MAX_BYTES; // réduit si un intermédiaire (proxy) refuse des requêtes de cette taille
   let persistTimer = null;
   let chain = Promise.resolve(); // rattrapages sérialisés
   const subs = new Set();
@@ -211,18 +217,38 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     emit('rejected', results.map((r) => ({ ...r, label: describeOp(batch.find((x) => x.opId === r.opId), db) })));
   }
 
+  /** Opérations du prochain envoi, dans l'ordre : jamais plus lourdes que ce que le serveur accepte (des photos prises hors ligne). */
+  function nextBatch() {
+    const batch = [];
+    let size = 0;
+    for (const e of live()) {
+      if (e.user.id !== serverUser) continue;
+      size += weigh(e);
+      if (batch.length && (batch.length === BATCH || size > maxBytes)) break;
+      batch.push(e);
+    }
+    return batch;
+  }
+
   async function sendOnce() {
     for (;;) {
       if (!serverUser || auth !== 'ok') return;
-      const batch = live().filter((e) => e.user.id === serverUser).slice(0, BATCH);
+      const batch = nextBatch();
       if (!batch.length) return;
       let res;
       try {
-        res = await api.post('/api/ops', { userId: serverUser, since: v, ops: batch.map((e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at })) });
+        res = await api.post('/api/ops', { userId: serverUser, since: v, ops: batch.map(wire) });
       } catch (e) { reachable = false; throw e; }
       reachable = true;
       if (res.status === 401) { setAuth('expired'); return; }
       if (res.status === 409) { await checkSession(); return; }
+      if (res.status === 413) {
+        if (batch.length > 1) { maxBytes /= 2; continue; }
+        reject([{ opId: batch[0].opId, code: 'too_big', message: 'Trop volumineuse pour être envoyée au serveur.' }], batch);
+        rebase();
+        emit('changed', { remote: true });
+        continue;
+      }
       if (res.status !== 200) throw new Error(res.json?.error || `Erreur serveur (${res.status})`);
       const rejected = [];
       for (const r of res.json.results ?? []) {
@@ -307,6 +333,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
         depotId: ctx.depotId, at: (ctx.now ?? now()).toISOString(),
         user: { id: ctx.user.id, name: ctx.user.name, role: ctx.user.role, depotId: ctx.user.depotId },
       };
+      if (weigh(e) > MAX_BYTES) throw new OpError('Trop de données pour un seul envoi au serveur : procédez en plusieurs fois.');
       const rec = record(db);
       let result;
       try { result = OPS[name](rec.proxy, ctxOf(e), e.params); } catch (err) { rec.rollback(); throw err; }

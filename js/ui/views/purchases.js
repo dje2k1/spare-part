@@ -2,9 +2,8 @@
 // modifiable, envoi (impression, fichier CSV, e-mail prérempli), réceptions partielles, solde.
 // Fournisseurs : fiche (contact, délai de livraison utilisé par les seuils intelligents).
 import { html, fmtInt, fmtEur, fmtDateTime, fmtRelative, plural } from '../../lib/text.js';
-import { stringify } from '../../lib/csv.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, val, download } from '../dom.js';
+import { icon, actions, $, val } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
 import { stockOf, resolveEan } from '../../core/queries.js';
@@ -16,6 +15,7 @@ import { PAGE, moreButton } from '../more.js';
 import { doneWithUndo } from '../quick.js';
 import { openSheet, closeSheet, confirmDialog, choiceDialog } from '../dialogs.js';
 import { printDocument } from '../print.js';
+import { exportTable, exportLabel } from '../export.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
@@ -55,7 +55,7 @@ function renderList(r) {
           ${g.supplier ? html`<button type="button" class="btn btn--primary btn--sm" data-action="pu.create" data-supplier="${g.supplier.id}">${icon('plus', 'i--sm')}Créer la commande</button>` : ''}</div>
         ${g.supplier ? '' : html`<p class="muted">Associez un fournisseur à ces pièces (fiche article → Fiche) pour les commander.</p>`}
         <ul class="suggest__list">${g.rows.slice(0, 6).map((x) => html`<li><button type="button" class="linklike grow" data-action="article.open" data-ean="${x.article.ean}">${x.article.name}</button><span class="muted num">${fmtInt(x.qty)}/${fmtInt(x.min)} → +${fmtInt(x.suggested)}</span></li>`)}</ul>
-        ${g.rows.length > 6 ? html`<p class="muted">… et ${g.rows.length - 6} autre(s)</p>` : ''}</div>`)}</div>`
+        ${g.rows.length > 6 ? html`<p class="muted">… et ${plural(g.rows.length - 6, 'autre')}</p>` : ''}</div>`)}</div>`
       : emptyState({ icon: 'check', title: 'Rien à commander', text: 'Tous les articles de l\'entrepôt sont au-dessus de leur seuil (en comptant les commandes en cours).' }),
     drafts: ov.drafts.length ? html`<ul class="list">${ov.drafts.map(row)}</ul>` : emptyState({ icon: 'file', title: 'Aucun brouillon' }),
     open: ov.open.length ? html`<ul class="list">${ov.open.map(row)}</ul>` : emptyState({ icon: 'truck', title: 'Aucune livraison attendue' }),
@@ -98,7 +98,7 @@ function renderOne(r) {
           ${open ? html`<a class="btn btn--in btn--block" href="#/preceive/${o.id}">${icon('inbox')}Réceptionner une livraison</a>` : ''}
           <div class="flex flex--wrap">
             <button type="button" class="btn btn--secondary btn--sm" data-action="pu.print" data-id="${o.id}">${icon('printer', 'i--sm')}Imprimer</button>
-            <button type="button" class="btn btn--secondary btn--sm" data-action="pu.csv" data-id="${o.id}">${icon('download', 'i--sm')}CSV</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-action="pu.export" data-id="${o.id}">${icon('download', 'i--sm')}${exportLabel()}</button>
             ${s?.email ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="pu.mail" data-id="${o.id}">${icon('send', 'i--sm')}E-mail</button>` : ''}
             ${open && can('purchase.manage') ? html`<button type="button" class="btn btn--ghost btn--sm" data-action="pu.close" data-id="${o.id}">Solder…</button>` : ''}</div></div>`}
   </section>`;
@@ -142,10 +142,10 @@ function supplierSheet(id) {
 }
 
 // ── Envoi ──
-const csvOf = (o) => stringify(o.lines, [
+const exportPo = (o) => exportTable(`commande-${orderLabel(o).replace(' ', '-')}`, [
   { label: 'Référence fournisseur', get: (l) => db().articles[l.ean]?.supplierRef || '' }, { label: 'EAN', get: (l) => l.ean }, { label: 'Désignation', get: (l) => l.name },
-  { label: 'Quantité', get: (l) => l.qty }, { label: 'Prix unitaire', get: (l) => String(l.price ?? 0).replace('.', ',') },
-]);
+  { label: 'Quantité', get: (l) => l.qty }, { label: 'Prix unitaire', get: (l) => l.price ?? 0 },
+], o.lines, orderLabel(o));
 function printPo(o) {
   const s = supplierOf(o);
   printDocument({
@@ -254,7 +254,7 @@ export function initPurchases() {
       if (how === 'print') printPo(db().orders[o.id]);
     },
     'pu.print': (el) => printPo(db().orders[el.dataset.id]),
-    'pu.csv'(el) { const o = db().orders[el.dataset.id]; download(`commande-${orderLabel(o).replace(' ', '-')}.csv`, csvOf(o), 'text/csv'); },
+    'pu.export': (el) => exportPo(db().orders[el.dataset.id]),
     'pu.mail': (el) => mailPo(db().orders[el.dataset.id]),
     async 'pu.close'(el) {
       const o = db().orders[el.dataset.id];

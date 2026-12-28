@@ -1,9 +1,9 @@
 // « Votre journée » : à la première ouverture du jour, une feuille récapitule ce qui demande une action
 // (livraisons à réceptionner, commandes à préparer, ruptures prévues, seuils à revoir…). Désactivable
-// pour toute l'organisation (Administration → Données) ; rouvrable depuis l'accueil.
+// pour toute l'organisation (Administration → Réglages) ; rouvrable depuis l'accueil.
 import { html, fmtLongDate, localDay } from '../lib/text.js';
 import { icon, actions } from './dom.js';
-import { state, db, depot, storage } from './state.js';
+import { state, db, depot, storage, cached } from './state.js';
 import { briefing } from '../core/planning.js';
 import { KEYS } from '../core/config.js';
 import { openSheet, closeSheet } from './dialogs.js';
@@ -19,13 +19,15 @@ function markSeen(key = seenKey()) {
   try { storage.setItem(KEYS.briefing, JSON.stringify(seen)); } catch { /* quota : sans gravité */ }
 }
 
+/** Ce qui demande une action aujourd'hui, pour la personne connectée et son dépôt. */
+export const todo = () => cached('todo', () => briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date(), local: !state.serverMode }));
+
 export function openBriefing() {
-  const now = new Date();
   const key = seenKey(); // capturée maintenant : la feuille peut se fermer après la fin de la session (verrouillage)
-  const items = briefing(db(), { depotId: depot().id, role: state.session.user.role, now });
+  const items = todo();
   openSheet({
     title: 'Votre journée',
-    body: html`<p class="muted briefing__date">${fmtLongDate(now)} · ${depot().name}</p>
+    body: html`<p class="muted briefing__date">${fmtLongDate(new Date())} · ${depot().name}</p>
       ${items.length ? html`<ul class="today__list briefing__list">${items.map((t) => html`<li><button type="button" class="today__item today__item--${t.tone}" data-action="briefing.go" data-to="${t.to}">
           ${icon(t.icon, 'i--sm')}<span class="grow"><strong>${t.title}</strong>${t.text ? html`<span class="today__text">${t.text}</span>` : ''}</span>${icon('chevron', 'i--sm')}</button></li>`)}</ul>`
         : html`<div class="empty">${icon('check', 'i--xl')}<p class="empty__title">Rien d'urgent aujourd'hui</p><p>Tout est à jour dans ce dépôt.</p></div>`}`,
@@ -38,8 +40,7 @@ export function openBriefing() {
 export function maybeShowBriefing() {
   if (!state.session || !db().meta.settings.briefing) return;
   if (readSeen()[seenKey()] === today()) return;
-  const items = briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date() });
-  if (items.length) openBriefing(); else markSeen();
+  if (todo().length) openBriefing(); else markSeen();
 }
 
 export function initBriefing() {

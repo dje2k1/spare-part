@@ -318,7 +318,7 @@ test.describe('analyse photo relayée par le serveur', () => {
     expect(calls.at(-1).headers['x-api-key']).toBe('sk-ant-serveur-0000000000000000000000');
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('sk-ant-');
     await page.getByRole('button', { name: /Importer 1 pièce/ }).click();
-    await expect(toastText(page)).toContainText('1 pièce(s) ajoutée(s)');
+    await expect(toastText(page)).toContainText('1 pièce ajoutée');
     await expect.poll(() => Object.values(srv.app.store.db.articles).some((x) => x.name === 'Anse cuir 60cm')).toBe(true);
   });
 });

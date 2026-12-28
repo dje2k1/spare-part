@@ -1,6 +1,6 @@
 // Moteur d'affichage : mise à jour sans reconstruction (morph), saisie jamais perdue, défilement retrouvé au retour,
 // feuille agrandie du pouce, listes longues, animations qui ne laissent rien derrière elles.
-import { test, expect, loginDemo, go, db, wedge } from './helpers.js';
+import { test, expect, loginDemo, login, go, db, wedge, toastText, stockedArticle } from './helpers.js';
 
 const SOPHIE = { name: 'Sophie Martin', pin: '2345', depot: 'Paris' };
 
@@ -71,16 +71,23 @@ test('morph : une ligne reste la même ligne quand la liste change ; focus, curs
 });
 
 test('modification venue d\'ailleurs pendant une saisie : le texte tapé et le curseur restent, l\'écran se met à jour', async ({ page, context }) => {
-  await loginDemo(page, { name: 'Administrateur', pin: '1234', depot: 'Paris' });
-  await go(page, '#/admin?s=data');
-  const lead = page.locator('[name="leadDaysInternal"]');
-  await lead.fill('9'); // modifié, pas encore envoyé
-  await page.locator('[name="serviceLevel"]').click(); // le curseur est passé à un autre champ
-  const other = await context.newPage(); // même appareil, autre onglet : renomme un dépôt
-  await loginDemo(other, { name: 'Administrateur', pin: '1234', depot: 'Paris' });
-  await go(other, '#/articles');
-  await expect(lead).toHaveValue('9');
-  await expect(page.locator('[name="serviceLevel"]')).toBeFocused();
+  await loginDemo(page, SOPHIE);
+  const piece = stockedArticle(await db(page), 'Paris', 3);
+  await go(page, '#/articles');
+  await page.locator('#articles-list .row', { hasText: piece.name }).first().click();
+  const here = page.locator('#sheet .kpi__value').first(), was = Number((await here.textContent()).replace(/\D/g, ''));
+  const qty = page.locator('#sheet .adjust [name="qty"]'), min = page.locator('#sheet .level-form [name="min"]');
+  await qty.fill('77'); // tapé, pas encore envoyé
+  await min.click(); // le curseur est passé à un autre champ
+  const other = await context.newPage(); // même appareil, autre onglet : une pièce sort du stock
+  await login(other, SOPHIE);
+  await go(other, '#/scan/out');
+  await wedge(other, piece.ean);
+  await other.getByRole('button', { name: /^Valider/ }).click();
+  await expect(toastText(other)).toBeVisible();
+  await expect(here).toHaveText(String(was - 1)); // la fiche ouverte se met à jour…
+  await expect(qty).toHaveValue('77'); // … sans toucher à ce qui est tapé
+  await expect(min).toBeFocused();
 });
 
 test('« Retour » ramène à l\'endroit exact de la liste ; un lien ouvre une nouvelle étape', async ({ page }) => {

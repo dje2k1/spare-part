@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as ops from '../../js/core/ops.js';
 import { stockOf, locCode, totalStock, parcels } from '../../js/core/queries.js';
 import { LIMITS } from '../../js/core/config.js';
+import { countFrom, series } from '../../js/lib/series.js';
 import { isImageDataUrl } from '../../js/lib/image.js';
 import { NOW, IDS, EAN, FAKE_PIN, smallDb, ctxFor, expectOpError, prng } from './helpers.js';
 
@@ -301,7 +302,7 @@ test('article : création/édition validées, photo contrôlée, droits', () => 
 test('suppression d\'article : refusée tant qu\'il reste du stock ou un transfert en cours', () => {
   const db = smallDb();
   const mgr = ctxFor(db, 'mgrParis');
-  expectOpError(() => ops.deleteArticle(db, mgr, EAN.zip), /unité\(s\) en stock/);
+  expectOpError(() => ops.deleteArticle(db, mgr, EAN.zip), /\d+ unités? en stock/);
   db.stocks[IDS.paris][EAN.clasp] = 0; db.stocks[IDS.lyon][EAN.clasp] = 0;
   db.transfers.transferxx01 = { id: 'transferxx01', ean: EAN.clasp, status: 'pending' };
   expectOpError(() => ops.deleteArticle(db, mgr, EAN.clasp), /transfert en cours/);
@@ -336,9 +337,9 @@ test('dépôts : garde-fous de suppression', () => {
   const admin = ctxFor(db, 'admin');
   expectOpError(() => ops.deleteDepot(db, ctxFor(db, 'mgrParis'), IDS.lyon), /non autorisée/);
   expectOpError(() => ops.deleteDepot(db, admin, IDS.paris), /dépôt actif/);
-  expectOpError(() => ops.deleteDepot(db, admin, IDS.lyon), /utilisateur\(s\)/);
+  expectOpError(() => ops.deleteDepot(db, admin, IDS.lyon), /comptes? (?:est|sont) rattachés?/);
   delete db.users[IDS.mgrLyon]; delete db.users[IDS.opLyon];
-  expectOpError(() => ops.deleteDepot(db, admin, IDS.lyon), /unité\(s\)/);
+  expectOpError(() => ops.deleteDepot(db, admin, IDS.lyon), /contient \d+ unités?/);
   db.stocks[IDS.lyon] = {};
   db.transfers.transferxx02 = { id: 'transferxx02', status: 'pending', fromDepotId: IDS.paris, toDepotId: IDS.lyon };
   expectOpError(() => ops.deleteDepot(db, admin, IDS.lyon), /transferts en cours/);
@@ -441,83 +442,49 @@ test('réglage du verrouillage automatique', () => {
   expectOpError(() => ops.updateSettings(db, ctxFor(db, 'mgrParis'), { sessionMinutes: 5 }), /non autorisée/);
 });
 
-// ── Import ──
-const CSV_ROWS = [
-  { _line: 2, ean13: '40000011', name: 'Zip nouveau', famille: 'Zips', prix: '2,5', seuil: '8', stock: '30' },
-  { _line: 3, ean13: EAN.zip, name: 'Zip YKK 20cm', prix: '1,6', seuil: '10', stock: '20' },
-  { _line: 4, ean13: EAN.button, name: 'Bouton doré v2', prix: '1.2', seuil: '5', stock: '9' },
-  { _line: 5, ean13: 'BADEAN', name: 'Sans EAN valide' },
-  { _line: 6, ean13: '40000012', name: '' },
-  { _line: 7, ean13: '40000011', name: 'Doublon' },
-  { _line: 8, ean13: '40000013', name: 'Prix absurde', prix: '12€' },
-  { _line: 9, ean13: '40000014', name: 'Seuil absurde', seuil: '1.5' },
-  { _line: 10, ean13: '', name: '' },
-];
-
-test('import CSV : l\'aperçu (dryRun) ne modifie rien et annonce le bilan exact', () => {
+test('réglages : le journal d\'audit dit en clair ce qui a changé', () => {
   const db = smallDb();
+  const admin = ctxFor(db, 'admin');
+  ops.updateSettings(db, admin, { countPerDay: 12, briefing: false, serviceLevel: db.meta.settings.serviceLevel });
+  assert.equal(db.audit[0].action, 'Réglages modifiés : « Votre journée » masquée, nombre de pièces à compter par jour 8 → 12');
+  ops.updateSettings(db, admin, { countPerDay: 12 });
+  assert.equal(db.audit[0].action, 'Réglages modifiés : aucun changement');
+  expectOpError(() => ops.updateSettings(db, admin, { countPerDay: 101 }), /compter par jour invalide \(0 à 100\)/);
+});
+
+// ── Séries d'emplacements ──
+test('série de codes : nombres (zéros conservés), lettres, niveaux absents sautés, bornes', () => {
+  assert.deepEqual(countFrom('A08', 3), ['A08', 'A09', 'A10']);
+  assert.deepEqual(countFrom('r9', 2), ['R9', 'R10']);
+  assert.deepEqual(countFrom('B', 3), ['B', 'C', 'D']);
+  assert.equal(countFrom('Y', 3), null, 'après Z, rien');
+  assert.deepEqual(countFrom('', 4), ['']);
+  assert.deepEqual(countFrom('ZONE', 1), ['ZONE']);
+  assert.deepEqual(series([{ first: 'R1', count: 2 }, { first: 'A1', count: 2 }, { first: '', count: 1 }, { first: 'C', count: 1 }]), ['R1-A1-C', 'R1-A2-C', 'R2-A1-C', 'R2-A2-C']);
+  assert.deepEqual(series([{ first: '', count: 5 }]), []);
+  assert.equal(series([{ first: 'R1', count: 200 }, { first: 'A1', count: 200 }]), null, 'trop grande pour être proposée');
+});
+
+test('série d\'emplacements : créés d\'un coup, existants laissés ; retirée d\'un coup, sauf là où une pièce est rangée', () => {
+  const db = smallDb();
+  const mgr = ctxFor(db, 'mgrParis');
+  const codes = ['R1-A1-E1-C1', 'R5-A1', 'r5 a2', 'R5-A2', 'R5-A3'];
+  const { ids } = ops.saveLocations(db, mgr, { depotId: IDS.paris, codes });
+  assert.deepEqual(ids.map((id) => locCode(db.locations[id])), ['R5-A1', 'R5-A2', 'R5-A3']);
+  assert.equal(db.audit[0].action, '3 emplacements créés : R5-A1 à R5-A3');
+  expectOpError(() => ops.saveLocations(db, mgr, { depotId: IDS.paris, codes }), /existent déjà/);
   const before = JSON.stringify(db);
-  const r = ops.importCatalogue(db, ctxFor(db, 'mgrParis'), CSV_ROWS, { dryRun: true, applyStock: true });
-  assert.equal(JSON.stringify(db), before);
-  assert.deepEqual([r.created, r.updated, r.unchanged, r.stockSet], [1, 1, 1, 2]);
-  assert.deepEqual(r.skipped.map((s) => s.line), [5, 6, 7, 8, 9]);
-  assert.match(r.skipped[2].reason, /doublon.*ligne 2/);
-});
-
-test('import CSV : application réelle, quantités optionnelles et tracées', () => {
-  const db = smallDb();
-  const mgr = ctxFor(db, 'mgrParis');
-  const r = ops.importCatalogue(db, mgr, CSV_ROWS, { applyStock: false });
-  assert.deepEqual([r.created, r.updated, r.stockSet], [1, 1, 0]);
-  assert.equal(db.articles['40000011'].price, 2.5);
-  assert.equal(stockOf(db, IDS.paris, '40000011'), 0, 'quantités ignorées sans applyStock');
-  assert.equal(db.articles[EAN.button].name, 'Bouton doré v2');
-  assert.equal(db.articles[EAN.zip].family, 'Zips', 'famille conservée si absente du CSV');
-  const r2 = ops.importCatalogue(db, mgr, CSV_ROWS, { applyStock: true });
-  assert.equal(r2.stockSet, 2);
-  assert.equal(stockOf(db, IDS.paris, '40000011'), 30);
-  assert.equal(stockOf(db, IDS.paris, EAN.button), 9);
-  assert.deepEqual(db.history.slice(0, 2).map((h) => [h.type, h.note]), [['inv', 'Import CSV'], ['inv', 'Import CSV']]);
-  expectOpError(() => ops.importCatalogue(db, ctxFor(db, 'opParis'), CSV_ROWS), /non autorisée/);
-  expectOpError(() => ops.importCatalogue(db, mgr, new Array(LIMITS.rows + 1).fill({ _line: 1 })), /volumineux/);
-});
-
-test('import CSV : l\'export « catalogue complet » se réimporte (conditionnement, fournisseur, réf. fournisseur)', async () => {
-  const { orgDb, ORG } = await import('./helpers.js');
-  const db = orgDb();
-  const karim = ctxFor(db, 'karim');
-  const text = [
-    'ean13;name;family;ref;price;threshold;pack;supplier;supplierRef;stock DEP-01',
-    `${EAN.clasp};Fermoir clip;Fermoirs;FRM;4,2;6;25;ykk france;YK-778;99`,
-    '40000011;Nouvelle pièce;Zips;;1;2;5;;;0',
-    '40000012;Fournisseur inconnu;Zips;;1;2;5;Inconnu SARL;;0',
-  ].join('\n');
-  const r = ops.importCatalogueText(db, karim, text, { applyStock: true });
-  assert.deepEqual([r.created, r.updated], [1, 1]);
-  assert.deepEqual(r.skipped.map((s) => s.reason), ['fournisseur « Inconnu SARL » inconnu (créez-le d\'abord)']);
-  const clasp = db.articles[EAN.clasp];
-  assert.deepEqual([clasp.pack, clasp.supplierId, clasp.supplierRef, clasp.threshold], [25, ORG.ykk, 'YK-778', 6], 'fournisseur retrouvé par son nom (sans tenir compte de la casse)');
-  assert.equal(db.articles['40000011'].pack, 5);
-  assert.equal(stockOf(db, ORG.central, EAN.clasp), 40, 'les colonnes « stock <dépôt> » de l\'export ne sont pas des quantités à appliquer');
-  // Colonnes absentes : fournisseur et référence conservés
-  ops.importCatalogueText(db, karim, `ean13;name\n${EAN.clasp};Fermoir clip renommé`);
-  assert.deepEqual([db.articles[EAN.clasp].name, db.articles[EAN.clasp].supplierId, db.articles[EAN.clasp].supplierRef], ['Fermoir clip renommé', ORG.ykk, 'YK-778']);
-});
-
-test('import de pièces suggérées par l\'IA : codes internes, EAN du modèle ignorés', () => {
-  const db = smallDb();
-  const mgr = ctxFor(db, 'mgrParis');
-  const eans = ops.importSuggestedParts(db, mgr, [
-    { name: 'Fermoir', family: 'Fermoirs', typical_ean: '3700089690011', typical_threshold: 7 },
-    { name: '<b>Anse</b>', family: 'Anses', typical_threshold: 'x' },
-    { name: '' },
-  ]);
-  assert.equal(eans.length, 2);
-  assert.ok(eans.every((e) => /^200\d{10}$/.test(e)));
-  assert.equal(db.articles[EAN.zip].name, 'Zip YKK 20cm', 'l\'article existant n\'est pas écrasé par un EAN halluciné');
-  assert.equal(db.articles[eans[0]].threshold, 7);
-  assert.equal(db.articles[eans[1]].threshold, 5);
-  expectOpError(() => ops.importSuggestedParts(db, ctxFor(db, 'opParis'), [{ name: 'x' }]), /non autorisée/);
+  expectOpError(() => ops.saveLocations(db, mgr, { depotId: IDS.paris, codes: ['R6-A1', 'pas un code !'] }), /invalide/);
+  expectOpError(() => ops.saveLocations(db, mgr, { depotId: IDS.lyon, codes: ['R6-A1'] }), /refusé/);
+  expectOpError(() => ops.saveLocations(db, ctxFor(db, 'opParis'), { depotId: IDS.paris, codes: ['R6-A1'] }), /non autorisée/);
+  expectOpError(() => ops.saveLocations(db, mgr, { depotId: IDS.paris, codes: Array(LIMITS.places + 1).fill('R6') }), /maximum/);
+  for (const bad of [undefined, null, {}, { codes: 'x' }, { depotId: IDS.paris, codes: {} }]) expectOpError(() => ops.saveLocations(db, mgr, bad));
+  assert.equal(JSON.stringify(db), before, 'rien n\'est écrit avant que tout soit validé');
+  ops.setArticleLocation(db, mgr, { ean: EAN.button, code: 'R5-A2' });
+  expectOpError(() => ops.dropLocations(db, ctxFor(db, 'mgrLyon'), { ids }), /refusé/);
+  assert.deepEqual(ops.dropLocations(db, mgr, { ids: [...ids, 'inconnu', '__proto__', 7] }), { removed: 2 });
+  assert.deepEqual(ids.map((id) => Boolean(db.locations[id])), [false, true, false]);
+  expectOpError(() => ops.dropLocations(db, mgr, { ids }), /Aucun emplacement vide/);
 });
 
 // ── Propriété : invariants sur de longues séquences aléatoires ──

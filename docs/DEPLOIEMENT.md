@@ -40,11 +40,13 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
 ## 3. Mise en route des sites
 
 1. **Dépôts** (Administration → Dépôts) : l'entrepôt central existe ; créez un dépôt de type *Atelier* par site.
-2. **Comptes** (Administration → Utilisateurs) : un compte par personne, avec son rôle et son dépôt, et un PIN de 4 à 8 chiffres
+2. **Comptes** (Administration → Comptes) : un compte par personne, avec son rôle et son dépôt, et un PIN de 4 à 8 chiffres
    (6 au moins pour un administrateur, qui a accès à tout).
    Opérateur : sorties, réceptions, commandes au central, préparation (à l'entrepôt). Responsable : en plus, stock, seuils,
    commandes fournisseurs, rapports. Administrateur : tout, tous les dépôts.
-3. **Catalogue** : import CSV (Administration → Import, modèle téléchargeable), puis emplacements et étiquettes.
+3. **Emplacements** (Administration → Emplacements → *Créer une série*) : un rack entier, allées et étagères comprises, en une
+   fois ; puis ses étiquettes. **Catalogue** (Administration → Importer) : fichier Excel ou CSV, colonnes reconnues à leur titre,
+   quantités et emplacements repris si le fichier les contient, rien d'écrit avant l'accord.
 4. **Seuils** : *Menu → Seuils intelligents* propose des seuils par dépôt à partir de la consommation (après quelques semaines).
 5. **Communiquer** l'adresse et le code d'accès aux équipes.
 
@@ -54,7 +56,7 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
 * **Android (Chrome)** : ouvrir l'adresse → menu ⋮ → *Installer l'application* (ou bandeau proposé).
 * Premier lancement : code d'accès (une seule fois par appareil), puis dépôt → nom → PIN.
 * Un appareil partagé (tablette d'atelier) convient : chacun se connecte avec son PIN ; le verrouillage après inactivité
-  se règle dans Administration → Données.
+  se règle dans Administration → Réglages.
 
 ## 4. Fonctionnement à connaître
 

@@ -137,7 +137,7 @@ function renderNow({ keepScroll }) {
   r.via = update ? 'update' : dir < 0 ? 'back' : 'new'; // une vue peut repartir de zéro, ou reprendre où l'on en était
   current = r; currentDef = def;
   if (!update) shown = depth();
-  enterSection(r.name, r.rest);
+  enterSection(r.name, r.rest, r.params);
   document.body.dataset.route = r.name;
   paintChrome(def, r);
   if (update) patchHtml(root, def.render(r));

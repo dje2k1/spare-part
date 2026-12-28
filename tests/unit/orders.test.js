@@ -69,7 +69,7 @@ test('cycle complet : envoi → préparation → expédition partielle + reliqua
   assert.equal(stockOf(db, IDS.paris, EAN.button), 3 + 15, 'ligne absente = reçue comme expédiée');
   assert.deepEqual(order(db, orderId).lines.map((l) => [l.shipped, l.received]), [[30, 29], [15, 15]]);
   assert.equal(order(db, orderId).gaps, 1);
-  assert.match(db.audit[0].action, /réceptionnée : 44 unité\(s\) — 1 écart/);
+  assert.match(db.audit[0].action, /réceptionnée : 44 unités — 1 écart$/);
   expectOpError(() => o.receiveOrder(db, later(julie, 3), { id: orderId }), /déjà réceptionnée/);
 });
 

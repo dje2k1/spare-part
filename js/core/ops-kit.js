@@ -5,7 +5,7 @@
 // ne résolvent jamais vers un objet du prototype.
 import { LIMITS } from './config.js';
 import { can } from './auth.js';
-import { stockOf } from './queries.js';
+import { stockOf, locCode } from './queries.js';
 import { isCode } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
 import { toInt, plural } from '../lib/text.js';
@@ -58,6 +58,34 @@ export function eanOf(v) {
   if (!isCode(s)) fail('Code invalide : 8 à 14 chiffres attendus.');
   return s;
 }
+
+// ── Emplacements d'une pièce ──
+export function parseLocCode(input) {
+  // Espaces, « _ », « / » et « . » valent séparateur : « r2 a3 e1 » → R2-A3-E1
+  const code = String(input ?? '').trim().toUpperCase().replace(/[\s_/.]+/g, '-');
+  if (!/^[A-Z0-9]{1,8}(-[A-Z0-9]{1,8}){0,3}$/.test(code)) fail('Emplacement invalide (exemple : R1-A2-E3-C1).');
+  const [rack = '', allee = '', etagere = '', cas = ''] = code.split('-');
+  return { code, rack, allee, etagere, case: cas };
+}
+export const findLoc = (db, depotId, code) => Object.values(db.locations).find((l) => l.depotId === depotId && locCode(l) === code);
+/** L'emplacement portant ce code dans ce dépôt, créé s'il n'existe pas. */
+export function ensureLoc(db, ctx, depotId, input) {
+  const p = parseLocCode(input);
+  let loc = findLoc(db, depotId, p.code);
+  if (!loc) {
+    loc = { id: newId(ctx), depotId, rack: p.rack, allee: p.allee, etagere: p.etagere, case: p.case, desc: '' };
+    db.locations[loc.id] = loc;
+    audit(db, ctx, 'admin', `Emplacement créé : ${p.code}`, { locId: loc.id }, depotId);
+  }
+  return loc;
+}
+export function linkLoc(db, ean, depotId, locId, asDefault) {
+  const a = db.articles[ean];
+  const cur = (own(a.locations, depotId) ?? []).filter((id) => id !== locId);
+  a.locations[depotId] = asDefault ? [locId, ...cur] : [...cur, locId];
+}
+/** Une pièce connue a un stock (0 au départ) dans chaque dépôt. */
+export const initStocks = (db, ean) => { for (const id of Object.keys(db.depots)) (db.stocks[id] ??= {})[ean] ??= 0; };
 
 /** Pièces {ean, qty} validées : connues du catalogue, quantités d'un même code additionnées. */
 export function readParts(db, raw, max, { allowZero = false } = {}) {

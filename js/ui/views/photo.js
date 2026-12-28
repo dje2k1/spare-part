@@ -1,5 +1,5 @@
 // Analyse d'une pièce par photo : l'IA suggère les pièces détachées probables, à importer au catalogue.
-import { html } from '../../lib/text.js';
+import { html, plural } from '../../lib/text.js';
 import { shrink } from '../../lib/image.js';
 import { icon, actions, $, setHtml, val } from '../dom.js';
 import { can, run, storage, state } from '../state.js';
@@ -118,7 +118,7 @@ export function initPhoto() {
     'photo.import'() {
       const parts = P.result.parts.filter((p) => P.selected.has(p.id));
       const eans = run(importSuggestedPartsOp, { parts });
-      toast(`${eans.length} pièce(s) ajoutée(s) au catalogue.`, { tone: 'ok' });
+      toast(`${plural(eans.length, 'pièce ajoutée', 'pièces ajoutées')} au catalogue.`, { tone: 'ok' });
       navigate('articles');
     },
   });

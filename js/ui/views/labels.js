@@ -1,13 +1,13 @@
 // Étiquettes (fonction avancée) : choisir des pièces ou des emplacements, le nombre d'exemplaires, puis
 // imprimer sur l'imprimante de CET appareil (bureau : planches A4 ; thermique : rouleau, impression
 // système ou fichier ZPL). Le profil d'imprimante est une préférence d'appareil.
-import { html, fmtInt, plural, localDay } from '../../lib/text.js';
+import { html, plural, localDay } from '../../lib/text.js';
 import { LABEL_FORMATS, PRINTER_TYPES, normalizePrinter, toZpl } from '../../lib/labels.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions, $, val, download } from '../dom.js';
 import { patchHtml } from '../patch.js';
-import { db, depot, prefs } from '../state.js';
-import { articleLocations, locCode, reorderList, resolveEan } from '../../core/queries.js';
+import { db, depot, can, prefs } from '../state.js';
+import { articleLocations, depotPlaces, locCode, reorderList, resolveEan } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { pageHead, segmented, emptyState } from '../components.js';
 import { openSheet, closeSheet } from '../dialogs.js';
@@ -80,24 +80,23 @@ function articlesTab() {
     <div id="labels-results" aria-live="polite">${results()}</div>
     ${list.length ? html`<h3 class="eyebrow section-title">${plural(list.length, 'pièce')} · ${plural(list.reduce((n, x) => n + x.copies, 0), 'étiquette')}</h3>
       <ul class="list" data-flip>${list.map(({ a, copies }) => html`<li class="row row--compact" data-key="${a.ean}"><span class="row__body"><span class="row__title">${a.name}</span><span class="row__meta num">${a.ean}</span></span>
-        <span class="mini-qty"><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="-1" aria-label="Une étiquette de moins">${icon('minus', 'i--sm')}</button><span class="mini-qty__val num">${copies}<span class="sr-only"> exemplaire(s)</span></span><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="1" aria-label="Une étiquette de plus">${icon('plus', 'i--sm')}</button></span></li>`)}</ul>`
+        <span class="mini-qty"><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="-1" aria-label="Une étiquette de moins">${icon('minus', 'i--sm')}</button><span class="mini-qty__val num">${copies}<span class="sr-only"> ${copies > 1 ? 'exemplaires' : 'exemplaire'}</span></span><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="1" aria-label="Une étiquette de plus">${icon('plus', 'i--sm')}</button></span></li>`)}</ul>`
       : emptyState({ icon: 'tag', title: 'Aucune pièce choisie', text: 'Scannez ou recherchez les pièces à étiqueter.' })}`;
 }
 
 function locationsTab() {
   const d = depot();
-  const locs = Object.values(db().locations).filter((l) => l.depotId === d.id).sort((a, b) => locCode(a).localeCompare(locCode(b), 'fr', { numeric: true }));
+  const locs = depotPlaces(db(), d.id);
   const racks = [...new Set(locs.map((l) => l.rack).filter(Boolean))];
   const shown = L.rack ? locs.filter((l) => l.rack === L.rack) : locs;
   return html`${racks.length > 1 ? html`<div class="chips chips--wrap">${['', ...racks].map((r) => html`<button type="button" class="chip" data-action="labels.rack" data-value="${r}" aria-pressed="${String(L.rack === r)}">${r || 'Tous les racks'}</button>`)}</div>` : ''}
-    ${shown.length ? html`<p class="muted pad">${plural(shown.length, 'emplacement')} · une étiquette QR chacun.</p>` : emptyState({ icon: 'pin', title: 'Aucun emplacement', text: 'Créez les emplacements dans Administration.' })}`;
+    ${shown.length ? html`<p class="muted pad">${plural(shown.length, 'emplacement')} · une étiquette QR chacun.</p>` : emptyState({ icon: 'pin', title: 'Aucun emplacement', text: 'Il n\'y a rien à étiqueter dans ce dépôt.', action: can('location.edit') ? html`<a class="btn btn--secondary btn--sm" href="#/admin?s=locations">Créer des emplacements</a>` : '' })}`;
 }
 
 function jobList() {
   if (L.tab === 'locations') {
     const d = depot();
-    return Object.values(db().locations).filter((l) => l.depotId === d.id && (!L.rack || l.rack === L.rack))
-      .sort((a, b) => locCode(a).localeCompare(locCode(b), 'fr', { numeric: true })).map((l) => ({ item: locationItem(l, d), copies: 1 }));
+    return depotPlaces(db(), d.id).filter((l) => !L.rack || l.rack === L.rack).map((l) => ({ item: locationItem(l, d), copies: 1 }));
   }
   return picked().map(({ a, copies }) => ({ item: articleItem(a, locCode(articleLocations(db(), a.ean, depot().id)[0])), copies }));
 }
@@ -165,7 +164,7 @@ export function initLabels() {
         return;
       }
       const n = printLabelJob(job, { profile: p, skip: L.skip });
-      toast(`${fmtInt(n)} étiquette(s) envoyée(s) à l'impression.`, { tone: 'ok' });
+      toast(`${plural(n, 'étiquette envoyée', 'étiquettes envoyées')} à l'impression.`, { tone: 'ok' });
     },
     'labels.printer': () => printerSheet(),
     'labels.printer.type'(el) {

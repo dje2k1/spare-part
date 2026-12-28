@@ -72,7 +72,7 @@ function render() {
     ${pageHead({ title: 'Comptage du jour', sub: cur ? `${plural(rows.length, 'pièce')} à vérifier` : p.done ? 'Terminé pour aujourd\'hui' : 'Rien à vérifier' })}
     ${total > 1 ? html`<div class="job__progress">${voie(p.done, total, `${p.done} pièces vérifiées sur ${total}`)}</div>` : ''}
     <div class="pad count__now">${cur ? ask(cur) : html`<div class="card">${emptyState({ icon: p.done ? 'check' : 'eye', title: p.done ? `${plural(p.done, 'pièce vérifiée', 'pièces vérifiées')} aujourd'hui` : p.perDay ? 'Tout est à jour' : 'Comptage tournant désactivé',
-      text: p.due ? 'D\'autres pièces attendent leur tour les prochains jours.' : p.perDay ? 'Aucune pièce n\'a besoin d\'être recomptée.' : 'Le nombre de pièces à vérifier chaque jour se règle dans Administration → Données.',
+      text: p.due ? 'D\'autres pièces attendent leur tour les prochains jours.' : p.perDay ? 'Aucune pièce n\'a besoin d\'être recomptée.' : 'Le nombre de pièces à vérifier chaque jour se règle dans Administration → Réglages.',
       action: p.due ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="count.more">En vérifier 5 de plus</button>` : '' })}</div>`}</div>
     ${next.length ? html`<section data-key="next"><header class="section-head"><h3 class="eyebrow">Ensuite</h3></header><ul class="list" data-flip>${next.slice(0, 4).map((r) => html`<li class="row row--compact" data-key="${r.article.ean}"><span class="pick-loc num">${r.loc ? locCode(r.loc) : '—'}</span><span class="row__body"><span class="row__title">${r.article.name}</span></span></li>`)}</ul></section>` : ''}
     ${gapsBlock()}

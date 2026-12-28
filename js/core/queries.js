@@ -47,9 +47,27 @@ export function resolveEan(db, code) {
 
 export const families = (db) => [...new Set(Object.values(db.articles).map((a) => a.family).filter(Boolean))].sort(nat);
 
+/** Emplacements d'un dépôt, dans l'ordre de marche (R1-A2 avant R1-A10). */
+export const depotPlaces = (db, depotId) => Object.values(db.locations).filter((l) => l.depotId === depotId).sort((a, b) => nat(locCode(a), locCode(b)));
+
 /** Tous les codes d'emplacement d'un dépôt (suggestions de saisie). */
-export const depotLocationCodes = (db, depotId) =>
-  Object.values(db.locations).filter((l) => l.depotId === depotId).map(locCode).sort(nat);
+export const depotLocationCodes = (db, depotId) => depotPlaces(db, depotId).map(locCode);
+
+/**
+ * Emplacements d'un dépôt, dans l'ordre de marche, avec ce qu'ils contiennent (un seul parcours du catalogue) : nombre de
+ * pièces, d'unités et d'alertes. @returns {{loc:object, code:string, refs:number, units:number, alerts:number, state:'empty'|'zero'|'alert'|'ok'}[]}
+ */
+export function placeStats(db, depotId) {
+  const places = depotPlaces(db, depotId);
+  const here = new Map(places.map((l) => [l.id, []]));
+  for (const a of Object.values(db.articles)) for (const id of a.locations?.[depotId] ?? []) here.get(id)?.push(a);
+  return places.map((loc) => {
+    const list = here.get(loc.id);
+    const units = list.reduce((s, a) => s + stockOf(db, depotId, a.ean), 0);
+    const alerts = list.filter((a) => isLow(levelOf(db, depotId, a).min, stockOf(db, depotId, a.ean))).length;
+    return { loc, code: locCode(loc), refs: list.length, units, alerts, state: !list.length ? 'empty' : units === 0 ? 'zero' : alerts ? 'alert' : 'ok' };
+  });
+}
 
 // ── Sens d'un mouvement (indicateurs) ──
 const VOID_TRANSFER = new Set(['cancelled', 'refused']);
@@ -266,25 +284,10 @@ export function reorderList(db, depotId, { withDraft = false } = {}) {
  * État d'une cellule : empty (aucune référence) · zero (références à 0) · alert · ok.
  */
 export function planModel(db, depotId) {
-  const locs = Object.values(db.locations).filter((l) => l.depotId === depotId);
-  // Articles rangés à chaque emplacement, en un seul parcours du catalogue
-  const byLoc = new Map();
-  for (const a of Object.values(db.articles)) {
-    for (const id of a.locations?.[depotId] ?? []) {
-      if (!byLoc.has(id)) byLoc.set(id, []);
-      byLoc.get(id).push(a);
-    }
-  }
-  const stats = new Map();
-  for (const l of locs) {
-    const here = byLoc.get(l.id) ?? [];
-    const units = here.reduce((s, a) => s + stockOf(db, depotId, a.ean), 0);
-    const alerts = here.filter((a) => isLow(levelOf(db, depotId, a).min, stockOf(db, depotId, a.ean))).length;
-    const state = !here.length ? 'empty' : units === 0 ? 'zero' : alerts ? 'alert' : 'ok';
-    stats.set(l.id, { loc: l, refs: here.length, units, alerts, state });
-  }
+  const all = placeStats(db, depotId);
+  const stats = new Map(all.map((s) => [s.loc.id, s]));
   const byRack = new Map();
-  for (const l of locs) {
+  for (const { loc: l } of all) {
     const rack = l.rack || '—';
     if (!byRack.has(rack)) byRack.set(rack, []);
     byRack.get(rack).push(l);
@@ -305,7 +308,6 @@ export function planModel(db, depotId) {
     const cells = list.map((l) => stats.get(l.id));
     return { name, columns, rows, total: cells.length, occupied: cells.filter((c) => c.units > 0).length, alerts: cells.filter((c) => c.state === 'alert').length };
   });
-  const all = [...stats.values()];
   return {
     racks,
     total: all.length,

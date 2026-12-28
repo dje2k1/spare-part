@@ -6,15 +6,16 @@ import { html, fmtInt, fmtDay, fmtLongDate, localDay, plural } from '../../lib/t
 import { columnChart } from '../../lib/charts.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
-import { state, db, depot, can, cached } from '../state.js';
+import { state, db, depot, can, cached, prefs } from '../state.js';
 import { incomingParcels, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
-import { atelierOrders, centralQueue, purchaseOverview, briefing, orderLabel } from '../../core/planning.js';
+import { atelierOrders, centralQueue, purchaseOverview, orderLabel } from '../../core/planning.js';
+import { setupSteps } from '../../core/setup.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
-import { navigate } from '../router.js';
-import { switchDepot, updateChrome } from '../session.js';
+import { navigate, refresh } from '../router.js';
+import { manySites, siteSelect } from '../site.js';
 import { listenWedge } from '../codebar.js';
 import { openArticle } from './article-sheet.js';
-import { openBriefing } from '../briefing.js';
+import { openBriefing, todo } from '../briefing.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { depotHue, familyOf } from '../look.js';
@@ -118,13 +119,24 @@ function activity(now) {
   </section>`;
 }
 
+/** Base neuve : ce qu'il reste à faire avant de travailler. Chaque étape se coche d'elle-même, la liste part avec la dernière. */
+function setup(d) {
+  if (!can('data.manage') || db().meta.demo || prefs.get('setupHidden')) return '';
+  const steps = cached('setup', () => setupSteps(db(), d.id));
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) return '';
+  return html`<section class="today setup" aria-labelledby="setup-title">
+    <header class="today__head"><h3 id="setup-title">Mise en service <span class="muted num">${done} sur ${steps.length}</span></h3><button type="button" class="btn btn--text" data-action="home.setup.hide">Masquer</button></header>
+    <ol class="today__list">${steps.map((s) => html`<li data-key="${s.key}"><a class="today__item ${s.done ? 'is-done' : ''}" href="#/${s.to}">${icon(s.done ? 'check' : s.icon, 'i--sm')}<span class="grow"><strong>${s.title}${s.done ? html`<span class="sr-only"> : fait</span>` : ''}</strong>${s.done ? '' : html`<span class="today__text">${s.text}</span>`}</span>${icon('chevron', 'i--sm')}</a></li>`)}</ol></section>`;
+}
+
 function render() {
   const d = depot();
   const u = state.session.user;
   const now = new Date();
-  const todo = cached('briefing', () => briefing(db(), { depotId: d.id, role: u.role, now }));
+  const jobs = todo();
   const plates = cached('tiles', tiles);
-  const multi = can('depot.any') && Object.keys(db().depots).length > 1;
+  const multi = manySites();
   const hello = now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   const [place, trade] = splitName(d.name);
   const kind = DEPOT_KINDS[d.kind]?.label ?? 'Atelier';
@@ -137,7 +149,7 @@ function render() {
           <p class="hero__hello">${hello} ${u.name.split(' ')[0]} — ${fmtLongDate(now)}</p>
           ${multi || showKind ? html`<div class="hero__where">
             ${multi ? html`<label class="home__depot">${icon(d.kind === 'central' ? 'store' : 'pin', 'i--sm')}<span class="sr-only">Dépôt actif</span>
-              <select class="select select--plain" data-change="home.depot" aria-label="Dépôt actif">${Object.values(db().depots).map((x) => html`<option value="${x.id}" ${x.id === d.id ? 'selected' : ''}>${x.name}</option>`)}</select></label>` : ''}
+              ${siteSelect('select--plain')}</label>` : ''}
             ${showKind ? html`<span class="hero__kind">${kind}</span>` : ''}
           </div>` : ''}
         </div>
@@ -147,6 +159,8 @@ function render() {
       <a class="lookup" href="#/search" data-testid="lookup">
         ${icon('search')}<span class="lookup__text">Pièce, emplacement, réparation…</span><span class="lookup__scan">${icon('scan')}</span>
       </a>
+
+      ${setup(d)}
 
       ${ligne(d)}
 
@@ -161,8 +175,8 @@ function render() {
 
       <section class="today" aria-labelledby="today-title">
         <header class="today__head"><h3 id="today-title">Aujourd'hui</h3>
-          ${todo.length > 3 ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${todo.length})</button>` : ''}</header>
-        ${todo.length ? html`<ul class="today__list">${todo.slice(0, 3).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
+          ${jobs.length > 3 ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${jobs.length})</button>` : ''}</header>
+        ${jobs.length ? html`<ul class="today__list">${jobs.slice(0, 3).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
             ${icon(t.icon, 'i--sm')}<span class="grow"><strong>${t.title}</strong>${t.text ? html`<span class="today__text">${t.text}</span>` : ''}</span>${icon('chevron', 'i--sm')}</a></li>`)}</ul>`
           : html`<p class="today__clear">${icon('check', 'i--sm')} Rien d'urgent : tout est à jour.</p>`}
       </section>
@@ -193,6 +207,10 @@ export function initHome() {
   readouts({ 'home.week': (i) => { const b = week(new Date())[i]; return b && { title: fmtDay(localDay(b.endMs)), rows: [[fmtInt(b.ins), b.ins > 1 ? 'entrées' : 'entrée', 'in'], [fmtInt(b.outs), b.outs > 1 ? 'sorties' : 'sortie', 'out']] }; } });
   actions({
     'home.briefing': () => openBriefing(),
-    'home.depot': (el) => { switchDepot(el.value); updateChrome(); navigate('home', { replace: true }); },
+    'home.setup.hide'() {
+      const show = (hidden) => { prefs.set('setupHidden', hidden); refresh(); };
+      show(true);
+      toast('Mise en service masquée.', { action: { label: 'Annuler', run: () => show(false) } });
+    },
   });
 }

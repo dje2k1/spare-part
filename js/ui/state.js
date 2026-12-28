@@ -64,7 +64,7 @@ let memoKey = '';
  * @template T @param {string} name nom ET paramètres @param {() => T} fn @returns {T}
  */
 export function cached(name, fn) {
-  const key = `${store.version}|${state.session?.depotId ?? ''}|${Math.floor(Date.now() / 60_000)}`;
+  const key = `${store.version}|${state.session?.user.id ?? ''}|${state.session?.depotId ?? ''}|${Math.floor(Date.now() / 60_000)}`;
   if (key !== memoKey) { memo.clear(); memoKey = key; }
   if (!memo.has(name)) memo.set(name, fn());
   return memo.get(name);

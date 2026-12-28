@@ -1,5 +1,6 @@
 // Opérations métier : SEUL endroit où le stock et les données de référence sont modifiés.
-// (Commandes, fournisseurs et seuils : ops-orders.js ; mouvements groupés, fiches, réparations, comptage : ops-work.js.)
+// (Commandes, fournisseurs et seuils : ops-orders.js ; mouvements groupés, fiches, réparations, comptage : ops-work.js ;
+// import du catalogue : ops-import.js.)
 //
 // Contrat de chaque opération `op(db, ctx, params)` :
 //   1. vérifie permission, accès au dépôt et paramètres, et lève `OpError` AVANT toute mutation ;
@@ -10,12 +11,11 @@
 import { LIMITS, ROLES, DEPOT_KINDS } from './config.js';
 import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
 import { locCode, stockOf, totalStock, levelOf, isLow } from './queries.js';
-import { isCode, nextInternalEan } from '../lib/ean.js';
 import { isImageDataUrl } from '../lib/image.js';
 import { toInt, intIn, toMoney, plural } from '../lib/text.js';
-import { parse as parseCsv } from '../lib/csv.js';
 import {
   fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
+  parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
 } from './ops-kit.js';
 
 /**
@@ -31,36 +31,6 @@ export function recordAuth(db, ctx, p) {
   }
   const kind = f.kind === 'logout' ? 'logout' : 'login';
   audit(db, ctx, 'login', `${kind === 'login' ? 'Connexion' : 'Déconnexion'} de ${ctx.user.name}`, { role: ctx.user.role });
-}
-
-// ── Emplacements ──
-export function parseLocCode(input) {
-  // Espaces, « _ », « / » et « . » valent séparateur : « r2 a3 e1 » → R2-A3-E1
-  const code = String(input ?? '').trim().toUpperCase().replace(/[\s_/.]+/g, '-');
-  if (!/^[A-Z0-9]{1,8}(-[A-Z0-9]{1,8}){0,3}$/.test(code)) fail('Emplacement invalide (exemple : R1-A2-E3-C1).');
-  const [rack = '', allee = '', etagere = '', cas = ''] = code.split('-');
-  return { code, rack, allee, etagere, case: cas };
-}
-
-function findLoc(db, depotId, code) {
-  return Object.values(db.locations).find((l) => l.depotId === depotId && locCode(l) === code);
-}
-
-function ensureLoc(db, ctx, depotId, input) {
-  const p = parseLocCode(input);
-  let loc = findLoc(db, depotId, p.code);
-  if (!loc) {
-    loc = { id: newId(ctx), depotId, rack: p.rack, allee: p.allee, etagere: p.etagere, case: p.case, desc: '' };
-    db.locations[loc.id] = loc;
-    audit(db, ctx, 'admin', `Emplacement créé : ${p.code}`, { locId: loc.id }, depotId);
-  }
-  return loc;
-}
-
-function linkLoc(db, ean, depotId, locId, asDefault) {
-  const a = db.articles[ean];
-  const cur = (own(a.locations, depotId) ?? []).filter((id) => id !== locId);
-  a.locations[depotId] = asDefault ? [locId, ...cur] : [...cur, locId];
 }
 
 // ── Articles ──
@@ -87,8 +57,6 @@ function articleFields(db, f, { keep = {} } = {}) {
   };
 }
 
-const initStocks = (db, ean) => { for (const id of Object.keys(db.depots)) (db.stocks[id] ??= {})[ean] ??= 0; };
-
 /** `createOnly` : le formulaire « Nouvelle pièce » ne doit jamais écraser une pièce existante portant le même code. */
 export function upsertArticle(db, ctx, p) {
   const f = obj(p);
@@ -112,7 +80,7 @@ export function deleteArticle(db, ctx, p) {
   const a = own(db.articles, ean);
   if (!a) fail('Article introuvable.', 'notfound');
   const units = totalStock(db, ean);
-  if (units > 0) fail(`Suppression impossible : ${units} unité(s) en stock. Ramenez le stock à 0 d'abord.`);
+  if (units > 0) fail(`Suppression impossible : ${plural(units, 'unité')} en stock. Ramenez le stock à 0 d'abord.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && t.ean === ean)) fail('Suppression impossible : un transfert en cours concerne cet article.');
   if (openOrderWith(db, ean)) fail('Suppression impossible : une commande en cours contient cet article.');
   const kit = Object.values(db.kits).find((k) => k.lines.some((l) => l.ean === ean));
@@ -168,7 +136,7 @@ export function moveStock(db, ctx, p) {
   const depot = depotFor(db, ctx, ctx.depotId);
   const cur = stockOf(db, depot.id, ean);
   const next = p.type === 'in' ? cur + qty : cur - qty;
-  if (next < 0) fail(`Stock insuffisant : ${cur} disponible(s), ${qty} demandé(s).`);
+  if (next < 0) fail(`Stock insuffisant : ${plural(cur, 'disponible')}, ${plural(qty, 'demandé')}.`);
   if (next > LIMITS.maxStock) fail('Stock maximal dépassé.');
   const loc = p.locCode ? parseLocCode(p.locCode) : null; // valide avant toute mutation
   const draft = obj(p.article);
@@ -271,7 +239,7 @@ export function commitInventory(db, ctx, p) {
     logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: l.real, delta: l.real - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
     corrections++;
   }
-  audit(db, ctx, 'inv', `Inventaire validé par ${validatorName} — ${corrections} correction(s)`, {
+  audit(db, ctx, 'inv', `Inventaire validé par ${validatorName} — ${plural(corrections, 'correction')}`, {
     corrections, total: todo.length, conflicts, validator: validatorName, depotName: depot.name,
     ...(isImageDataUrl(signature) && { sig: signature }),
   }, depot.id);
@@ -313,7 +281,7 @@ export function createTransfer(db, ctx, p) {
   const a = own(db.articles, ean);
   if (!a) fail('Article inconnu : créez-le avant de le transférer.', 'notfound');
   const cur = stockOf(db, way.from.id, ean);
-  if (cur < n) fail(`Stock insuffisant pour le transfert : ${cur} disponible(s), ${n} demandé(s).`);
+  if (cur < n) fail(`Stock insuffisant pour le transfert : ${plural(cur, 'disponible')}, ${plural(n, 'demandé')}.`);
   const done = send(db, ctx, way, a, n);
   audit(db, ctx, 'transfer', `Transfert ${n} × ${a.name} → ${way.to.name}`, { ean, qty: n, fromDepot: way.from.name, toDepot: way.to.name }, way.from.id);
   return done;
@@ -451,6 +419,38 @@ export function deleteLocation(db, ctx, p) {
   audit(db, ctx, 'admin', `Emplacement supprimé : ${locCode(loc)}`, { locId: id }, loc.depotId);
 }
 
+/** Série d'emplacements créée d'un coup (`codes`) ; ceux qui existent déjà sont laissés tels quels. */
+export function saveLocations(db, ctx, p) {
+  const { depotId, codes } = obj(p);
+  need(ctx, 'location.edit');
+  const depot = depotFor(db, ctx, depotId);
+  list(codes, LIMITS.places, 'emplacements');
+  const known = new Set(Object.values(db.locations).filter((l) => l.depotId === depot.id).map(locCode));
+  const fresh = [...new Map(codes.map((c) => parseLocCode(c)).map((x) => [x.code, x])).values()].filter((x) => !known.has(x.code));
+  if (!fresh.length) fail('Tous ces emplacements existent déjà.');
+  const ids = fresh.map(({ rack, allee, etagere, case: cas }) => {
+    const id = newId(ctx);
+    db.locations[id] = { id, depotId: depot.id, rack, allee, etagere, case: cas, desc: '' };
+    return id;
+  });
+  audit(db, ctx, 'admin', `${plural(ids.length, 'emplacement créé', 'emplacements créés')} : ${fresh[0].code}${ids.length > 1 ? ` à ${fresh.at(-1).code}` : ''}`, { count: ids.length }, depot.id);
+  return { ids };
+}
+
+/** Retire d'un coup des emplacements encore vides (annulation d'une série) ; ceux où une pièce est rangée restent. */
+export function dropLocations(db, ctx, p) {
+  const { ids } = obj(p);
+  need(ctx, 'location.edit');
+  const locs = [...new Set(list(ids, LIMITS.places, 'emplacements'))].map((id) => own(db.locations, id)).filter(Boolean);
+  for (const l of locs) depotFor(db, ctx, l.depotId);
+  const used = new Set(Object.values(db.articles).flatMap((a) => Object.values(a.locations).flat()));
+  const empty = locs.filter((l) => !used.has(l.id));
+  if (!empty.length) fail('Aucun emplacement vide à retirer.');
+  for (const l of empty) delete db.locations[l.id];
+  audit(db, ctx, 'admin', `${plural(empty.length, 'emplacement vide retiré', 'emplacements vides retirés')} : ${locCode(empty[0])}${empty.length > 1 ? ` à ${locCode(empty.at(-1))}` : ''}`, { count: empty.length }, empty[0].depotId);
+  return { removed: empty.length };
+}
+
 // ── Dépôts ──
 export function saveDepot(db, ctx, p) {
   const { id, name, location, code, kind = 'atelier' } = obj(p);
@@ -483,9 +483,9 @@ export function deleteDepot(db, ctx, p) {
   if (Object.keys(db.depots).length <= 1) fail('Impossible de supprimer le dernier dépôt.');
   if (ctx.depotId === id) fail('Impossible de supprimer votre dépôt actif : changez de dépôt avant.');
   const users = Object.values(db.users).filter((u) => u.depotId === id);
-  if (users.length) fail(`${users.length} utilisateur(s) sont rattachés à ce dépôt : réassignez-les d'abord.`);
+  if (users.length) fail(`${plural(users.length, 'compte est rattaché', 'comptes sont rattachés')} à ce dépôt : changez d'abord leur dépôt.`);
   const units = Object.values(db.stocks[id] ?? {}).reduce((s, v) => s + v, 0);
-  if (units > 0) fail(`Ce dépôt contient ${units} unité(s) : transférez ou corrigez le stock avant suppression.`);
+  if (units > 0) fail(`Ce dépôt contient ${plural(units, 'unité')} : transférez ou corrigez le stock avant suppression.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && (t.fromDepotId === id || t.toDepotId === id))) fail('Des transferts en cours concernent ce dépôt.');
   if (Object.values(db.orders).some((o) => (o.depotId === id || o.sourceId === id) && !CLOSED.includes(o.status))) fail('Des commandes en cours concernent ce dépôt.');
   if (Object.values(db.jobs).some((j) => j.depotId === id && j.status === 'open')) fail('Des réparations en cours concernent ce dépôt.');
@@ -545,129 +545,33 @@ export function changeOwnPin(db, ctx, p) {
   audit(db, ctx, 'admin', `PIN modifié : ${u.name}`, {});
 }
 
-/** Réglages de l'organisation (verrouillage, délais et niveau de service des seuils, briefing). */
+/** Réglages numériques : [minimum, maximum, libellé, unité]. */
+const SETTINGS = {
+  sessionMinutes: [0, 240, 'Durée de verrouillage', ' min'],
+  leadDaysInternal: [0, 60, 'Délai de livraison de l\'entrepôt', ' j'],
+  leadDaysSupplier: [0, 180, 'Délai fournisseur par défaut', ' j'],
+  coverDaysAtelier: [1, 120, 'Couverture des ateliers', ' j'],
+  coverDaysCentral: [1, 180, 'Couverture de l\'entrepôt', ' j'],
+  serviceLevel: [50, 99, 'Niveau de service', ' %'],
+  countPerDay: [0, 100, 'Nombre de pièces à compter par jour', ''],
+};
+
+/** Réglages de l'organisation (verrouillage, comptage du jour, délais et niveau de service des seuils, briefing). */
 export function updateSettings(db, ctx, p) {
   const f = obj(p);
   need(ctx, 'data.manage');
   const s = db.meta.settings;
   const next = { ...s };
-  const num = (key, min, max, label) => {
-    if (f[key] === undefined) return;
+  for (const [key, [min, max, label]] of Object.entries(SETTINGS)) {
+    if (f[key] === undefined) continue;
     const v = intIn(f[key], min, max);
     if (Number.isNaN(v)) fail(`${label} invalide (${min} à ${max}).`);
     next[key] = v;
-  };
-  num('sessionMinutes', 0, 240, 'Durée de verrouillage');
-  num('leadDaysInternal', 0, 60, 'Délai de livraison de l\'entrepôt');
-  num('leadDaysSupplier', 0, 180, 'Délai fournisseur par défaut');
-  num('coverDaysAtelier', 1, 120, 'Couverture des ateliers');
-  num('coverDaysCentral', 1, 180, 'Couverture de l\'entrepôt');
-  num('serviceLevel', 50, 99, 'Niveau de service');
-  num('countPerDay', 0, 100, 'Nombre de pièces à compter par jour');
+  }
   if (f.briefing !== undefined) next.briefing = f.briefing === true;
   db.meta.settings = next;
-  const changed = Object.keys(next).filter((k) => next[k] !== s[k]);
+  const changed = Object.keys(next).filter((k) => next[k] !== s[k])
+    .map((k) => (SETTINGS[k] ? `${SETTINGS[k][2].toLowerCase()} ${s[k]} → ${next[k]}${SETTINGS[k][3]}` : `« Votre journée » ${next[k] ? 'affichée' : 'masquée'}`));
   audit(db, ctx, 'admin', `Réglages modifiés : ${changed.join(', ') || 'aucun changement'}`, { minutes: next.sessionMinutes });
   return next;
-}
-
-// ── Import de catalogue (CSV) ──
-const ALIASES = {
-  ean: ['ean13', 'ean', 'code', 'gtin', 'codebarres', 'codebarre', 'barcode'],
-  name: ['name', 'nom', 'designation', 'libelle', 'article'],
-  family: ['family', 'famille', 'categorie'],
-  ref: ['ref', 'reference'],
-  price: ['price', 'prix', 'prixunitaire', 'pu'],
-  threshold: ['threshold', 'seuil', 'seuilalerte', 'min'],
-  stock: ['stock', 'quantite', 'qte', 'qty'],
-  pack: ['pack', 'conditionnement', 'colisage', 'lot'],
-  supplier: ['supplier', 'fournisseur'],
-  supplierRef: ['supplierref', 'reffournisseur', 'referencefournisseur'],
-};
-const pick = (row, keys) => { for (const k of keys) if (Object.hasOwn(row, k) && String(row[k]).trim() !== '') return row[k]; return ''; };
-
-/**
- * Importe des lignes CSV (déjà lues par `csv.parse`). `dryRun` : aperçu sans écriture.
- * `applyStock` : applique aussi la colonne de quantités au dépôt courant (écart tracé en « inventaire »).
- */
-export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = false } = {}) {
-  need(ctx, 'import');
-  const depot = depotFor(db, ctx, ctx.depotId);
-  if (!Array.isArray(rows)) fail('Fichier illisible.');
-  if (rows.length > LIMITS.rows) fail(`Fichier trop volumineux : ${LIMITS.rows} lignes maximum.`);
-  const report = { total: rows.length, created: 0, updated: 0, unchanged: 0, stockSet: 0, skipped: [] };
-  const seen = new Map();
-  const plan = [];
-  for (const raw of rows) {
-    const row = obj(raw);
-    const line = Number.isInteger(row._line) ? row._line : 0;
-    const ean = String(pick(row, ALIASES.ean)).trim();
-    const name = clean(pick(row, ALIASES.name), LIMITS.name);
-    if (!ean && !name) continue;
-    if (!isCode(ean)) { report.skipped.push({ line, reason: `code « ${clean(ean, 20) || 'vide'} » invalide (8 à 14 chiffres)` }); continue; }
-    if (!name) { report.skipped.push({ line, reason: 'désignation manquante' }); continue; }
-    if (seen.has(ean)) { report.skipped.push({ line, reason: `doublon du code ${ean} (déjà ligne ${seen.get(ean)})` }); continue; }
-    seen.set(ean, line);
-    const priceRaw = pick(row, ALIASES.price), thrRaw = pick(row, ALIASES.threshold), stockRaw = pick(row, ALIASES.stock), packRaw = pick(row, ALIASES.pack);
-    const price = priceRaw === '' ? null : toMoney(priceRaw);
-    const threshold = thrRaw === '' ? null : intIn(thrRaw, 0, 100000);
-    const pack = packRaw === '' ? null : intIn(packRaw, 1, 10000);
-    if (price !== null && Number.isNaN(price)) { report.skipped.push({ line, reason: `prix « ${clean(priceRaw, 20)} » invalide` }); continue; }
-    if (threshold !== null && Number.isNaN(threshold)) { report.skipped.push({ line, reason: `seuil « ${clean(thrRaw, 20)} » invalide` }); continue; }
-    if (pack !== null && Number.isNaN(pack)) { report.skipped.push({ line, reason: `conditionnement « ${clean(packRaw, 20)} » invalide` }); continue; }
-    const qty = stockRaw === '' ? null : intIn(stockRaw, 0, LIMITS.maxStock);
-    if (applyStock && qty !== null && Number.isNaN(qty)) { report.skipped.push({ line, reason: `quantité « ${clean(stockRaw, 20)} » invalide` }); continue; }
-    // Fournisseur désigné par son nom (colonne de l'export du catalogue) : il doit déjà exister
-    const supplierName = clean(pick(row, ALIASES.supplier), LIMITS.short);
-    const supplier = supplierName ? Object.values(db.suppliers).find((x) => x.name.toLowerCase() === supplierName.toLowerCase()) : null;
-    if (supplierName && !supplier) { report.skipped.push({ line, reason: `fournisseur « ${supplierName} » inconnu (créez-le d'abord)` }); continue; }
-    plan.push({ ean, name, family: clean(pick(row, ALIASES.family), LIMITS.short), ref: clean(pick(row, ALIASES.ref), LIMITS.ref), price, threshold, pack, qty: Number.isNaN(qty) ? null : qty,
-      supplierId: supplier?.id ?? null, supplierRef: clean(pick(row, ALIASES.supplierRef), LIMITS.ref) });
-  }
-  for (const p of plan) {
-    const a = own(db.articles, p.ean);
-    const next = {
-      name: p.name, family: p.family || a?.family || '', ref: p.ref || a?.ref || '', price: p.price ?? a?.price ?? 0, threshold: p.threshold ?? a?.threshold ?? 0, pack: p.pack ?? a?.pack ?? 1,
-      supplierId: p.supplierId ?? a?.supplierId ?? '', supplierRef: p.supplierRef || a?.supplierRef || '',
-    };
-    const changed = !a || Object.keys(next).some((k) => a[k] !== next[k]);
-    if (!a) report.created++; else if (changed) report.updated++; else report.unchanged++;
-    const cur = stockOf(db, depot.id, p.ean);
-    const willSet = applyStock === true && p.qty !== null && p.qty !== cur;
-    if (willSet) report.stockSet++;
-    if (dryRun === true) continue;
-    if (changed) {
-      db.articles[p.ean] = { ...(a ?? { locations: {}, photo: '', supplierId: '', supplierRef: '', note: '' }), ean: p.ean, ...next };
-      initStocks(db, p.ean);
-    }
-    if (willSet) {
-      setStock(db, depot.id, p.ean, p.qty);
-      logMove(db, ctx, { ean: p.ean, name: p.name, type: 'inv', qty: p.qty, delta: p.qty - cur, depotId: depot.id, depotName: depot.name, note: 'Import CSV' });
-    }
-  }
-  if (dryRun !== true) audit(db, ctx, 'admin', `Import catalogue : ${report.created} créé(s), ${report.updated} modifié(s)`, { created: report.created, updated: report.updated, skipped: report.skipped.length });
-  return report;
-}
-
-/** Texte CSV brut → aperçu/import (raccourci pratique pour l'interface). */
-export const importCatalogueText = (db, ctx, text, opts) => importCatalogue(db, ctx, parseCsv(text).rows, opts);
-
-/** Pièces suggérées par l'IA → nouveaux articles (codes internes ; les EAN proposés par le modèle sont ignorés). */
-export function importSuggestedParts(db, ctx, parts) {
-  need(ctx, 'article.edit');
-  depotFor(db, ctx, ctx.depotId);
-  if (!Array.isArray(parts)) fail('Liste de pièces invalide.');
-  const created = [];
-  for (const raw of parts.slice(0, 50)) {
-    const p = obj(raw);
-    const name = clean(p.name, LIMITS.name);
-    if (!name) continue;
-    const ean = nextInternalEan(Object.keys(db.articles));
-    const threshold = Math.max(0, intIn(p.typical_threshold ?? p.threshold, 0, 100000, 5));
-    db.articles[ean] = { ean, name, family: clean(p.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} };
-    initStocks(db, ean);
-    created.push(ean);
-  }
-  audit(db, ctx, 'admin', `Import de ${created.length} pièce(s) suggérée(s) par l'analyse photo`, { count: created.length });
-  return created;
 }

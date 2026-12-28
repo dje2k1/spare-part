@@ -9,7 +9,7 @@
 import { LIMITS, ORDER_LIMITS } from './config.js';
 import { can } from './auth.js';
 import { stockOf } from './queries.js';
-import { intIn } from '../lib/text.js';
+import { intIn, plural } from '../lib/text.js';
 import {
   fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage,
 } from './ops-kit.js';
@@ -91,7 +91,7 @@ export function setLevels(db, ctx, p) {
     if (l.reset) delete map[l.ean]; else map[l.ean] = { min: l.min, max: l.max };
   }
   if (!Object.keys(map).length) delete db.levels[depot.id];
-  audit(db, ctx, 'admin', `Seuils mis à jour : ${plan.length} article(s) — ${depot.name}`, { count: plan.length }, depot.id);
+  audit(db, ctx, 'admin', `Seuils mis à jour : ${plural(plan.length, 'pièce')} — ${depot.name}`, { count: plan.length }, depot.id);
   return { count: plan.length };
 }
 
@@ -159,7 +159,7 @@ export function submitOrder(db, ctx, p) {
   o.submittedAt = ctx.now.toISOString();
   o.submittedBy = ctx.user.name;
   if (note !== undefined) o.note = clean(note, 200);
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} envoyée à ${central.name} : ${o.lines.length} ligne(s)`, { orderId: o.id, lines: o.lines.length }, o.depotId);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} envoyée à ${central.name} : ${plural(o.lines.length, 'ligne')}`, { orderId: o.id, lines: o.lines.length }, o.depotId);
   return { orderId: o.id, no: o.no };
 }
 
@@ -269,10 +269,10 @@ export function shipOrder(db, ctx, p) {
   for (const ean of given.keys()) if (!o.lines.some((l) => l.ean === ean)) fail(`${db.articles[ean].name} ne fait pas partie de la commande.`);
   const plan = o.lines.map((l) => {
     const s = given.get(l.ean) ?? 0;
-    if (s > l.qty) fail(`${l.name} : ${s} préparé(s) pour ${l.qty} demandé(s). Expédiez au plus la quantité demandée.`);
+    if (s > l.qty) fail(`${l.name} : ${plural(s, 'préparé')} pour ${plural(l.qty, 'demandé')}. Expédiez au plus la quantité demandée.`);
     if (s > 0 && !own(db.articles, l.ean)) fail(`${l.name} a été supprimé du catalogue.`);
     const cur = stockOf(db, central.id, l.ean);
-    if (s > cur) fail(`${l.name} : stock insuffisant à l'entrepôt (${cur} disponible(s), ${s} préparé(s)).`);
+    if (s > cur) fail(`${l.name} : stock insuffisant à l'entrepôt (${plural(cur, 'disponible')}, ${plural(s, 'préparé')}).`);
     return { line: l, s, cur };
   });
   const units = plan.reduce((n, x) => n + x.s, 0);
@@ -301,7 +301,7 @@ export function shipOrder(db, ctx, p) {
     db.orders[b.id] = b;
     backorderId = b.id;
   }
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} expédiée à ${atelier.name} : ${units} unité(s)${backorderId ? `, reliquat ${rest.length} ligne(s)` : ''}`, { orderId: o.id, units }, central.id);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} expédiée à ${atelier.name} : ${plural(units, 'unité')}${backorderId ? `, reliquat de ${plural(rest.length, 'ligne')}` : ''}`, { orderId: o.id, units }, central.id);
   return { orderId: o.id, units, backorderId };
 }
 
@@ -337,7 +337,7 @@ export function receiveOrder(db, ctx, p) {
   o.receivedAt = ctx.now.toISOString();
   o.receivedBy = ctx.user.name;
   o.gaps = gaps;
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} réceptionnée : ${units} unité(s)${gaps ? ` — ${gaps} écart(s)` : ''}`, { orderId: o.id, units, gaps }, atelier.id);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} réceptionnée : ${plural(units, 'unité')}${gaps ? ` — ${plural(gaps, 'écart')}` : ''}`, { orderId: o.id, units, gaps }, atelier.id);
   return { orderId: o.id, units, gaps };
 }
 
@@ -423,7 +423,7 @@ export function receivePurchase(db, ctx, p) {
   const complete = o.lines.every((l) => (l.received ?? 0) >= l.qty);
   o.status = complete ? 'received' : 'partial';
   if (complete) { o.receivedAt = ctx.now.toISOString(); o.receivedBy = ctx.user.name; }
-  audit(db, ctx, 'order', `Réception fournisseur ${orderLabel(o)} : ${units} unité(s)${complete ? ' — commande soldée' : ''}`, { orderId: o.id, units }, depot.id);
+  audit(db, ctx, 'order', `Réception fournisseur ${orderLabel(o)} : ${plural(units, 'unité')}${complete ? ' — commande soldée' : ''}`, { orderId: o.id, units }, depot.id);
   return { orderId: o.id, units, complete };
 }
 

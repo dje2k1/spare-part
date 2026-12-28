@@ -4,11 +4,12 @@
 import * as stock from './ops.js';
 import * as orders from './ops-orders.js';
 import * as work from './ops-work.js';
+import { importCatalogue, importSuggestedParts } from './ops-import.js';
 
-/** Import CSV : `{ rows, dryRun?, applyStock? }`. */
-export const importCatalogueOp = (db, ctx, p) => stock.importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true });
+/** Import du catalogue : `{ rows, dryRun?, applyStock?, applyPlaces?, makeCodes? }`. */
+export const importCatalogueOp = (db, ctx, p) => importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true, applyPlaces: p?.applyPlaces === true, makeCodes: p?.makeCodes === true });
 /** Pièces suggérées par l'analyse photo : `{ parts }`. */
-export const importSuggestedPartsOp = (db, ctx, p) => stock.importSuggestedParts(db, ctx, p?.parts);
+export const importSuggestedPartsOp = (db, ctx, p) => importSuggestedParts(db, ctx, p?.parts);
 
 export const OPS = Object.freeze({
   recordAuth: stock.recordAuth,
@@ -67,6 +68,8 @@ export const OPS = Object.freeze({
   settleParcel: stock.settleParcel,
   countStock: work.countStock,
   settleCount: work.settleCount,
+  saveLocations: stock.saveLocations,
+  dropLocations: stock.dropLocations,
 });
 
 const NAMES = new Map(Object.entries(OPS).map(([name, fn]) => [fn, name]));

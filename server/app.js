@@ -26,7 +26,7 @@ import { createAiProxy } from './ai.js';
 import { createBackups } from './backups.js';
 import { makeBackup, parseBackup } from '../js/core/schema.js';
 import { can } from '../js/core/auth.js';
-import { APP_VERSION } from '../js/core/config.js';
+import { APP_VERSION, SYNC_BYTES } from '../js/core/config.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -41,7 +41,7 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
   + "connect-src 'self' https://api.anthropic.com; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
   + "form-action 'none'; frame-ancestors 'none'";
 
-const LIMITS = { json: 64 * 1024, ops: 2 * 1024 * 1024, ai: 8 * 1024 * 1024, restore: 30 * 1024 * 1024, opsPerRequest: 200, opsPerMinute: 1200, streamsPerSession: 6, streams: 2000 };
+const LIMITS = { json: 64 * 1024, ops: SYNC_BYTES, ai: 8 * 1024 * 1024, restore: 30 * 1024 * 1024, opsPerRequest: 200, opsPerMinute: 1200, streamsPerSession: 6, streams: 2000 };
 /**
  * Opérations que seul le serveur émet : une trace de connexion (sinon un appareil pourrait fabriquer ou noyer le
  * journal d'audit) et le changement de PIN (le PIN actuel doit être vérifié par le serveur : POST /api/pin).

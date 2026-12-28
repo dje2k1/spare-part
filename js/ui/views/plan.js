@@ -1,26 +1,24 @@
 // Plan des emplacements : racks → allées × étagères, avec l'état de chaque case (vide, rempli, alerte, épuisé).
 import { html, fmtInt, plural } from '../../lib/text.js';
-import { icon, actions, $ } from '../dom.js';
-import { db, depot, can, state } from '../state.js';
-import { planModel, articlesAt, locCode, levelOf, stockStatus } from '../../core/queries.js';
+import { icon, actions } from '../dom.js';
+import { db, depot, can } from '../state.js';
+import { planModel, articlesAt, locCode, levelOf, stockStatus, depotPlaces } from '../../core/queries.js';
 import { pageHead, kpi, emptyState, articleRow } from '../components.js';
 import { openSheet } from '../dialogs.js';
 import { printLabels } from '../print.js';
-import { switchDepot } from '../session.js';
-import { refresh } from '../router.js';
+import { manySites, siteSelect } from '../site.js';
 
 const STATE_LABEL = { ok: 'Rempli', alert: 'Alerte', zero: 'Épuisé', empty: 'Vide' };
 
 function render() {
   const d = depot();
   const m = planModel(db(), d.id);
-  const multi = can('depot.any') && Object.keys(db().depots).length > 1;
   const rate = m.total ? Math.round((m.occupied / m.total) * 100) : 0;
   return html`
     <section>
       ${pageHead({ title: 'Emplacements', sub: d.name,
         actions: m.total && can('labels') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="plan.labels">${icon('printer', 'i--sm')}Étiquettes</button>` : '' })}
-      ${multi ? html`<div class="pad"><select class="select" data-change="plan.depot" aria-label="Dépôt">${Object.values(db().depots).map((x) => html`<option value="${x.id}" ${x.id === d.id ? 'selected' : ''}>${x.name}</option>`)}</select></div>` : ''}
+      ${manySites() ? html`<div class="pad">${siteSelect()}</div>` : ''}
       ${m.total ? html`
         <div class="kpis kpis--3">${kpi({ label: 'Emplacements', value: fmtInt(m.total) })}${kpi({ label: 'Occupés', value: `${fmtInt(m.occupied)}`, sub: `${rate} %` })}${kpi({ label: 'Avec alerte', value: fmtInt(m.alerts), tone: m.alerts ? 'amber' : 'green' })}</div>
         <ul class="legend pad" aria-label="Légende">${['ok', 'alert', 'zero', 'empty'].map((s) => html`<li><i class="legend__dot legend__dot--${s}"></i>${STATE_LABEL[s]}</li>`)}</ul>
@@ -34,7 +32,8 @@ function render() {
                   <span class="cell__units num">${fmtInt(c.units)}</span><span class="cell__refs">${c.refs ? plural(c.refs, 'réf.', 'réf.') : '—'}${c.alerts ? html` ${icon('alert', 'i--sm')}` : ''}</span></button>` : html`<span class="cell cell--none" role="cell" aria-hidden="true"></span>`))}</div>`)}
             </div></div>
           </section>`)}`
-        : emptyState({ icon: 'map', title: 'Aucun emplacement', text: 'Créez vos emplacements dans Administration, ou saisissez-en un en recevant une pièce.' })}
+        : emptyState({ icon: 'map', title: 'Aucun emplacement', text: 'Un rack entier se crée en une fois. Un emplacement saisi en recevant une pièce est ajouté tout seul.',
+          action: can('location.edit') ? html`<a class="btn btn--secondary btn--sm" href="#/admin?s=locations">Créer des emplacements</a>` : '' })}
     </section>`;
 }
 
@@ -58,12 +57,11 @@ export function openPlace(id) {
 
 export function initPlan() {
   actions({
-    'plan.depot': (el) => { switchDepot(el.value); refresh(); },
     'plan.cell': (el) => openPlace(el.dataset.id),
     'plan.label': (el) => { const l = db().locations[el.dataset.id]; printLabels([{ kind: 'location', loc: l, depot: db().depots[l.depotId] }]); },
     'plan.labels': () => {
-      const locs = Object.values(db().locations).filter((l) => l.depotId === state.session.depotId).sort((a, b) => locCode(a).localeCompare(locCode(b), 'fr', { numeric: true }));
-      printLabels(locs.map((l) => ({ kind: 'location', loc: l, depot: depot() })));
+      const d = depot();
+      printLabels(depotPlaces(db(), d.id).map((loc) => ({ kind: 'location', loc, depot: d })));
     },
   });
 }

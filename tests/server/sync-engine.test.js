@@ -234,3 +234,37 @@ test('flux temps réel : événement manquant → rattrapage automatique', async
   assert.equal(b.engine.version, events[1].v);
   assert.equal(stockOf(b.engine.db, a.me.depotId, ean), stockOf(srv.app.store.db, a.me.depotId, ean));
 });
+
+test('photos prises hors ligne, trop lourdes pour une seule requête : envoyées en plusieurs fois, la file se vide', async () => {
+  const a = await device('Sophie Martin', '2345');
+  await a.engine.resync();
+  a.net.offline = true;
+  const photo = `data:image/jpeg;base64,${'A'.repeat(390_000)}`;
+  const eans = Object.keys(a.engine.db.articles).slice(0, 8);
+  for (const ean of eans) a.run('upsertArticle', { ...a.engine.db.articles[ean], photo });
+  a.net.offline = false;
+  await a.engine.flush();
+  assert.equal(a.engine.status().pending, 0, a.engine.status().lastError);
+  assert.ok(eans.every((ean) => srv.app.store.db.articles[ean].photo === photo));
+});
+
+test('opération plus lourde qu\'une requête : refusée à la saisie ; déjà en file, elle ne bloque pas les suivantes', async () => {
+  const a = await device('Sophie Martin', '2345');
+  await a.engine.resync();
+  const rows = Array.from({ length: 5000 }, (_, i) => ({ _line: i + 2, ean13: String(40000000 + i), name: 'x'.repeat(500) }));
+  assert.throws(() => a.run('importCatalogue', { rows }), (e) => e.isOpError && /plusieurs fois/.test(e.message));
+  assert.equal(a.engine.status().pending, 0);
+  // File laissée par une version antérieure de l'application
+  a.net.offline = true;
+  const ean = Object.keys(a.engine.db.stocks[a.me.depotId])[0];
+  a.run('moveStock', { type: 'in', ean, qty: 1 });
+  const [move] = JSON.parse(a.storage.getItem(KEYS.syncQueue));
+  a.storage.setItem(KEYS.syncQueue, JSON.stringify([{ ...move, opId: 'tropgros0001', name: 'importCatalogue', params: { rows } }, move]));
+  const was = stockOf(srv.app.store.db, a.me.depotId, ean);
+  a.net.offline = false;
+  await a.engine.flush();
+  const s = a.engine.status();
+  assert.equal(s.pending, 0, s.lastError);
+  assert.match(s.rejected[0].message, /volumineuse/);
+  assert.equal(stockOf(srv.app.store.db, a.me.depotId, ean), was + 1);
+});

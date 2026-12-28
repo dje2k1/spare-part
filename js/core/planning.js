@@ -3,7 +3,8 @@
 import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow } from './queries.js';
 import { weekOf } from './ops-kit.js';
 import { openJobs, jobName, gapsToSettle, countPlan } from './work.js';
-import { matches, natCompare as nat } from '../lib/text.js';
+import { backupState } from './setup.js';
+import { matches, natCompare as nat, plural } from '../lib/text.js';
 
 const DAY = 86_400_000;
 const days = (a, b) => (new Date(b).getTime() - new Date(a).getTime()) / DAY;
@@ -192,10 +193,11 @@ export function purchaseSuggestions(db, centralId) {
 
 // ── Briefing du jour (A12) ──
 /**
- * « Votre journée » : ce qui demande une action aujourd'hui, selon le dépôt et le rôle.
+ * « Votre journée » : ce qui demande une action aujourd'hui, selon le dépôt et le rôle. `local` : les données ne vivent que
+ * sur cet appareil, l'administrateur est prévenu quand leur sauvegarde date.
  * Chaque élément : { key, tone, icon, title, text, to, count }. Les plus urgents d'abord.
  */
-export function briefing(db, { depotId, role, now = new Date() }) {
+export function briefing(db, { depotId, role, now = new Date(), local = false }) {
   const depot = db.depots[depotId];
   if (!depot) return [];
   const manager = role === 'manager' || role === 'admin';
@@ -206,27 +208,27 @@ export function briefing(db, { depotId, role, now = new Date() }) {
   if (depot.kind === 'central') {
     const q = centralQueue(db, depot.id);
     const oldest = q.toPrepare[0];
-    add({ key: 'prepare', tone: 'info', icon: 'box', to: 'orders', count: q.toPrepare.length, title: `${q.toPrepare.length} commande${q.toPrepare.length > 1 ? 's' : ''} à préparer`, text: oldest ? `La plus ancienne : ${db.depots[oldest.depotId]?.name ?? '—'}, il y a ${ago(oldest.submittedAt)} j` : '' });
+    add({ key: 'prepare', tone: 'info', icon: 'box', to: 'orders', count: q.toPrepare.length, title: `${plural(q.toPrepare.length, 'commande')} à préparer`, text: oldest ? `La plus ancienne : ${db.depots[oldest.depotId]?.name ?? '—'}, il y a ${ago(oldest.submittedAt)} j` : '' });
     add({ key: 'picking', tone: 'info', icon: 'clipboard', to: 'orders', count: q.picking.length, title: `${q.picking.length} en préparation`, text: [...new Set(q.picking.map((o) => o.pickedBy))].join(', ') });
     // Demande cumulée de toutes les commandes à servir : deux commandes de 5 face à un stock de 8 = pièce manquante
     const need = new Map();
     for (const o of q.toPrepare.concat(q.picking)) for (const l of o.lines) need.set(l.ean, (need.get(l.ean) ?? 0) + l.qty);
     const short = [...need].filter(([ean, n]) => stockOf(db, depot.id, ean) < n).length;
-    add({ key: 'shortage', tone: 'low', icon: 'alert', to: 'orders', count: short, title: `${short} pièce(s) manquante(s) pour servir les ateliers`, text: 'Demande des commandes en attente supérieure au stock' });
+    add({ key: 'shortage', tone: 'low', icon: 'alert', to: 'orders', count: short, title: `${plural(short, 'pièce manque', 'pièces manquent')} pour servir les ateliers`, text: 'Demande des commandes en attente supérieure au stock' });
     if (manager) {
       const p = purchaseOverview(db, depot.id, now);
-      add({ key: 'late', tone: 'low', icon: 'clock', to: 'purchases', count: p.late.length, title: `${p.late.length} commande(s) fournisseur en retard`, text: p.late.slice(0, 2).map((o) => db.suppliers[o.supplierId]?.name).join(', ') });
-      add({ key: 'expected', tone: 'info', icon: 'truck', to: 'purchases', count: p.open.length - p.late.length, title: `${p.open.length - p.late.length} livraison(s) fournisseur attendue(s)`, text: '' });
+      add({ key: 'late', tone: 'low', icon: 'clock', to: 'purchases', count: p.late.length, title: `${plural(p.late.length, 'commande')} fournisseur en retard`, text: p.late.slice(0, 2).map((o) => db.suppliers[o.supplierId]?.name).join(', ') });
+      add({ key: 'expected', tone: 'info', icon: 'truck', to: 'purchases', count: p.open.length - p.late.length, title: plural(p.open.length - p.late.length, 'livraison fournisseur attendue', 'livraisons fournisseur attendues'), text: '' });
       const sugg = reorderList(db, depot.id).length;
-      add({ key: 'buy', tone: 'gold', icon: 'cart', to: 'purchases', count: sugg, title: `${sugg} article(s) à commander aux fournisseurs`, text: 'Préparer les commandes fournisseurs' });
+      add({ key: 'buy', tone: 'gold', icon: 'cart', to: 'purchases', count: sugg, title: `${plural(sugg, 'pièce')} à commander aux fournisseurs`, text: 'Préparer les commandes fournisseurs' });
     }
   } else {
     const o = atelierOrders(db, depot.id);
-    add({ key: 'receive', tone: 'info', icon: 'truck', to: 'orders', count: o.toReceive.length, title: `${o.toReceive.length} livraison${o.toReceive.length > 1 ? 's' : ''} à réceptionner`, text: o.toReceive.slice(0, 2).map((x) => `${orderLabel(x)} · ${orderUnits(x, 'shipped')} pièce(s)`).join(', ') });
+    add({ key: 'receive', tone: 'info', icon: 'truck', to: 'orders', count: o.toReceive.length, title: `${plural(o.toReceive.length, 'livraison')} à réceptionner`, text: o.toReceive.slice(0, 2).map((x) => `${orderLabel(x)} · ${plural(orderUnits(x, 'shipped'), 'pièce')}`).join(', ') });
     const refused = o.past.filter((x) => x.status === 'cancelled' && x.reason && days(x.cancelledAt, now) <= 2);
-    add({ key: 'refused', tone: 'low', icon: 'alert', to: 'orders', count: refused.length, title: `${refused.length} commande(s) refusée(s) par l'entrepôt`, text: refused[0]?.reason ?? '' });
+    add({ key: 'refused', tone: 'low', icon: 'alert', to: 'orders', count: refused.length, title: `${plural(refused.length, 'commande refusée', 'commandes refusées')} par l'entrepôt`, text: refused[0]?.reason ?? '' });
     const toOrder = reorderList(db, depot.id, { withDraft: true }).length;
-    add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: toOrder, title: `${toOrder} pièce${toOrder > 1 ? 's' : ''} à commander`, text: 'Sous le seuil, rien en route' });
+    add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: toOrder, title: `${plural(toOrder, 'pièce')} à commander`, text: 'Sous le seuil, rien en route' });
   }
   const jobs = openJobs(db, depot.id, now);
   const some = (list, text) => list.slice(0, 2).map(text).join(', ') + (list.length > 2 ? '…' : '');
@@ -236,24 +238,28 @@ export function briefing(db, { depotId, role, now = new Date() }) {
   add({ key: 'jobs-short', tone: 'low', icon: 'wrench', to: waiting.length === 1 ? `job/${waiting[0].job.id}` : 'jobs', count: waiting.length, title: waiting.length === 1 ? `${jobName(waiting[0].job)} attend des pièces` : `${waiting.length} réparations attendent des pièces`, text: some([...new Set(waiting.flatMap((v) => v.lines.filter((l) => l.missing).map((l) => l.name)))], (n) => n) });
   if (manager) {
     const open = gapsToSettle(db, depot.id);
-    add({ key: 'count-gaps', tone: 'low', icon: 'eye', to: 'count', count: open.length, title: `${open.length} écart${open.length > 1 ? 's' : ''} de comptage à trancher`, text: some(open, (g) => g.article.name) });
+    add({ key: 'count-gaps', tone: 'low', icon: 'eye', to: 'count', count: open.length, title: `${plural(open.length, 'écart')} de comptage à trancher`, text: some(open, (g) => g.article.name) });
   }
   if (db.meta.settings.countPerDay) {
     const { rows } = countPlan(db, depot.id, now);
-    add({ key: 'count', tone: 'gold', icon: 'eye', to: 'count', count: rows.length, title: `${rows.length} pièce${rows.length > 1 ? 's' : ''} à vérifier`, text: 'Comptage du jour, deux minutes' });
+    add({ key: 'count', tone: 'gold', icon: 'eye', to: 'count', count: rows.length, title: `${plural(rows.length, 'pièce')} à vérifier`, text: 'Comptage du jour, deux minutes' });
   }
   const transfers = Object.values(db.transfers).filter((t) => t.status === 'pending' && t.toDepotId === depot.id).length;
-  add({ key: 'transfers', tone: 'info', icon: 'swap', to: 'transfers', count: transfers, title: `${transfers} transfert(s) à réceptionner`, text: '' });
+  add({ key: 'transfers', tone: 'info', icon: 'swap', to: 'transfers', count: transfers, title: `${plural(transfers, 'transfert')} à réceptionner`, text: '' });
   const zeros = Object.values(db.articles).filter((a) => levelOf(db, depot.id, a).min > 0 && stockOf(db, depot.id, a.ean) === 0).length;
-  add({ key: 'zero', tone: 'low', icon: 'alert', to: 'articles?f=zero', count: zeros, title: `${zeros} pièce${zeros > 1 ? 's' : ''} en rupture`, text: '' });
+  add({ key: 'zero', tone: 'low', icon: 'alert', to: 'articles?f=zero', count: zeros, title: `${plural(zeros, 'pièce')} en rupture`, text: '' });
   const soon = stockoutForecast(db, depot.id, now, { horizon: 7 }).filter((r) => r.qty > 0);
-  add({ key: 'soon', tone: 'low', icon: 'clock', to: manager ? 'levels' : 'articles?f=alert', count: soon.length, title: `${soon.length} rupture${soon.length > 1 ? 's' : ''} prévue${soon.length > 1 ? 's' : ''} sous 7 jours`, text: soon.slice(0, 2).map((r) => r.article.name).join(', ') });
+  add({ key: 'soon', tone: 'low', icon: 'clock', to: manager ? 'levels' : 'articles?f=alert', count: soon.length, title: `${plural(soon.length, 'rupture prévue', 'ruptures prévues')} sous 7 jours`, text: soon.slice(0, 2).map((r) => r.article.name).join(', ') });
   if (manager) {
     const since = new Date(now).getTime() - 7 * DAY;
     const gaps = Object.values(db.orders).filter((x) => x.kind === 'internal' && x.gaps > 0 && x.receivedAt && new Date(x.receivedAt).getTime() >= since && (x.depotId === depot.id || x.sourceId === depot.id));
-    add({ key: 'gaps', tone: 'low', icon: 'alert', to: 'orders', count: gaps.length, title: `${gaps.length} réception(s) avec écart cette semaine`, text: gaps.slice(0, 2).map(orderLabel).join(', ') });
+    add({ key: 'gaps', tone: 'low', icon: 'alert', to: 'orders', count: gaps.length, title: `${plural(gaps.length, 'réception')} avec écart cette semaine`, text: gaps.slice(0, 2).map(orderLabel).join(', ') });
     const review = levelProposals(db, depot.id, now, { changedOnly: true }).length;
-    add({ key: 'levels', tone: 'gold', icon: 'chart', to: 'levels', count: review, title: `${review} seuil${review > 1 ? 's' : ''} à revoir`, text: 'Selon la consommation réelle' });
+    add({ key: 'levels', tone: 'gold', icon: 'chart', to: 'levels', count: review, title: `${plural(review, 'seuil')} à revoir`, text: 'Selon la consommation réelle' });
+  }
+  if (local && role === 'admin') {
+    const b = backupState(db, now);
+    add({ key: 'backup', tone: 'low', icon: 'download', to: 'admin?s=data', count: Number(b.due), title: 'Sauvegarde à refaire', text: `${b.at ? `La dernière date de ${b.days} jours` : 'Aucune n\'a encore été exportée'}, ${b.changes} modifications depuis` });
   }
   const rank = { low: 0, info: 1, gold: 2 };
   return items.sort((a, b) => rank[a.tone] - rank[b.tone]);

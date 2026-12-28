@@ -31,7 +31,8 @@ export const LIMITS = {
   name: 120,
   short: 60,
   ref: 40,
-  rows: 5000, // lignes d'un import CSV
+  rows: 5000, // lignes d'un import du catalogue
+  places: 500, // emplacements créés d'un coup
   backupBytes: 25 * 1024 * 1024,
   undoWindowMs: 15 * 60 * 1000,
   batchLines: 200, // pièces d'un mouvement groupé
@@ -41,6 +42,9 @@ export const LIMITS = {
   alts: 12, // équivalences d'une pièce
   note: 200,
 };
+
+/** Poids maximal d'un envoi d'opérations (octets) : limite du serveur, que les appareils respectent en découpant leurs envois. */
+export const SYNC_BYTES = 2 * 1024 * 1024;
 
 export const ROLES = {
   admin: { label: 'Administrateur', hint: 'Accès complet, tous les dépôts' },

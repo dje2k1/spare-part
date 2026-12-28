@@ -2,7 +2,7 @@
 // La famille de la section courante est posée sur <body data-accent> : barre du haut, en-tête de page,
 // boutons principaux, liens et focus en prennent la couleur ; la barre d'état du téléphone aussi.
 
-/** [famille, pictogramme] par route. */
+/** [famille, pictogramme] par route, ou par rubrique d'une route (« admin?s=users »). */
 const LOOK = {
   home: ['brand', 'home'],
   scan: ['green', 'scan'],
@@ -15,6 +15,13 @@ const LOOK = {
   inventory: ['amber', 'clipboard'],
   dashboard: ['indigo', 'chart'],
   admin: ['slate', 'settings'],
+  'admin?s=users': ['indigo', 'users'],
+  'admin?s=depots': ['blue', 'store'],
+  'admin?s=locations': ['teal', 'pin'],
+  'admin?s=import': ['green', 'upload'],
+  'admin?s=export': ['violet', 'download'],
+  'admin?s=settings': ['slate', 'sliders'],
+  'admin?s=data': ['slate', 'database'],
   orders: ['blue', 'truck'],
   order: ['amber', 'cart'],
   receive: ['green', 'inbox'],
@@ -46,16 +53,17 @@ const TOP = {
 let currentName = 'home';
 
 /** Section en cours de rendu (posée par le routeur juste avant le rendu de l'écran). */
-export function enterSection(name, rest = []) {
-  currentName = name;
-  const [family] = LOOK[name] ?? LOOK.home;
+export function enterSection(name, rest = [], params = new URLSearchParams()) {
+  const part = `${name}?s=${params.get('s')}`;
+  currentName = Object.hasOwn(LOOK, part) ? part : name;
+  const [family] = LOOK[currentName] ?? LOOK.home;
   setAccent(name === 'scan' ? SCAN_FAMILY[rest[0]] ?? family : family);
 }
 
 /** Famille de couleurs d'une adresse (« scan/out », « orders?tab=… ») : menu, recherche, raccourcis. */
 export function familyOf(to) {
   const [name, sub] = to.split(/[/?]/);
-  return (name === 'scan' && SCAN_FAMILY[sub]) || (LOOK[name] ?? LOOK.home)[0];
+  return (name === 'scan' && SCAN_FAMILY[sub]) || (LOOK[to] ?? LOOK[name] ?? LOOK.home)[0];
 }
 
 /** Pictogramme d'en-tête de la section courante. */

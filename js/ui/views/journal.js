@@ -1,9 +1,8 @@
 // Journal : mouvements de stock et (responsables) journal d'audit, jour par jour. Une sortie de six pièces validée d'un
 // geste est une seule ligne, qui se déplie ; une erreur récente s'annule ici, sans chercher l'écran où elle a été faite.
 import { html, fmtInt, fmtTime, fmtDay, localDay, plural } from '../../lib/text.js';
-import { stringify } from '../../lib/csv.js';
 import { isImageDataUrl } from '../../lib/image.js';
-import { icon, actions, download } from '../dom.js';
+import { icon, actions } from '../dom.js';
 import { db, depot, can, run, state, cached } from '../state.js';
 import { movements, auditEntries, flowOf } from '../../core/queries.js';
 import { journalDays, jobName } from '../../core/work.js';
@@ -13,6 +12,7 @@ import { undoBatch } from '../../core/ops-work.js';
 import { MOVES, AUDIT_TYPES, LIMITS } from '../../core/config.js';
 import { pageHead, segmented, chips, movementRow, moveOf, emptyState } from '../components.js';
 import { moreButton } from '../more.js';
+import { exportTable, exportLabel } from '../export.js';
 import { feedback } from '../feedback.js';
 import { refresh } from '../router.js';
 import { toast } from '../toast.js';
@@ -95,7 +95,7 @@ function render(r) {
   const isMoves = J.tab === 'moves';
   return html`<section>
     ${pageHead({ title: 'Journal', sub: everywhere() ? 'Tous les dépôts' : depot().name,
-      actions: can('export') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="journal.csv">${icon('download', 'i--sm')}CSV</button>` : '' })}
+      actions: can('export') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="journal.export">${icon('download', 'i--sm')}${exportLabel()}</button>` : '' })}
     ${can('audit.view') ? html`<div class="pad pad--tight">${segmented({ action: 'journal.tab', value: J.tab, items: [{ value: 'moves', label: 'Mouvements' }, { value: 'audit', label: 'Audit' }], label: 'Journal' })}</div>` : ''}
     <div class="searchbar">${icon('search')}<input class="input" type="search" placeholder="${isMoves ? 'Pièce, personne, réparation, motif' : 'Action, personne, code'}" value="${J.q}" autocomplete="off" aria-label="Rechercher dans le journal" data-input="journal.search">
       ${isMoves ? html`<select class="select" data-change="journal.days" aria-label="Période">${PERIODS.map(([v, l]) => html`<option value="${v}" ${v === J.days ? 'selected' : ''}>${l}</option>`)}</select>` : ''}</div>
@@ -127,19 +127,14 @@ export function initJournal() {
       feedback('ok');
       toast('Opération annulée : le stock est rétabli.', { tone: 'ok' });
     },
-    'journal.csv'() {
-      const stamp = localDay();
-      if (J.tab === 'moves') {
-        download(`mouvements-${stamp}.csv`, stringify(moves(5000), [
-          { label: 'Date', get: (h) => h.date }, { label: 'Dépôt', get: (h) => h.depotName }, { label: 'Type', get: (h) => MOVES[h.type]?.label ?? h.type },
-          { label: 'EAN', get: (h) => h.ean }, { label: 'Désignation', get: (h) => h.name }, { label: 'Quantité', get: (h) => h.qty }, { label: 'Variation', get: (h) => h.delta },
-          { label: 'Opérateur', get: (h) => h.operator }, { label: 'Emplacement', get: (h) => h.loc }, { label: 'Motif', get: (h) => h.reason }, { label: 'Réparation', get: jobOf }, { label: 'Note', get: (h) => h.note },
-        ]), 'text/csv');
-      } else {
-        download(`audit-${stamp}.csv`, stringify(audits(5000), [
-          { label: 'Date', get: (e) => e.date }, { label: 'Type', get: (e) => AUDIT_TYPES[e.type] ?? e.type }, { label: 'Action', get: (e) => e.action }, { label: 'Opérateur', get: (e) => e.operator },
-        ]), 'text/csv');
-      }
-    },
+    'journal.export': () => (J.tab === 'moves'
+      ? exportTable('mouvements', [
+        { label: 'Date', get: (h) => new Date(h.date) }, { label: 'Dépôt', get: (h) => h.depotName }, { label: 'Type', get: (h) => MOVES[h.type]?.label ?? h.type },
+        { label: 'EAN', get: (h) => h.ean }, { label: 'Désignation', get: (h) => h.name }, { label: 'Quantité', get: (h) => h.qty }, { label: 'Variation', get: (h) => h.delta },
+        { label: 'Opérateur', get: (h) => h.operator }, { label: 'Emplacement', get: (h) => h.loc }, { label: 'Motif', get: (h) => h.reason }, { label: 'Réparation', get: jobOf }, { label: 'Note', get: (h) => h.note },
+      ], moves(5000), 'Mouvements')
+      : exportTable('audit', [
+        { label: 'Date', get: (e) => new Date(e.date) }, { label: 'Type', get: (e) => AUDIT_TYPES[e.type] ?? e.type }, { label: 'Action', get: (e) => e.action }, { label: 'Opérateur', get: (e) => e.operator },
+      ], audits(5000), 'Journal d\'audit')),
   });
 }

@@ -113,7 +113,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
         replayed++;
         sinceSnapshot++;
       }
-      if (replayed) log.info?.(`journal : ${replayed} événement(s) rejoué(s)`);
+      if (replayed) log.info?.(`journal : ${replayed} événements rejoués`);
     }
     return true;
   }
@@ -198,7 +198,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     pushRing(pub);
     emit(pub);
     if (sinceSnapshot >= snapshotEvery) writeSnapshot();
-    log.info?.(`archivage : ${orders.length} commande(s), ${transfers.length} transfert(s), ${jobs.length} réparation(s) de plus de ${days} jours`);
+    log.info?.(`archivage : ${orders.length} commandes, ${transfers.length} transferts, ${jobs.length} réparations de plus de ${days} jours`);
     return { orders: orders.length, transfers: transfers.length, jobs: jobs.length };
   }
 

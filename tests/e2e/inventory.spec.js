@@ -51,7 +51,7 @@ test.describe('inventaire guidé', () => {
     }
     const entry = after.audit.find((e) => e.type === 'inv' && /nventaire/.test(e.action) && e.meta?.sig);
     expect(entry?.meta.sig).toMatch(/^data:image\/png;base64,/);
-    expect(after.history.filter((h) => h.type === 'inv' && h.note !== 'Import CSV').length).toBeGreaterThanOrEqual(before.history.filter((h) => h.type === 'inv').length);
+    expect(after.history.filter((h) => h.type === 'inv' && h.note !== 'Import du catalogue').length).toBeGreaterThanOrEqual(before.history.filter((h) => h.type === 'inv').length);
     expect(await page.evaluate(() => localStorage.getItem('mode_inventory_draft'))).toBeNull();
   });
 

@@ -76,6 +76,7 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
 .flex--between { justify-content: space-between; flex-wrap: wrap; row-gap: var(--s2); }
 .flex--wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
+.block { display: block; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 .right { text-align: right; }

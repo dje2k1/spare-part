@@ -1,10 +1,16 @@
 // Accessibilité automatisée (axe-core, WCAG 2.1 A/AA) sur tous les écrans, thèmes clair et sombre.
 // Ne remplace pas un audit manuel (lecteur d'écran, zoom 200 %), mais attrape contrastes, noms, rôles, étiquettes.
+import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, seedDemo, loginDemo, go } from './helpers.js';
+import { test, expect, seedDemo, loginDemo, go, db } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-const ROUTES = ['#/home', '#/articles', '#/reorder', '#/plan', '#/transfers', '#/journal', '#/inventory', '#/dashboard', '#/admin', '#/admin?s=data', '#/admin?s=users', '#/admin?s=depots', '#/photo', '#/scan/in', '#/scan/find', '#/orders', '#/order', '#/levels', '#/labels', '#/reports'];
+/** Écrans par lots : chaque lot est un test, ils tournent en parallèle. */
+const SCREENS = {
+  'pièces et stock': ['#/home', '#/search', '#/articles', '#/reorder', '#/plan', '#/transfers', '#/scan/in', '#/scan/find', '#/photo', '#/labels'],
+  'travail et suivi': ['#/jobs', '#/kits', '#/count', '#/inventory', '#/orders', '#/order', '#/levels', '#/journal', '#/dashboard', '#/reports'],
+  administration: ['#/admin', '#/admin?s=users', '#/admin?s=depots', '#/admin?s=locations', '#/admin?s=import', '#/admin?s=export', '#/admin?s=settings', '#/admin?s=data'],
+};
 const CENTRAL = ['#/home', '#/orders', '#/purchases?tab=buy', '#/purchases?tab=open', '#/suppliers'];
 
 /** Les animations d'arrivée (opacité, glissement) doivent être terminées : axe mesure les contrastes réels. */
@@ -31,14 +37,46 @@ for (const scheme of ['light', 'dark']) {
       await audit(page, 'pin');
     });
 
-    test('écrans de l\'application', async ({ page }) => {
-      test.setTimeout(150_000); // 20 écrans, chacun audité après la fin de ses animations
-      await loginDemo(page);
-      for (const hash of ROUTES) {
-        await go(page, hash);
-        await page.waitForTimeout(250);
-        await audit(page, hash);
-      }
+    for (const [name, routes] of Object.entries(SCREENS)) {
+      test(`écrans : ${name}`, async ({ page }) => {
+        test.setTimeout(90_000);
+        await loginDemo(page, { depot: 'Paris' });
+        for (const hash of routes) {
+          await go(page, hash);
+          await page.waitForTimeout(250);
+          await audit(page, hash);
+        }
+      });
+    }
+
+    test('réparation, fiche de montage, comptage : le détail et la fin du travail', async ({ page }) => {
+      await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
+      const data = await db(page), here = Object.values(data.depots).find((d) => d.name.includes('Paris')).id;
+      const job = Object.values(data.jobs).find((j) => j.depotId === here && j.status === 'open'), kit = Object.values(data.kits)[0];
+      for (const hash of [`#/job/${job.id}`, `#/kit/${kit.id}`]) { await go(page, hash); await page.waitForTimeout(250); await audit(page, hash); }
+      await go(page, '#/count');
+      await page.locator('[data-action="count.ok"]').first().click();
+      await audit(page, 'comptage entamé');
+    });
+
+    test('administration : import vérifié puis fini, série d\'emplacements, compte', async ({ page }) => {
+      await loginDemo(page, { depot: 'Paris' });
+      await go(page, '#/admin?s=import');
+      await page.locator('#imp-file').setInputFiles(fileURLToPath(new URL('../fixtures/stock-openpyxl.xlsx', import.meta.url)));
+      await page.locator('#view details summary').first().click();
+      await audit(page, 'import : vérification');
+      await page.getByRole('button', { name: /^Importer \d+ pièces?$/ }).click();
+      await expect(page.getByTestId('terminus')).toBeVisible();
+      await audit(page, 'import : terminé');
+      await go(page, '#/admin?s=locations');
+      await page.locator('[data-action="adm.loc.series"]').click();
+      await audit(page, 'série d\'emplacements');
+      await page.locator('#serie-etagere').fill('E?');
+      await audit(page, 'série impossible');
+      await page.locator('#sheet [data-action="sheet.close"]').first().click();
+      await go(page, '#/admin?s=users');
+      await page.locator('[data-action="adm.user"][data-id=""]').click();
+      await audit(page, 'nouveau compte');
     });
 
     test('entrepôt central : préparation, achats, réception', async ({ page }) => {

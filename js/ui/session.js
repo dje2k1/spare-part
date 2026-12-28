@@ -4,6 +4,7 @@ import { recordAuth } from '../core/ops.js';
 import { isIdle } from '../core/auth.js';
 import { incomingParcels } from '../core/queries.js';
 import { atelierOrders, centralQueue } from '../core/planning.js';
+import { plural } from '../lib/text.js';
 import { $, setHtml, html, icon } from './dom.js';
 import { startRouter, stopRouter } from './router.js';
 import { closeTransient } from './dialogs.js';
@@ -95,7 +96,7 @@ export function updateChrome() {
   const count = $('#orders-count');
   count.hidden = n === 0;
   count.textContent = String(n);
-  count.setAttribute('aria-label', d.kind === 'central' ? `${n} commande(s) à préparer` : `${n} livraison(s) à réceptionner`);
+  count.setAttribute('aria-label', d.kind === 'central' ? `${plural(n, 'commande')} à préparer` : `${plural(n, 'livraison')} à réceptionner`);
   $('#net-dot').hidden = state.online || state.serverMode; // mode serveur : le bouton de synchronisation indique l'état
   if (state.serverMode) paintSync();
   updateBanners();

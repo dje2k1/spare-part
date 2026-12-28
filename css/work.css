@@ -85,7 +85,7 @@ a.ligne:active { transform: scale(0.995); }
 .tile:active { transform: scale(0.98); }
 .tile__icon { display: block; }
 .tile__icon .i { width: 1.75rem; height: 1.75rem; stroke-width: 1.9; }
-.tile__title { display: block; font-size: 1.5rem; font-weight: 800; font-stretch: 68%; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1; }
+.tile__title { display: block; font-size: clamp(1.125rem, 5.6vw, 1.5rem); font-weight: 800; font-stretch: 68%; text-transform: uppercase; letter-spacing: 0.02em; line-height: 1; }
 .tile__sub { display: block; margin-top: 0.25rem; font-size: var(--fs-sm); font-weight: 500; }
 .tile__count { position: absolute; top: var(--s3); right: var(--s3); min-width: 2.125rem; height: 2.125rem; padding: 0 0.5rem; border-radius: var(--r-pill); background: var(--f-on); color: var(--f); font-size: 1.25rem; font-weight: 800; font-stretch: var(--narrow-num); display: grid; place-items: center; }
 
@@ -105,6 +105,12 @@ a.ligne:active { transform: scale(0.995); }
 .today__item--low > .i:first-child { background: var(--amber-fill); color: var(--amber-on); }
 .today__item--info > .i:first-child { background: var(--blue-fill); color: #fff; }
 .today__item--gold > .i:first-child { background: var(--brand-fill); color: #fff; }
+/* Mise en service : la station d'une étape faite se remplit, l'explication disparaît */
+.setup .today__text { white-space: normal; }
+.setup .today__item > .i:first-child { background: var(--brand-fill); color: #fff; }
+.setup .today__item.is-done { min-height: 3.25rem; box-shadow: none; background: transparent; }
+.setup .today__item.is-done > .i:first-child { background: var(--green-fill); box-shadow: 0 0 0 3px var(--bg); }
+.setup .today__item.is-done strong { color: var(--ink-3); font-weight: 600; }
 .today__clear { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg); background: var(--green-bg); color: var(--green); font-size: var(--fs-md); font-weight: 600; }
 .today__clear .i { box-sizing: content-box; padding: 0.4rem; border-radius: 50%; background: var(--green-fill); color: #fff; }
 .briefing__date { margin-bottom: var(--s3); }
@@ -325,3 +331,41 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
   .hero { padding-left: var(--s6); padding-right: var(--s6); }
   .hero__place { font-size: 3.5rem; }
 }
+
+/* ── Administration ── */
+.tools .btn { flex: 1 1 auto; padding-inline: var(--s3); }
+.pad > .tools { margin-top: var(--s3); }
+/* Série d'emplacements : un niveau par ligne (premier code, combien), puis les plaques qui vont être posées */
+.series { display: grid; gap: var(--s3); margin: var(--s4) 0; }
+.series__level { display: flex; align-items: flex-end; gap: var(--s3); }
+.series__level > .field { flex: 1; min-width: 0; }
+.series__level + .series__level .field { margin-top: 0; }
+.series__level .mini-qty__btn { min-height: var(--tap); }
+.series__plan { padding: var(--s3); border-radius: var(--r-lg); background: var(--bg-soft); }
+.series__plan > * + * { margin-top: var(--s2); }
+.series__codes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.series__codes .pick-loc { min-width: 0; }
+/* Import : le fichier, ses colonnes (ce qu'elles contiennent, et le choix), les options */
+.photo-drop.is-over { border-color: var(--f-text); background: var(--f-soft); }
+.filecard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.filecard > .grow { min-width: 0; overflow-wrap: anywhere; }
+.filecard__sheet { flex: 1 0 100%; }
+.import__also:empty { display: none; }
+.import__also { margin-top: var(--s3); }
+.card > .explain { margin-top: var(--s3); }
+.column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--s3); padding: var(--s2) 0; }
+.column + .column { border-top: 1px solid var(--line); }
+.column__what > * { display: block; }
+.column__sample { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Réglages chiffrés : ce que la valeur change, puis la valeur */
+.rule { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s3) 0; }
+.rule + .rule { border-top: 1px solid var(--line); }
+.rule__what { flex: 1; font-size: var(--fs-sm); }
+.rule__what strong { font-size: var(--fs-md); }
+.rule__val { display: flex; align-items: center; gap: var(--s2); flex: none; font-size: var(--fs-sm); }
+.rule__val .input { width: 4.5rem; text-align: center; }
+.rule__val .muted { width: 2.75rem; }
+.kpis--2 { grid-template-columns: repeat(2, 1fr); }
+.sheet .choices { border: 1.5px solid var(--control); box-shadow: none; }
+.choices .row { min-height: 0; padding-block: var(--s3); }
+.choices .row:has(:checked) { background: var(--f-soft); }

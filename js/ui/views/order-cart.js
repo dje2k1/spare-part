@@ -63,7 +63,7 @@ function render() {
         <div class="flex flex--between"><strong>${plural(sugg.length, 'pièce')} à commander</strong><button type="button" class="btn btn--primary btn--sm" data-action="cart.addall">${icon('plus', 'i--sm')}Tout ajouter</button></div>
         <p class="muted suggest__text">Sous le seuil, rien en route. Quantité proposée : jusqu'au maximum, au conditionnement.</p>
         <ul class="suggest__list" data-flip>${sugg.slice(0, 5).map((r) => html`<li data-key="${r.article.ean}"><span class="grow">${r.article.name} <span class="muted">· stock ${fmtInt(r.qty)}/${fmtInt(r.min)}</span></span><button type="button" class="btn btn--text" data-action="cart.addone" data-ean="${r.article.ean}" data-qty="${r.suggested}">+${fmtInt(r.suggested)}</button></li>`)}</ul>
-        ${sugg.length > 5 ? html`<p class="muted">… et ${sugg.length - 5} autre(s)</p>` : ''}</div>` : ''}
+        ${sugg.length > 5 ? html`<p class="muted">… et ${plural(sugg.length - 5, 'autre')}</p>` : ''}</div>` : ''}
       ${codeBar({ id: 'cart-q', placeholder: 'Scanner ou chercher une pièce', submit: 'cart.find', input: 'cart.search', camera: 'cart.camera' })}
       <div id="cart-results" aria-live="polite">${results()}</div>
     </div>

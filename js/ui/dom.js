@@ -132,9 +132,9 @@ export function cssVars(vars, unit = '') {
 export const field = (root, name) => root.querySelector(`[name="${name}"]`);
 export const val = (root, name) => (field(root, name)?.value ?? '').trim();
 
-/** Télécharge un texte (CSV, JSON) sous forme de fichier. */
-export function download(filename, text, type = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+/** Télécharge un fichier : un texte (JSON, ZPL) ou un contenu déjà prêt (classeur). */
+export function download(filename, content, type = 'text/plain') {
+  const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type: `${type};charset=utf-8` }));
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.append(a); a.click(); a.remove();

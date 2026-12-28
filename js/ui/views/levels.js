@@ -52,7 +52,7 @@ function render() {
       <details class="explain"><summary>${icon('info', 'i--sm')} Comment sont calculés les seuils ?</summary>
         <p><strong>Seuil</strong> = consommation pendant le ${lead} + stock de sécurité (niveau de service ${s.serviceLevel} % sur la variabilité de la consommation).</p>
         <p><strong>Maximum</strong> = seuil + ${d.kind === 'central' ? s.coverDaysCentral : s.coverDaysAtelier} jours de consommation, arrondi au conditionnement. Consommation observée sur les 13 dernières semaines.</p>
-        <p class="muted">Réglages modifiables par un administrateur (Administration → Données et sécurité).</p></details>
+        <p class="muted">Réglages modifiables par un administrateur (Administration → Réglages).</p></details>
       ${segmented({ action: 'lv.filter', value: V.filter, label: 'Filtre', items: [{ value: 'changed', label: 'À revoir', badge: changed || '' }, { value: 'all', label: 'Toutes les pièces' }] })}
       <div class="searchbar searchbar--flat">${icon('search')}<input class="input" type="search" placeholder="Rechercher une pièce" value="${V.q}" aria-label="Rechercher une pièce" data-input="lv.search"></div>
       <div class="flex flex--between"><button type="button" class="btn btn--text" data-action="lv.all" data-on="1">Tout cocher</button><button type="button" class="btn btn--text" data-action="lv.all" data-on="">Tout décocher</button></div>

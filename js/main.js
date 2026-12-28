@@ -9,6 +9,7 @@ import { initMenu, setInstallPrompt } from './ui/menu.js';
 import { initBriefing } from './ui/briefing.js';
 import { detectServer, initServerMode, initSyncUi } from './ui/sync-ui.js';
 import { routes, initViews } from './ui/routes.js';
+import { initSite } from './ui/site.js';
 import { initPicker } from './ui/picker.js';
 import { initChecklist } from './ui/checklist.js';
 import { initKeys } from './ui/keys.js';
@@ -114,6 +115,7 @@ async function boot() {
   initMenu();
   initBriefing();
   initSyncUi();
+  initSite();
   initPicker();
   initChecklist();
   initKeys();

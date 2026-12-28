@@ -1,13 +1,13 @@
 // Articles : une seule liste (catalogue + stock) → une seule fiche. Réassort : pièces sous leur seuil.
-import { html, fmtInt, fmtEur, plural, localDay } from '../../lib/text.js';
-import { stringify } from '../../lib/csv.js';
-import { icon, actions, $, download } from '../dom.js';
+import { html, fmtInt, fmtEur, plural } from '../../lib/text.js';
+import { icon, actions, $ } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { PAGE, moreButton } from '../more.js';
 import { db, depot, can, cached } from '../state.js';
 import { families, reorderList, locCode, isLow } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { pageHead, articleRow, chips, emptyState, thumb, locBadge } from '../components.js';
+import { exportTable, exportLabel, depotTag } from '../export.js';
 import { openArticle } from './article-sheet.js';
 
 const A = { q: '', filter: 'all', family: '', sort: 'loc', qsort: '', limit: PAGE }; // `qsort` : tri pendant une recherche (vide : pertinence)
@@ -71,7 +71,7 @@ function renderReorder() {
   return html`
     <section>
       ${pageHead({ title: 'À réapprovisionner', sub: rows.length ? `${plural(rows.length, 'référence')} sous le seuil · coût estimé ${fmtEur(total)}` : 'Tout est au-dessus des seuils.',
-        actions: rows.length ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="reorder.csv">${icon('download', 'i--sm')}CSV</button>` : '' })}
+        actions: rows.length ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="reorder.export">${icon('download', 'i--sm')}${exportLabel()}</button>` : '' })}
       ${rows.length ? html`<p class="pad muted">Quantité suggérée : jusqu'au stock maximum du dépôt (seuils du dépôt, sinon 2 × le seuil de la fiche), déduction faite de ce qui est déjà en route. Touchez une ligne pour ouvrir la fiche.</p><div class="list">${rows.map((r) => html`
         <button type="button" class="row" data-key="${r.article.ean}" data-action="article.open" data-ean="${r.article.ean}">
           <span class="row__lead">${thumb(r.article)}</span>
@@ -102,14 +102,11 @@ export function initArticles() {
     'articles.family': (el) => { A.family = el.value; A.limit = PAGE; paintList(); },
     'articles.sort': (el) => { if (A.q.trim()) A.qsort = el.value; else A.sort = el.value; paintList(); },
     'articles.more': () => { A.limit += PAGE; paintList(); },
-    'reorder.csv': () => {
-      const rows = reorderList(db(), depot().id);
-      download(`reassort-${depot().code || 'depot'}-${localDay()}.csv`, stringify(rows, [
-        { label: 'EAN', get: (r) => r.article.ean }, { label: 'Désignation', get: (r) => r.article.name }, { label: 'Famille', get: (r) => r.article.family },
-        { label: 'Référence', get: (r) => r.article.ref }, { label: 'Stock', get: (r) => r.qty }, { label: 'Seuil', get: (r) => r.threshold },
-        { label: 'Objectif', get: (r) => r.target }, { label: 'À commander', get: (r) => r.suggested }, { label: 'Prix unitaire', get: (r) => String(r.article.price).replace('.', ',') },
-        { label: 'Coût estimé', get: (r) => String(Math.round(r.cost * 100) / 100).replace('.', ',') },
-      ]), 'text/csv');
-    },
+    'reorder.export': () => exportTable(`reassort-${depotTag()}`, [
+      { label: 'EAN', get: (r) => r.article.ean }, { label: 'Désignation', get: (r) => r.article.name }, { label: 'Famille', get: (r) => r.article.family },
+      { label: 'Référence', get: (r) => r.article.ref }, { label: 'Stock', get: (r) => r.qty }, { label: 'Seuil', get: (r) => r.threshold },
+      { label: 'Objectif', get: (r) => r.target }, { label: 'À commander', get: (r) => r.suggested }, { label: 'Prix unitaire', get: (r) => r.article.price },
+      { label: 'Coût estimé', get: (r) => Math.round(r.cost * 100) / 100 },
+    ], reorderList(db(), depot().id), 'À réapprovisionner'),
   });
 }

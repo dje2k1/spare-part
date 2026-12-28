@@ -262,7 +262,7 @@ function statusBody() {
       <button type="button" class="btn btn--secondary btn--block" data-action="sync.ack">J'ai pris connaissance</button>` : ''}
     ${pending.length ? html`<h3 class="eyebrow">En attente d'envoi (${pending.length})</h3>
       <ul class="list">${pending.slice(0, 30).map((e) => html`<li class="row row--compact"><span class="row__body"><span class="row__title">${S.engine.describe(e)}</span><span class="row__meta">${e.user.name} · ${fmtRelative(e.at)}</span></span></li>`)}</ul>
-      ${pending.length > 30 ? html`<p class="muted">… et ${pending.length - 30} autre(s).</p>` : ''}
+      ${pending.length > 30 ? html`<p class="muted">… et ${plural(pending.length - 30, 'autre')}.</p>` : ''}
       ${others.length ? html`<p class="muted">${plural(others.length, 'saisie')} d'un autre compte (${[...new Set(others.map((e) => e.user.name))].join(', ')}) : envoi à sa prochaine connexion en ligne sur cet appareil.</p>` : ''}` : html`<p class="muted">Aucune saisie en attente : tout est enregistré sur le serveur.</p>`}
     <div class="stack">
       ${sum.state === 'auth' && me ? html`<button type="button" class="btn btn--primary btn--block" data-action="sync.relogin">Se reconnecter</button>` : ''}
