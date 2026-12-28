@@ -6,7 +6,7 @@ import * as o from '../../js/core/ops-orders.js';
 import * as ops from '../../js/core/ops.js';
 import { weekOf } from '../../js/core/ops-kit.js';
 import { buildDemoDb } from '../../js/core/seed.js';
-import { NOW, IDS, EAN, ORG, orgDb, ctxFor } from './helpers.js';
+import { NOW, IDS, EAN, ORG, orgDb, smallDb, ctxFor } from './helpers.js';
 
 const DAY = 86_400_000;
 const W = weekOf(NOW);
@@ -136,6 +136,31 @@ test('rapport hebdomadaire : sorties, valeur, taux de service, écarts', () => {
   assert.equal(r.top[0].ean, EAN.zip);
   const c = p.weeklyReport(db, ORG.central, new Date(NOW.getTime() + 1000));
   assert.deepEqual(c.perAtelier.map((x) => [x.depot.id, x.orders, x.units]), [[IDS.paris, 1, 15]]);
+});
+
+test('rapport d\'un atelier qui achète en direct : reçu, au prix de la commande, délai constaté, retards', () => {
+  const db = smallDb(), sophie = ctxFor(db, 'mgrParis'), at = (d) => ({ ...sophie, now: new Date(NOW.getTime() + d * DAY) });
+  const { id } = o.saveSupplier(db, sophie, { name: 'YKK France', leadDays: 9 });
+  const buy = (d, lines) => { const { orderId } = o.setPurchaseLines(db, at(d), { supplierId: id, lines }); o.sendPurchase(db, at(d), { id: orderId }); return orderId; };
+  const a = buy(0, [{ ean: EAN.zip, qty: 10, price: 1.25 }, { ean: EAN.button, qty: 4 }]), b = buy(1, [{ ean: EAN.clasp, qty: 2 }]);
+  buy(2, [{ ean: EAN.clasp, qty: 5 }]); // n'arrive jamais
+  o.receivePurchase(db, at(12), { id: a, lines: [{ ean: EAN.zip, qty: 10 }, { ean: EAN.button, qty: 1 }] });
+  o.receivePurchase(db, at(13), { id: b, lines: [{ ean: EAN.clasp, qty: 2 }] });
+  ops.moveStock(db, at(13), { type: 'in', ean: EAN.zip, qty: 50, reason: 'Retour atelier' }); // une entrée qui n'est pas un achat
+  const { purchases } = p.weeklyReport(db, IDS.paris, new Date(NOW.getTime() + 14 * DAY));
+  assert.deepEqual([purchases.units, purchases.orders, purchases.late], [13, 2, 2], 'en retard : la livraison incomplète et celle qui n\'arrive pas');
+  assert.ok(Math.abs(purchases.value - (10 * 1.25 + 1 * 1.2 + 2 * 4.2)) < 1e-9, `${purchases.value} : prix de la commande, sinon celui de la fiche`);
+  assert.equal(p.weeklyReport(db, IDS.paris, new Date(NOW.getTime() + 40 * DAY)).purchases.units, 0, 'seulement la période');
+  assert.equal(p.weeklyReport(orgDb(), IDS.paris, NOW).purchases, null, 'avec un entrepôt central, l\'atelier n\'achète pas');
+  assert.notEqual(p.weeklyReport(orgDb(), ORG.central, NOW).purchases, null);
+});
+
+test('avancement d\'une commande fournisseur : 0 à l\'envoi, 1 le jour attendu, davantage en retard', () => {
+  const db = smallDb(), sophie = ctxFor(db, 'mgrParis');
+  const { id } = o.saveSupplier(db, sophie, { name: 'YKK France', leadDays: 10 });
+  const { orderId } = o.setPurchaseLines(db, sophie, { supplierId: id, lines: [{ ean: EAN.zip, qty: 1 }] });
+  o.sendPurchase(db, sophie, { id: orderId });
+  assert.deepEqual([0, 5, 10, 15].map((d) => p.elapsed(db, db.orders[orderId], new Date(NOW.getTime() + d * DAY))), [0, 0.5, 1, 1.5]);
 });
 
 test('démo : tout le module tourne sur des données réalistes sans exception', async () => {

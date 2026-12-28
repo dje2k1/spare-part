@@ -439,6 +439,10 @@ test('trace de verrouillage : nombre d\'échecs borné, aucun texte libre', () =
   assert.match(db.audit[0].action, /après 1000 PIN/);
   ops.recordAuth(db, ctxFor(db, 'opParis'), { kind: 'autre chose' });
   assert.equal(db.audit[0].action, 'Connexion de Julie Laurent', 'type inconnu : connexion');
+  for (const [kind, re] of [['key-login', /^Connexion de Julie Laurent par Face ID ou empreinte$/], ['key-on', /activé sur un appareil par Julie Laurent$/], ['key-off', /désactivé sur un appareil par Julie Laurent$/], ['constructor', /^Connexion de Julie Laurent$/]]) {
+    ops.recordAuth(db, ctxFor(db, 'opParis'), { kind });
+    assert.match(db.audit[0].action, re);
+  }
 });
 
 test('changer son PIN retire l\'aide de démo correspondante', () => {

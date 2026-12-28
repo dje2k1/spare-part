@@ -212,7 +212,9 @@ body > .toasts { left: auto; right: calc(var(--panel-w) + max(0px, (100% - var(-
 
   .home { grid-template-columns: minmax(0, 8fr) minmax(0, 7fr); grid-template-rows: auto auto auto auto 1fr auto; align-items: start; }
   .home > .hero { grid-area: 1 / 1 / auto / -1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: var(--s4); }
-  .home > .setup { grid-area: 2 / 1 / auto / -1; }
+  .home > .setup, .home > .offer { grid-area: 2 / 1 / auto / -1; }
+  .home > .offer { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .offer__go { grid-column: auto; }
   .home > .ligne { grid-area: 3 / 1 / auto / -1; }
   .home > .tiles { grid-area: 4 / 1; margin-right: 0; }
   .home > .activity { grid-area: 5 / 1; margin-right: 0; }

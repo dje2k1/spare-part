@@ -11,13 +11,16 @@ import { ROLES } from '../../core/config.js';
 import { keypadHtml, dotsHtml, bindKeypad } from '../keypad.js';
 import { hasKeyboard } from '../numpad.js';
 import { startSession, knownPeople } from '../session.js';
+import { keyOf, prepare, unlock, unlockWith, unlockIcon } from '../unlock.js';
+import { onReturn } from '../presence.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { directory, fetchDirectory, orgCode, serverLogin } from '../sync-ui.js';
 import { avatar } from '../components.js';
 import { setAccent, depotHue } from '../look.js';
 
-const L = { step: 'depot', depotId: null, userId: null, message: '', filter: '', shown: null };
+// `ask` : la personne attendue vient d'arriver devant l'écran, Face ID ou l'empreinte lui est demandé sans qu'elle ait à toucher
+const L = { step: 'depot', depotId: null, userId: null, message: '', filter: '', shown: null, ask: false };
 const DEPTH = { setup: 1, user: 1, pin: 2 }; // profondeur de l'étape : on avance vers la gauche, on revient vers la droite
 
 /** Dépôts et comptes proposés à la connexion : base locale (autonome) ou annuaire du serveur. */
@@ -35,19 +38,20 @@ const pinLen = (u) => u?.pin?.len || u?.pinLen || 0;
 const SHEET = 'cubic-bezier(0.32, 0.72, 0, 1)';
 let pad = null;
 let countdown = null;
+let asking = null; // demande de reconnaissance en cours (AbortController)
 
 /** Personnes qui se sont déjà connectées sur cet appareil, la dernière d'abord. */
 const known = () => knownPeople().map(userOf).filter(Boolean);
 
-const stopTimers = () => { pad?.destroy(); pad = null; if (countdown) clearInterval(countdown); countdown = null; };
+const stopTimers = () => { asking?.abort(); asking = null; pad?.destroy(); pad = null; if (countdown) clearInterval(countdown); countdown = null; };
 
 const logo = html`<header class="login__brand"><div class="login__sign"><h1 class="login__logo">MODE</h1></div><p>Atelier — Gestion de stock</p></header>`;
 
 /**
  * Point d'entrée : choisit l'écran selon l'état de la base (ou de l'annuaire en mode serveur).
- * `userId` : compte à reconnecter directement (inactivité, session du serveur expirée).
+ * `userId` : compte à reconnecter directement (inactivité, session du serveur expirée). `ask` : voir `L`.
  */
-export function showLogin(message = '', { userId = null } = {}) {
+export function showLogin(message = '', { userId = null, ask = false } = {}) {
   stopTimers();
   const from = $('#boot .boot__logo')?.getBoundingClientRect(); // au démarrage, la plaque glisse du centre à sa place
   $('#boot')?.remove();
@@ -56,7 +60,7 @@ export function showLogin(message = '', { userId = null } = {}) {
   root.hidden = false;
   document.body.classList.add('no-tabbar');
   setAccent('brand');
-  Object.assign(L, { message, filter: '', shown: null });
+  Object.assign(L, { message, filter: '', shown: null, ask });
   if (state.serverMode) showServerLogin(userId);
   else if (store.isEmpty) { L.step = 'welcome'; paint(); } else chooseStart(userId);
   arrive(from);
@@ -139,6 +143,8 @@ function paint() {
     <div class="login__step" data-key="${key}">${STEPS[L.step]()}</div></div></div>`);
   L.shown = { key, depth: DEPTH[L.step] ?? 0 };
   if (L.step === 'pin') mountPin(root);
+  if (L.ask && L.step === 'pin') recognise({ auto: true });
+  L.ask = false;
   if (from?.key === key) return;
   root.scrollTop = 0;
   const panel = root.querySelector('.login__panel'), step = root.querySelector('.login__step');
@@ -217,15 +223,16 @@ function userStep() {
 }
 
 function pinStep() {
-  const u = userOf(L.userId), demo = source().demoPins?.find((p) => p.name === u.name);
+  const u = userOf(L.userId), demo = source().demoPins?.find((p) => p.name === u.name), key = keyOf(u.id), len = pinLen(u);
   return html`
     <div class="login__pin">
       <div class="login__who">${avatar(u.name)}<div><h2 tabindex="-1" class="login__h">${u.name}</h2><p class="muted">${depotOf(L.depotId)?.name ?? ''}</p></div></div>
       <div data-pin>
-        ${dotsHtml(pinLen(u) || 4)}
+        ${dotsHtml(len || 4)}
         <p class="field__error pin-error center" data-err role="alert" aria-live="assertive"></p>
-        ${keypadHtml(pinLen(u))}
+        ${keypadHtml(len, key ? html`<button type="button" class="keypad__key keypad__key--go" data-key="unlock" data-action="login.unlock" aria-label="Ouvrir avec ${unlockWith}">${icon(unlockIcon)}</button>` : undefined)}
       </div>
+      ${key && !len ? html`<button type="button" class="btn btn--secondary btn--block login__back" data-action="login.unlock">${icon(unlockIcon)}Ouvrir avec ${unlockWith}</button>` : ''}
       ${demo ? html`<p class="login__demo">Démonstration : son PIN est <strong class="num">${demo.pin}</strong></p>` : ''}
       ${source().users.length > 1 ? html`<button type="button" class="btn btn--ghost btn--block login__back" data-action="login.back">Ce n'est pas moi</button>` : ''}
     </div>`;
@@ -234,6 +241,31 @@ function pinStep() {
 function lockText(ms) {
   const s = Math.ceil(ms / 1000);
   return `Trop d'essais. Réessayez dans ${s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`}.`;
+}
+
+/** Personne reconnue : sa session s'ouvre. */
+function enter({ user, depotId, online }, opts) {
+  stopTimers();
+  feedback('ok');
+  startSession(user, depotId, opts);
+  if (!online) toast('Hors ligne : vous travaillez sur la copie de l\'appareil. Vos saisies partiront au retour du réseau.', { ms: 6000 });
+}
+
+/** Face ID ou empreinte. `auto` : la personne n'a rien touché, donc rien à lui dire si elle préfère taper son PIN. */
+async function recognise({ auto = false } = {}) {
+  if (asking || !keyOf(L.userId)) return;
+  const ctrl = asking = new AbortController(), box = $('#login [data-pin]'), say = (text) => { box.querySelector('[data-err]').textContent = text; };
+  say('');
+  const r = await unlock(L.userId, L.depotId, { signal: ctrl.signal, seen: () => { say('Connexion…'); box.querySelector('.pin-dots').classList.add('is-busy'); } });
+  if (ctrl.signal.aborted) return; // PIN tapé ou autre personne choisie entre-temps
+  asking = null;
+  if (r.ok) { enter(r, { key: true }); return; }
+  if (r.code === 'org') { L.step = 'org'; L.message = r.error; paint(); return; }
+  if (r.code === 'key') { L.message = r.error; paint(); return; } // sa touche quitte le clavier
+  box.querySelector('.pin-dots').classList.remove('is-busy');
+  if (auto && !r.error) return;
+  feedback('error');
+  say(r.error || 'Non reconnu. Réessayez ou tapez votre PIN.');
 }
 
 function mountPin(root) {
@@ -246,6 +278,7 @@ function mountPin(root) {
     if (!st.locked && countdown) { clearInterval(countdown); countdown = null; err.textContent = ''; }
     return st.locked;
   };
+  if (keyOf(u.id)) prepare();
   pad = bindKeypad(box, {
     expected: pinLen(u),
     async onSubmit(pin) {
@@ -253,10 +286,7 @@ function mountPin(root) {
       if (paintLock()) { pad.fail(); return; }
       if (await verifyPin(u.pin, pin)) {
         lockout.success(u.id);
-        const depotId = L.depotId;
-        stopTimers();
-        feedback('ok');
-        startSession(u, depotId);
+        enter({ user: u, depotId: L.depotId, online: true });
         return;
       }
       const r = lockout.fail(u.id);
@@ -274,13 +304,7 @@ function mountPin(root) {
     err.dataset.msg = '';
     err.textContent = 'Vérification…';
     const r = await serverLogin(u, pin, L.depotId);
-    if (r.ok) {
-      stopTimers();
-      feedback('ok');
-      startSession(r.user, r.depotId);
-      if (!r.online) toast('Hors ligne : vous travaillez sur la copie de l\'appareil. Vos saisies partiront au retour du réseau.', { ms: 6000 });
-      return;
-    }
+    if (r.ok) { enter(r); return; }
     feedback('error');
     if (r.code === 'org') { L.step = 'org'; L.message = r.error; paint(); return; }
     err.textContent = r.retryMs ? lockText(r.retryMs) : r.error;
@@ -295,9 +319,11 @@ async function finishInstall(newDb) {
 }
 
 export function initLogin() {
+  onReturn(() => { if (L.step === 'pin' && !$('#login').hidden) recognise({ auto: true }); });
   actions({
+    'login.unlock': () => { recognise(); },
     'login.depot': (el) => { Object.assign(L, { depotId: el.dataset.id, step: 'user', message: '', filter: '' }); paint(); },
-    'login.user': (el) => { pick(userOf(el.dataset.id)); L.message = ''; paint(); },
+    'login.user': (el) => { pick(userOf(el.dataset.id)); L.message = ''; L.ask = true; paint(); },
     'login.filter': (el) => { L.filter = el.value; paint(); },
     async 'login.org'(form) {
       const err = form.querySelector('[data-err]');

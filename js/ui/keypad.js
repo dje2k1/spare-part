@@ -3,11 +3,14 @@ import { html } from '../lib/text.js';
 import { icon } from './dom.js';
 import { haptic } from './feedback.js';
 
-/** `expected` : longueur du PIN, si elle est connue (il part tout seul au dernier chiffre : pas besoin de « OK »). « Effacer » est à droite, comme sur le pavé de comptage. */
-export const keypadHtml = (expected = 0) => html`
+/**
+ * `expected` : longueur du PIN, si elle est connue (il part tout seul au dernier chiffre : pas besoin de « OK »). « Effacer » est à
+ * droite, comme sur le pavé de comptage. `extra` : touche à la place laissée libre par « OK » (Face ID, empreinte).
+ */
+export const keypadHtml = (expected = 0, extra = html`<span></span>`) => html`
   <div class="keypad" role="group" aria-label="Clavier numérique">
     ${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => html`<button type="button" class="keypad__key" data-key="${d}">${d}</button>`)}
-    ${expected ? html`<span></span>` : html`<button type="button" class="keypad__key keypad__key--fn" data-key="ok">OK</button>`}
+    ${expected ? extra : html`<button type="button" class="keypad__key keypad__key--fn" data-key="ok">OK</button>`}
     <button type="button" class="keypad__key" data-key="0">0</button>
     <button type="button" class="keypad__key keypad__key--fn" data-key="back" aria-label="Effacer le dernier chiffre">${icon('back')}</button>
   </div>`;

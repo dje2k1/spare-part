@@ -4,6 +4,8 @@
 //   les dépôts et les comptes (pas d'annuaire du personnel exposé sur Internet).
 // - Le PIN est vérifié par le serveur (empreinte PBKDF2) : la force brute hors ligne d'un appareil n'est
 //   plus possible pour les autres comptes, et les essais en ligne sont limités par compte ET par adresse.
+// - Face ID ou empreinte, activé avec le PIN sur un appareil personnel : l'appareil signe un défi à usage unique
+//   (passkeys.js). Rien à deviner : les verrouillages du PIN n'y changent rien, et il ne les lève pas.
 // - Session : jeton aléatoire de 256 bits dans un cookie HttpOnly, SameSite=Strict ; le serveur n'en garde
 //   que l'empreinte SHA-256 (sessions.json), avec expiration glissante.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -11,6 +13,7 @@ import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyPin, hashPin, pinPolicy, createLockout, can } from '../js/core/auth.js';
 import { own } from '../js/core/ops-kit.js';
+import { createPasskeys } from './passkeys.js';
 
 const COOKIE = 'mode_session';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -83,12 +86,28 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
   }
   const checkPin = (record, pin) => pbkdf2(() => verifyPin(record, pin));
   const busy = { ok: false, status: 503, error: 'Serveur occupé : réessayez dans un instant.' };
+  const tooMany = { ok: false, status: 429, error: 'Trop de tentatives depuis cette adresse : patientez quelques minutes.' };
   /** PIN erroné (connexion ou changement de PIN) : compte et adresse pénalisés ; verrouillage signalé au journal. */
   function failed(user, ip) {
     ipFails.hit(ip);
     const r = lockout.fail(user.id);
     if (r.failures >= 5) log.warn?.(`compte ${user.name} verrouillé après ${r.failures} PIN erronés (dernier essai depuis ${ip})`);
     return { ok: false, status: 401, retryMs: r.remainingMs, ...(auditLockout(r.failures) && { lockout: { user, failures: r.failures } }) };
+  }
+
+  /**
+   * PIN d'un compte, avec toutes les limites : adresse, verrouillage du compte, calculs simultanés.
+   * @returns null s'il est juste, sinon le refus à renvoyer
+   */
+  async function refusal(user, pin, ip, { wrong = 'PIN incorrect.', locked = 'Compte verrouillé après plusieurs erreurs.' } = {}) {
+    if (ipFails.blocked(ip)) return tooMany;
+    const st = lockout.status(user.id);
+    if (st.locked) return { ok: false, status: 423, error: locked, retryMs: st.remainingMs };
+    const good = await checkPin(user.pin, pin);
+    if (good === null) return busy;
+    if (!good) return { ...failed(user, ip), error: wrong };
+    lockout.success(user.id);
+    return null;
   }
 
   if (existsSync(file)) {
@@ -107,6 +126,20 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
     saveTimer.unref?.();
   }
 
+  const keys = createPasskeys({ store, dataDir, now, log });
+
+  /** Ouvre la session d'un compte reconnu, dans le dépôt demandé s'il y a droit, sinon dans le sien. */
+  function open(user, depotId) {
+    const token = randomBytes(32).toString('base64url');
+    const d = can(user.role, 'depot.any') && own(store.db.depots, depotId) ? depotId : user.depotId;
+    sessions.set(sha(token), { userId: user.id, depotId: d, exp: now() + sessionHours * 3_600_000 });
+    // Connexions en boucle : la mémoire et sessions.json restent bornés (la session la moins récemment utilisée part)
+    const mine = [...sessions].filter(([, x]) => x.userId === user.id).sort((a, b) => a[1].exp - b[1].exp);
+    for (const [k] of mine.slice(0, Math.max(0, mine.length - MAX_SESSIONS_PER_USER))) sessions.delete(k);
+    persist();
+    return { ok: true, token, user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId: d };
+  }
+
   const checkOrg = (code) => Boolean(orgCode) && safeEqual(String(code ?? '').trim().toUpperCase(), String(orgCode).trim().toUpperCase());
 
   /** Retire les sessions expirées (appareils perdus, jamais revenus) : sessions.json ne grossit pas indéfiniment. */
@@ -116,11 +149,12 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
     if (n) persist();
     return n;
   }
-  const purgeTimer = setInterval(purge, 3_600_000);
+  const purgeTimer = setInterval(() => { purge(); keys.purge(); }, 3_600_000);
   purgeTimer.unref?.();
 
   return {
     purge,
+    keys,
     COOKIE,
     checkOrg,
     /** Code d'accès vérifié avec limitation des échecs par adresse. @returns 'ok' | 'bad' | 'blocked' */
@@ -144,24 +178,28 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
      * @returns {Promise<{ok:true, token:string, user:object, depotId:string} | {ok:false, status:number, error:string, retryMs?:number, lockout?:{user:object, failures:number}}>}
      */
     async login({ userId, pin, depotId, orgCode: code }, ip) {
-      if (ipFails.blocked(ip)) return { ok: false, status: 429, error: 'Trop de tentatives depuis cette adresse : patientez quelques minutes.' };
+      if (ipFails.blocked(ip)) return tooMany;
       if (!checkOrg(code)) { ipFails.hit(ip); return { ok: false, status: 403, error: 'Code d\'accès de l\'entreprise incorrect.' }; }
       const user = typeof userId === 'string' ? own(store.db.users, userId) : null;
       if (!user || !user.pin) { ipFails.hit(ip); return { ok: false, status: 401, error: 'Compte inconnu.' }; }
-      const st = lockout.status(user.id);
-      if (st.locked) return { ok: false, status: 423, error: 'Compte verrouillé après plusieurs erreurs.', retryMs: st.remainingMs };
-      const good = await checkPin(user.pin, pin);
-      if (good === null) return busy;
-      if (!good) return { ...failed(user, ip), error: 'PIN incorrect.' };
-      lockout.success(user.id);
-      const token = randomBytes(32).toString('base64url');
-      const d = can(user.role, 'depot.any') && own(store.db.depots, depotId) ? depotId : user.depotId;
-      sessions.set(sha(token), { userId: user.id, depotId: d, exp: now() + sessionHours * 3_600_000 });
-      // Connexions en boucle : la mémoire et sessions.json restent bornés (la session la moins récemment utilisée part)
-      const mine = [...sessions].filter(([, x]) => x.userId === user.id).sort((a, b) => a[1].exp - b[1].exp);
-      for (const [k] of mine.slice(0, Math.max(0, mine.length - MAX_SESSIONS_PER_USER))) sessions.delete(k);
-      persist();
-      return { ok: true, token, user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId: d };
+      return (await refusal(user, pin, ip)) ?? open(user, depotId);
+    },
+    /**
+     * Connexion par Face ID ou empreinte : l'appareil a signé un défi du serveur avec la clé qu'il garde.
+     * `code` : 'key' (clé retirée, PIN changé : l'appareil l'oublie) ou 'challenge' (demande expirée : il recommence).
+     */
+    async loginWithKey({ orgCode: code, depotId, ...proof }, host, ip) {
+      if (ipFails.blocked(ip)) return tooMany;
+      if (!checkOrg(code)) { ipFails.hit(ip); return { ok: false, status: 403, error: 'Code d\'accès de l\'entreprise incorrect.', code: 'org' }; }
+      const { user, error } = await keys.owner(proof, host);
+      if (user) return open(user, depotId);
+      if (error === 'challenge') return { ok: false, status: 409, error: 'Demande expirée : réessayez.', code: error };
+      ipFails.hit(ip);
+      return { ok: false, status: 401, error: 'Cet appareil n\'est plus reconnu : tapez votre PIN.', code: error };
+    },
+    /** Activer Face ID ou l'empreinte demande le PIN : une session laissée ouverte ne suffit pas. @returns défi à faire signer */
+    async newKey(s, pin, ip) {
+      return (await refusal(s.user, pin, ip)) ?? { ok: true, challenge: keys.challenge(s.user.id) };
     },
     /**
      * Changement de son propre PIN : le PIN actuel est vérifié PAR LE SERVEUR (une session volée ou un appareil
@@ -174,13 +212,8 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
       if (!user?.pin) return { ok: false, status: 404, error: 'Compte introuvable.' };
       const policy = pinPolicy(next, { role: user.role }); // règle publique : vérifiée avant tout calcul
       if (!policy.ok) return { ok: false, status: 400, error: policy.reason };
-      if (ipFails.blocked(ip)) return { ok: false, status: 429, error: 'Trop de tentatives depuis cette adresse : patientez quelques minutes.' };
-      const st = lockout.status(user.id);
-      if (st.locked) return { ok: false, status: 423, error: 'Trop d\'essais : patientez avant de réessayer.', retryMs: st.remainingMs };
-      const good = await checkPin(user.pin, current);
-      if (good === null) return busy;
-      if (!good) return { ...failed(user, ip), error: 'PIN actuel incorrect.' };
-      lockout.success(user.id);
+      const no = await refusal(user, current, ip, { wrong: 'PIN actuel incorrect.', locked: 'Trop d\'essais : patientez avant de réessayer.' });
+      if (no) return no;
       const record = await pbkdf2(() => hashPin(String(next)));
       return record ? { ok: true, record } : busy;
     },
@@ -190,16 +223,9 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
      * @returns {Promise<{ok:true, user:object} | {ok:false, status:number, error:string, retryMs?:number, lockout?:{user:object, failures:number}}>}
      */
     async approve({ userId, pin, depotId }, perm, ip) {
-      if (ipFails.blocked(ip)) return { ok: false, status: 429, error: 'Trop de tentatives depuis cette adresse : patientez quelques minutes.' };
       const user = typeof userId === 'string' ? own(store.db.users, userId) : null;
       if (!user?.pin || !can(user.role, perm) || !(can(user.role, 'depot.any') || user.depotId === depotId)) return { ok: false, status: 403, error: 'Ce compte ne peut pas valider pour ce dépôt.' };
-      const st = lockout.status(user.id);
-      if (st.locked) return { ok: false, status: 423, error: 'Compte verrouillé après plusieurs erreurs.', retryMs: st.remainingMs };
-      const good = await checkPin(user.pin, pin);
-      if (good === null) return busy;
-      if (!good) return { ...failed(user, ip), error: 'PIN incorrect.' };
-      lockout.success(user.id);
-      return { ok: true, user };
+      return (await refusal(user, pin, ip)) ?? { ok: true, user };
     },
     /** Session de la requête (cookie), prolongée à chaque usage ; null si absente, expirée ou compte supprimé. */
     authenticate(req) {

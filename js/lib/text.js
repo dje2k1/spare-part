@@ -14,7 +14,7 @@ export class SafeHtml {
 /** Marque une chaîne comme sûre. À réserver à du contenu construit par le code (jamais saisi). */
 export const raw = (s) => new SafeHtml(String(s));
 
-const NB = '\u00a0', UNIT = '(?:j|h|min|cm|mm|kg)(?![\\p{L}\\d])';
+const NB = '\u00a0', UNIT = '(?:j|h|min|s|cm|mm|kg)(?![\\p{L}\\d])';
 const BEFORE = / (?=[:;!?»%€–])/g, AFTER = new RegExp(`([«≈×]|n°) |(\\d) (?=${UNIT})`, 'gu'), LEADING = new RegExp(`^ (?=${UNIT})`, 'u');
 /** Espaces insécables du français : ni « ? », ni « € », ni « cm » seuls en début de ligne, ni « « » seul à la fin. */
 export const typo = (s) => s.replace(BEFORE, NB).replace(AFTER, `$1$2${NB}`);

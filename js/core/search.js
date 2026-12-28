@@ -74,14 +74,19 @@ function quality(t, w) {
   return t.length >= 2 && w.includes(t) ? 0.45 : 0;
 }
 
-/** Mots de l'index proches d'un mot tapé : correspondances franches, sinon fautes de frappe. → Map mot → qualité */
+const digitsOf = (w) => w.replace(/\D+/g, '');
+/**
+ * Mots de l'index proches d'un mot tapé : correspondances franches, sinon fautes de frappe. → Map mot → qualité
+ * Une faute se devine sur des lettres, jamais sur des chiffres : 12 mm n'est pas 18 mm, SAV-1301 n'est pas SAV-1001.
+ */
 function near(index, t) {
   const found = new Map();
   for (const w of index.list) { const q = quality(t, w); if (q) found.set(w, q); }
   if (found.size || t.length < 4 || DIGITS.test(t)) return found;
-  const max = t.length >= 8 ? 2 : 1;
+  const max = t.length >= 8 ? 2 : 1, number = digitsOf(t);
   for (const w of index.list) {
     if (w.length < t.length - max || (w[0] !== t[0] && w[1] !== t[0] && w[0] !== t[1])) continue;
+    if (number && !digitsOf(w).startsWith(number)) continue;
     const d = typoDistance(t, w, max);
     if (d <= max) found.set(w, 0.5 - 0.12 * d);
   }

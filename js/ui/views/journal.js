@@ -97,7 +97,7 @@ function render(r) {
     ${pageHead({ title: 'Journal', sub: everywhere() ? 'Tous les dépôts' : depot().name,
       actions: can('export') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="journal.export">${icon('download', 'i--sm')}${exportLabel()}</button>` : '' })}
     ${can('audit.view') ? html`<div class="pad pad--tight">${segmented({ action: 'journal.tab', value: J.tab, items: [{ value: 'moves', label: 'Mouvements' }, { value: 'audit', label: 'Audit' }], label: 'Journal' })}</div>` : ''}
-    <div class="searchbar">${icon('search')}<input class="input" type="search" placeholder="${isMoves ? 'Pièce, personne, réparation, motif' : 'Action, personne, code'}" value="${J.q}" autocomplete="off" aria-label="Rechercher dans le journal" data-input="journal.search">
+    <div class="searchbar searchbar--with">${icon('search')}<input class="input" type="search" placeholder="${isMoves ? 'Pièce, personne, motif' : 'Action, personne, code'}" value="${J.q}" autocomplete="off" aria-label="Rechercher dans le journal" data-input="journal.search">
       ${isMoves ? html`<select class="select" data-change="journal.days" aria-label="Période">${PERIODS.map(([v, l]) => html`<option value="${v}" ${v === J.days ? 'selected' : ''}>${l}</option>`)}</select>` : ''}</div>
     ${isMoves
       ? chips({ action: 'journal.type', value: J.type, label: 'Type', items: Object.entries(TYPES).map(([value, [label]]) => ({ value, label })) })

@@ -50,6 +50,10 @@ test('fautes de frappe : lettre oubliée, doublée, changée, inversée — jama
   assert.deepEqual(find('5706998051012'), [], 'un code faux ne ressemble à rien');
   assert.deepEqual(find('zup'), [], 'trop court pour deviner');
   assert.deepEqual(find('chaussure'), []);
+  // Un numéro ou une dimension ne se devine pas ; les lettres qui l'accompagnent, si
+  assert.deepEqual([find('r1a4'), find('bnd-cn-130'), find('zipykk40')], [[], [], []], 'un voisin n\'est pas une réponse');
+  assert.deepEqual(find('bdn-cn-120'), ['Bandoulière cuir naturel 120cm']);
+  assert.deepEqual(searchIndex(index, 'bouton nacre 18mm').map((r) => r.partial), [true, true], 'pas de 18 mm en nacre : approchant, et dit comme tel');
   assert.equal(typoDistance('fermior', 'fermoir', 2), 1);
   assert.equal(typoDistance('ferm', 'fermoir', 1), 0, 'comparé au début du mot');
   assert.equal(typoDistance('abcdef', 'zzzzzz', 2), 3);

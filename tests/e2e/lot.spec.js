@@ -64,7 +64,7 @@ test('liste au-delà du stock : le bouton mène à la ligne à corriger, rien ne
   await expect(page.getByTestId('lot-go')).toContainText('Sortir 1 pièce');
   await page.getByRole('button', { name: 'Tout retirer' }).click();
   await expect(page.locator('.lot-line')).toHaveCount(0);
-  await toastText(page).last().locator('..').getByRole('button', { name: 'Annuler' }).click();
+  await page.locator('.toast').last().getByRole('button', { name: 'Annuler' }).click();
   await expect(page.locator('.lot-line')).toHaveCount(1);
 });
 

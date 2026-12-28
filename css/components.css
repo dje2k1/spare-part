@@ -56,6 +56,8 @@
 .input:focus-visible, .select:focus-visible, .textarea:focus-visible { border-color: var(--f-text); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--f-text) 26%, transparent); }
 .input[aria-invalid='true'] { border-color: var(--red); }
 .input--mono { font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.06em; }
+input[type='number'] { appearance: textfield; -moz-appearance: textfield; } /* les flèches du navigateur sont minuscules ; celles du clavier marchent toujours */
+input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .select { appearance: none; -webkit-appearance: none; padding-right: 2.5rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%237a83a0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 1rem center; }
 .input-group { display: flex; gap: var(--s2); align-items: stretch; }
 .input-group .input { flex: 1; min-width: 0; }
@@ -73,7 +75,6 @@
 @media (hover: hover) { .qty__btn:hover { background: color-mix(in srgb, var(--f-text) 16%, var(--surface)); } }
 .qty__btn:active { transform: scale(0.94); }
 .qty__input { flex: 1; width: 0; min-width: 0; height: 3.75rem; border: 0; text-align: center; background: transparent; font-size: 2.125rem; font-weight: 800; font-stretch: var(--narrow-num); font-variant-numeric: lining-nums tabular-nums; -moz-appearance: textfield; }
-.qty__input::-webkit-outer-spin-button, .qty__input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .qty__input:focus-visible { outline: none; }
 .presets { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 .presets .chip { flex: 1; justify-content: center; }
@@ -82,7 +83,7 @@
 .chips { display: flex; gap: var(--s2); overflow-x: auto; padding: var(--s2) var(--s4); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
-  display: inline-flex; align-items: center; gap: var(--s2); flex: none; min-height: 2.5rem; padding: 0 var(--s4);
+  display: inline-flex; align-items: center; gap: var(--s2); justify-content: center; flex: none; min-height: 2.5rem; padding: 0 var(--s4);
   border-radius: var(--r-pill); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line-strong);
   font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); white-space: nowrap;
   transition: background-color var(--dur), color var(--dur), box-shadow var(--dur), transform 120ms;
@@ -367,7 +368,7 @@ dialog::backdrop { background: var(--overlay); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes scanline { 0% { top: 8%; } 50% { top: 88%; } 100% { top: 8%; } }
 
-/* ── Notifications : plaque d'encre, cocarde d'état en tête ── */
+/* ── Messages : des tickets ── */
 .toasts { position: fixed; left: 50%; bottom: calc(var(--dock) + var(--s4)); transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; gap: var(--s2); width: min(30rem, calc(100% - 2rem)); pointer-events: none; }
 body.no-tabbar .toasts, dialog > .toasts { bottom: calc(var(--safe-b) + var(--s4)); }
 .sheet:has(> .sheet__foot) > .toasts { bottom: calc(var(--safe-b) + 5.25rem); }
@@ -375,13 +376,21 @@ body.no-tabbar .toasts, dialog > .toasts { bottom: calc(var(--safe-b) + var(--s4
 body:has(#view .sticky-action, #view .recap) > .toasts { bottom: calc(var(--dock) + 5.25rem); }
 @media (max-height: 43rem) { body:has(#view .recap) > .toasts { bottom: calc(var(--dock) + var(--s2)); } } /* petit téléphone : sur le récapitulatif plutôt que sur la question posée */
 .drawer > .toasts { position: static; transform: none; width: auto; margin: 0 var(--s3) var(--s3); }
-.toast { pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r-lg); background: #0f1631; color: #fff; box-shadow: var(--shadow-3), inset 0 0 0 1px rgba(255, 255, 255, 0.08); font-size: var(--fs-md); font-weight: 500; animation: toast-in 220ms var(--ease-out); }
-.toast::before { content: ''; flex: none; width: 0.8rem; height: 0.8rem; border-radius: 50%; background: #0f1631; box-shadow: inset 0 0 0 3px var(--brand-glow); }
-.toast--error::before { box-shadow: inset 0 0 0 3px var(--red-glow); }
-.toast--ok::before { box-shadow: inset 0 0 0 3px var(--green-glow); }
-.toast__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast__action { flex: none; min-height: 2.5rem; padding: 0 var(--s3); border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.12); font-weight: 800; font-stretch: 84%; font-size: var(--fs-sm); letter-spacing: 0.06em; text-transform: uppercase; color: #fff; }
-@media (hover: hover) { .toast__action:hover { background: rgba(255, 255, 255, 0.2); } }
+.toast { --cut: 7px; pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; display: flex; color: #fff; filter: drop-shadow(0 1px 1px rgba(5, 10, 30, 0.25)) drop-shadow(0 12px 16px rgba(5, 10, 30, 0.28)); font-size: var(--fs-md); font-weight: 500; animation: toast-in 220ms var(--ease-out); }
+.toast__body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); min-height: 3.25rem; padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--ticket); }
+.toast__body::before { content: ''; flex: none; width: 0.8rem; height: 0.8rem; border-radius: 50%; box-shadow: inset 0 0 0 3px var(--brand-glow); }
+.toast--error > .toast__body::before { box-shadow: inset 0 0 0 3px var(--red-glow); }
+/* Réussi : le ticket est poinçonné, on voit la page au travers */
+.toast--ok > .toast__body::before { width: 0.6rem; height: 0.6rem; margin: 0 0.1rem; background: var(--bg); box-shadow: 0 0 0 3px var(--green-glow); animation: punch 200ms var(--ease-out) 130ms backwards; }
+@keyframes punch { from { transform: scale(2.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.toast__text { flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+/* « Annuler » est la souche : des encoches et un pointillé la séparent du ticket, et un appui la détache (toast.js) */
+.toast__body:has(+ .toast__action) { border-radius: var(--r-lg) 0 0 var(--r-lg); -webkit-mask: radial-gradient(circle at 100% 0, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) bottom / 100% 51% no-repeat; mask: radial-gradient(circle at 100% 0, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) bottom / 100% 51% no-repeat; }
+.toast__action { position: relative; flex: none; padding: 0 var(--s4); border-radius: 0 var(--r-lg) var(--r-lg) 0; background: color-mix(in srgb, #fff 14%, var(--ticket)); -webkit-mask: radial-gradient(circle at 0 0, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) top / 100% 51% no-repeat, radial-gradient(circle at 0 100%, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) bottom / 100% 51% no-repeat; mask: radial-gradient(circle at 0 0, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) top / 100% 51% no-repeat, radial-gradient(circle at 0 100%, transparent var(--cut), #000 calc(var(--cut) + 0.5px)) bottom / 100% 51% no-repeat; font-weight: 800; font-stretch: 84%; font-size: var(--fs-sm); letter-spacing: 0.06em; text-transform: uppercase; color: #fff; }
+.toast__action::before { content: ''; position: absolute; left: -1px; top: calc(var(--cut) + 4px); bottom: calc(var(--cut) + 4px); border-left: 2px dashed rgba(255, 255, 255, 0.55); }
+.toast__action:focus-visible { outline-color: #fff; outline-offset: -5px; }
+@media (hover: hover) { .toast__action:hover { background: color-mix(in srgb, #fff 24%, var(--ticket)); } }
+.toast__action:active { background: color-mix(in srgb, #fff 28%, var(--ticket)); }
 
 /* ── Clavier PIN ── */
 .pin-dots { display: flex; justify-content: center; gap: var(--s4); min-height: 1.5rem; margin: var(--s4) 0; }
@@ -393,7 +402,14 @@ body:has(#view .sticky-action, #view .recap) > .toasts { bottom: calc(var(--dock
 .keypad__key { width: 4.5rem; height: 4.5rem; border-radius: 50%; background: var(--plate); font-size: 2rem; font-weight: 750; font-stretch: var(--narrow-num); color: var(--ink); transition: background-color 100ms, transform 120ms var(--ease), box-shadow var(--dur); display: grid; place-items: center; }
 @media (hover: hover) { .keypad__key:hover { background: color-mix(in srgb, var(--ink) 10%, var(--plate)); } }
 .keypad__key:active { transform: scale(0.94); background: var(--f); color: var(--f-on); }
+/* Ouvrir sans PIN : une plaque ronde à la place laissée libre à gauche du zéro */
+.keypad__key--go { display: grid; place-items: center; background: var(--f); color: var(--f-on); box-shadow: inset 0 0 0 3px var(--f), inset 0 0 0 5px color-mix(in srgb, var(--f-on) 92%, transparent); }
+.keypad__key--go .i { width: 2rem; height: 2rem; stroke-width: 1.75; }
+@media (hover: hover) { .keypad__key--go:hover { background: var(--f); } }
 .keypad__key--fn { font-size: var(--fs-sm); font-weight: 800; font-stretch: 84%; letter-spacing: 0.06em; text-transform: uppercase; background: transparent; color: var(--ink-2); }
+/* Écran court : les touches s'aplatissent, « Annuler » reste visible (même règle à la connexion, dans views.css) */
+@media (max-height: 46rem) { .modal .keypad { row-gap: var(--s2); } .modal .keypad__key { height: 3.75rem; border-radius: var(--r-pill); } }
+@media (max-height: 40rem) { .modal .keypad__key { height: 3.125rem; font-size: 1.625rem; } .modal .pin-dots { margin: var(--s2) 0; } }
 
 /* ── Graphiques : une série = une couleur pleine, quadrillage discret, repères en % (js/lib/charts.js) ── */
 .plot { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); padding: 0.375rem 0.375rem 0 0; touch-action: pan-y; user-select: none; -webkit-user-select: none; }

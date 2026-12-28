@@ -57,6 +57,10 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
 * Premier lancement : code d'accès (une seule fois par appareil), puis dépôt → nom → PIN.
 * Un appareil partagé (tablette d'atelier) convient : chacun se connecte avec son PIN ; le verrouillage après inactivité
   se règle dans Administration → Réglages.
+* **Ouvrir sans PIN** (Face ID, empreinte, Windows Hello) : *Menu → Ouvrir avec …*, contre son PIN ; l'accueil le propose
+  aussi, une fois, sur un appareil dont une seule personne se sert. À réserver aux **appareils personnels** : le téléphone
+  reconnaît toute personne enregistrée dans ses réglages (et son code de déverrouillage), sans dire laquelle. Il faut une
+  adresse en HTTPS avec un nom de domaine : une adresse IP ne convient pas.
 
 ## 4. Fonctionnement à connaître
 
@@ -71,7 +75,10 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
   et ne s'est pas déconnecté depuis (un verrouillage pour inactivité ne compte pas). La toute première connexion d'un
   appareil exige le réseau.
 * **Changer son PIN** (Menu → Changer mon PIN) : réseau obligatoire ; le serveur vérifie le PIN actuel et ferme les sessions
-  du compte ouvertes sur les autres appareils.
+  du compte ouvertes sur les autres appareils. Face ID ou l'empreinte reste actif sur l'appareil qui fait le changement,
+  et tombe sur tous les autres.
+* **Téléphone perdu ou volé** : réinitialisez le PIN de la personne (Administration → Comptes). Ses sessions se ferment et
+  Face ID ou l'empreinte ne vaut plus rien, sur tous ses appareils.
 * **Sessions** : 12 h sans activité (réglable, `SESSION_HOURS`). Un compte supprimé, ou dont le PIN est changé par un
   administrateur, est déconnecté de tous ses appareils. Les sessions expirées (appareils perdus) sont purgées chaque heure.
 * **Archivage** : les commandes soldées et les transferts terminés depuis plus de 400 jours (`ARCHIVE_DAYS`, 0 = jamais)
@@ -95,10 +102,18 @@ Le profil d'imprimante est réglé **par appareil** (*Menu → Imprimante*) :
 
 ## 6. Sauvegardes
 
-Les données sont dans le volume Docker `mode-data` : `snapshot.json` (instantané), `events.jsonl` (journal des opérations
-depuis l'instantané, écrit et synchronisé sur disque avant chaque réponse), `sessions.json`, `backups/` (sauvegardes
-quotidiennes), `archive-history.jsonl` (historique au-delà de 200 000 mouvements), `archive-audit.jsonl` (journal d'audit
-au-delà de 100 000 entrées : rien n'est jamais effacé), `archive-orders.jsonl` et `archive-transfers.jsonl` (documents archivés).
+Les données sont dans le volume Docker `mode-data` :
+
+| Fichier | Contenu |
+|---|---|
+| `snapshot.json` | instantané de la base |
+| `events.jsonl` | journal des opérations depuis l'instantané, écrit et synchronisé sur disque avant chaque réponse |
+| `sessions.json` | sessions ouvertes (empreintes des jetons) |
+| `keys.json` | clés publiques des appareils qui s'ouvrent sans PIN ; perdu, chacun réactive Face ID ou son empreinte |
+| `backups/` | sauvegardes quotidiennes |
+| `archive-history.jsonl` | historique au-delà de 200 000 mouvements |
+| `archive-audit.jsonl` | journal d'audit au-delà de 100 000 entrées : rien n'est jamais effacé |
+| `archive-orders.jsonl`, `archive-transfers.jsonl`, `archive-jobs.jsonl` | commandes, transferts et réparations terminés, archivés |
 
 * **Sauvegardes automatiques** : chaque jour (et au démarrage s'il manque celle du jour), une sauvegarde complète est
   écrite dans `backups/mode-stock-AAAA-MM-JJ.json` ; les 14 derniers jours sont conservés (`BACKUP_KEEP`, 0 = désactivées).
@@ -137,6 +152,10 @@ jamais l'imposer en pleine saisie.
   limitation des échecs par adresse IP — l'adresse est celle vue par Caddy : un en-tête `X-Forwarded-For` fabriqué par le
   client ne permet pas de contourner la limite.
 * Session : jeton aléatoire de 256 bits dans un cookie `HttpOnly`, `SameSite=Strict`, `Secure` ; le serveur n'en garde que l'empreinte.
+* Face ID, empreinte (WebAuthn) : l'appareil garde sa clé privée et ne signe que s'il a reconnu quelqu'un ; le serveur n'a
+  que la clé publique et vérifie, à chaque connexion, un défi aléatoire à usage unique (5 minutes), le site et la
+  signature. Activer demande le PIN ; une clé tombe avec le PIN qui l'a autorisée, ou après 90 jours sans servir
+  (10 appareils par compte au plus). La validation d'un inventaire demande toujours le PIN.
 * Écritures : JSON et même origine exigés (protection CSRF) ; chaque opération est contrôlée par les règles métier avec
   l'identité de la session (jamais celle annoncée par l'appareil). Les traces de connexion et le changement de PIN ne
   peuvent venir que du serveur.
@@ -170,6 +189,7 @@ jamais l'imposer en pleine saisie.
 | Symptôme | Piste |
 |---|---|
 | « Serveur injoignable » au premier lancement | DNS, ports 80/443, `docker compose ps`, `docker compose logs caddy`. |
+| « Ouvrir avec Face ID » absent du menu | L'adresse doit être en HTTPS avec un nom de domaine, et l'appareil avoir un visage, une empreinte ou un code enregistré. |
 | Caméra refusée | L'adresse doit être en HTTPS ; autoriser la caméra pour le site dans les réglages du navigateur. |
 | Bouton nuage rouge « Reconnexion nécessaire » | Session expirée ou révoquée : se reconnecter (les saisies en attente partent ensuite). |
 | Saisie « refusée par le serveur » | L'état avait changé (autre site, autre appareil) : lire le motif dans le détail, vérifier, ressaisir si besoin. |

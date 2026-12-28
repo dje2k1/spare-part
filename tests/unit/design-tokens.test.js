@@ -85,3 +85,12 @@ test('monogrammes, avatars et lignes de dépôt : initiales blanches lisibles su
   const fails = hues.filter((c) => ratio('#ffffff', c) < TEXT).map((c) => `blanc sur ${c}`);
   assert.deepEqual(fails, []);
 });
+
+test('message (ticket) : texte, souche et marques d\'état lisibles, et le ticket se détache de la page', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) {
+    for (const [what, a, b, min] of [
+      ['texte', '#ffffff', t.ticket, TEXT], ['souche', '#ffffff', mix('#ffffff', t.ticket, 0.14), TEXT], ['souche appuyée', '#ffffff', mix('#ffffff', t.ticket, 0.28), TEXT],
+      ...['brand', 'red', 'green'].map((g) => [g, fams[`${g}-glow`], t.ticket, UI]), ['page', t.ticket, t.bg, 1.5],
+    ]) assert.ok(ratio(a, b) >= min, `${name}, ${what} : ${ratio(a, b).toFixed(2)} < ${min}`);
+  }
+});

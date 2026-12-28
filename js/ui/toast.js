@@ -1,5 +1,6 @@
-// Notifications. Construites avec textContent (jamais innerHTML) : sûres par construction.
-// Une notification arrive par le bas, pousse les précédentes, et s'écarte d'un glissement du doigt.
+// Messages. Construits avec textContent (jamais innerHTML) : sûrs par construction.
+// Un message est un ticket : il arrive par le bas, pousse les précédents, et s'écarte d'un glissement du doigt. Réussi, il est
+// poinçonné ; « Annuler » est sa souche, qui se détache.
 import { typo } from '../lib/text.js';
 import { animate } from './motion.js';
 
@@ -45,27 +46,30 @@ export function toast(message, { tone = 'info', ms, key = '', action } = {}) {
   const el = document.createElement('div');
   el.className = `toast${tone === 'error' ? ' toast--error' : tone === 'ok' ? ' toast--ok' : ''}`;
   if (tone === 'error') el.setAttribute('role', 'alert');
-  const text = document.createElement('span');
+  const body = document.createElement('span'), text = document.createElement('span');
+  body.className = 'toast__body';
   text.className = 'toast__text';
   text.textContent = typo(message);
-  el.append(text);
+  body.append(text);
+  el.append(body);
 
   let timer;
   let gone = false;
-  const close = (dx = 0) => {
+  const close = (dx = 0, stub = null) => {
     clearTimeout(timer);
     if (gone) return;
     gone = true;
     if (keyed.get(key) === close) keyed.delete(key);
     const remove = () => reflow(host, () => el.remove());
     const from = el.style.transform || 'none';
-    const out = animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : 'translateY(10px)', opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
+    if (stub) animate(stub, [{ transform: 'none' }, { transform: 'translate(10px, 16px) rotate(9deg)' }], { ms: 200, fill: 'forwards' });
+    const out = stub ? animate(el, [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { ms: 200, fill: 'forwards' }) : animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : 'translateY(10px)', opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
     if (out) out.finished.then(remove, remove); else remove();
   };
   if (action) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'toast__action'; b.textContent = action.label;
-    b.addEventListener('click', () => { close(); action.run(); });
+    b.addEventListener('click', () => { close(0, b); action.run(); });
     el.append(b);
   }
   const last = keyed.get(key);

@@ -18,9 +18,13 @@ import {
   parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
 } from './ops-kit.js';
 
+const AUTH = {
+  login: (n) => `Connexion de ${n}`, logout: (n) => `Déconnexion de ${n}`, 'key-login': (n) => `Connexion de ${n} par Face ID ou empreinte`,
+  'key-on': (n) => `Face ID ou empreinte activé sur un appareil par ${n}`, 'key-off': (n) => `Face ID ou empreinte désactivé sur un appareil par ${n}`,
+};
 /**
- * Trace de connexion, de déconnexion ou de verrouillage d'un compte (PIN erronés). `kind` borné : aucun texte
- * libre n'entre dans le journal par ce biais. Avec un serveur, seul le serveur l'émet (jamais un appareil).
+ * Trace de connexion, de déconnexion, d'activation de Face ID ou de verrouillage d'un compte (PIN erronés). `kind` borné : aucun
+ * texte libre n'entre dans le journal par ce biais. Avec un serveur, seul le serveur l'émet (jamais un appareil).
  */
 export function recordAuth(db, ctx, p) {
   const f = obj(p);
@@ -29,8 +33,7 @@ export function recordAuth(db, ctx, p) {
     audit(db, ctx, 'login', `Compte verrouillé après ${n} PIN erronés : ${ctx.user.name}`, { role: ctx.user.role, failures: n });
     return;
   }
-  const kind = f.kind === 'logout' ? 'logout' : 'login';
-  audit(db, ctx, 'login', `${kind === 'login' ? 'Connexion' : 'Déconnexion'} de ${ctx.user.name}`, { role: ctx.user.role });
+  audit(db, ctx, 'login', (Object.hasOwn(AUTH, f.kind) ? AUTH[f.kind] : AUTH.login)(ctx.user.name), { role: ctx.user.role });
 }
 
 // ── Articles ──

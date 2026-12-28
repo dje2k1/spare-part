@@ -15,6 +15,7 @@ import { maybeShowBriefing } from './briefing.js';
 import { toast } from './toast.js';
 import { serverLogout, paint as paintSync } from './sync-ui.js';
 import { paintRail } from './rail.js';
+import { onReturn } from './presence.js';
 
 let lastActivity = Date.now();
 let idleTimer = null;
@@ -22,8 +23,12 @@ let warned = false;
 let onLogout = () => {};
 export const setLogoutHandler = (fn) => { onLogout = fn; };
 
-/** Marque une activité (touche, toucher, scan) pour repousser le verrouillage. */
-export function touch() { lastActivity = Date.now(); warned = false; }
+/** Marque une activité (touche, toucher, scan) pour repousser le verrouillage. Trop tard, au réveil de l'appareil : il se verrouille d'abord. */
+export function touch() {
+  if (idleTimer && checkIdle()) return;
+  lastActivity = Date.now();
+  warned = false;
+}
 
 const PEOPLE = 6;
 /** Personnes déjà connectées sur cet appareil, la dernière d'abord (identifiants). */
@@ -34,24 +39,30 @@ const limitMs = () => (db()?.meta.settings.sessionMinutes ?? 0) * 60_000;
 function armIdle() {
   disarmIdle();
   touch();
-  idleTimer = setInterval(() => {
-    const limit = limitMs();
-    if (!limit) return;
-    const now = Date.now();
-    if (isIdle(lastActivity, now, limit)) { endSession('Session verrouillée après une période d\'inactivité.', { userId: state.session.user.id }); return; }
-    if (!warned && limit - (now - lastActivity) <= 30_000) {
-      warned = true;
-      toast('Verrouillage dans 30 s', { ms: 12_000, action: { label: 'Rester connecté', run: touch } });
-    }
-  }, 5000);
+  idleTimer = setInterval(() => checkIdle(), 5000);
 }
 function disarmIdle() { if (idleTimer) clearInterval(idleTimer); idleTimer = null; }
 
+/** Verrouille après l'inactivité permise, prévient juste avant. `ask` : la personne revient à l'instant, elle est devant l'écran. */
+function checkIdle({ ask = false } = {}) {
+  const limit = limitMs(), idle = Date.now() - lastActivity;
+  if (!limit) return false;
+  if (isIdle(lastActivity, Date.now(), limit)) { endSession('Session verrouillée après une période d\'inactivité.', { userId: state.session.user.id, ask }); return true; }
+  if (!warned && limit - idle <= 30_000) {
+    warned = true;
+    toast('Verrouillage dans 30 s', { ms: 12_000, action: { label: 'Rester connecté', run: touch } });
+  }
+  return false;
+}
+onReturn(() => { if (idleTimer) checkIdle({ ask: true }); });
+
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) document.addEventListener(ev, touch, { passive: true, capture: true });
 
-export function startSession(user, depotId) {
+/** `key` : reconnue par l'appareil (Face ID, empreinte), sans taper son PIN. */
+export function startSession(user, depotId, { key = false } = {}) {
   state.session = { user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId, loginAt: Date.now() };
-  if (!state.serverMode) run(recordAuth, { kind: 'login' }); // en mode serveur, la connexion est journalisée par le serveur
+  if (!state.serverMode) run(recordAuth, { kind: key ? 'key-login' : 'login' }); // en mode serveur, la connexion est journalisée par le serveur
+  if (!key) prefs.set('pins', prefs.get('pins', 0) + 1); // PIN tapés ici : voir unlock.js, `unlockOffer`
   prefs.set('lastDepot', depotId);
   prefs.set('people', [user.id, ...knownPeople().filter((id) => id !== user.id)].slice(0, PEOPLE));
   $('#login').hidden = true;
@@ -69,8 +80,9 @@ export function startSession(user, depotId) {
  * APRÈS avoir détaché la session, sinon l'écouteur du store reverrait une session dont le compte a disparu.
  * `userId` : compte proposé directement à la reconnexion (inactivité, session du serveur expirée).
  * `forget` : déconnexion volontaire (mode serveur : le vérificateur de PIN hors ligne de ce compte est effacé).
+ * `ask` : la personne est devant l'écran, Face ID ou l'empreinte peut lui être demandé tout de suite.
  */
-export function endSession(message = '', { replaceDb = null, userId = null, forget = false } = {}) {
+export function endSession(message = '', { replaceDb = null, userId = null, forget = false, ask = false } = {}) {
   if (!state.session) return;
   if (state.serverMode) serverLogout({ forget, userId: state.session.user.id }); // saisies envoyées, puis session serveur fermée (et journalisée)
   else if (!replaceDb) try { run(recordAuth, { kind: 'logout' }); } catch { /* base indisponible : on déconnecte quand même */ }
@@ -82,7 +94,7 @@ export function endSession(message = '', { replaceDb = null, userId = null, forg
   badge(0);
   $('#app').hidden = true;
   history.replaceState(null, '', location.pathname + location.search);
-  onLogout(message, { userId });
+  onLogout(message, { userId, ask });
 }
 
 /** Dépôt actif (administrateur : changement de dépôt sans se reconnecter). */

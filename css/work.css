@@ -112,6 +112,10 @@ a.ligne:active { transform: scale(0.995); }
 .setup .today__item.is-done { min-height: 3.25rem; box-shadow: none; background: transparent; }
 .setup .today__item.is-done > .i:first-child { background: var(--green-fill); box-shadow: 0 0 0 3px var(--bg); }
 .setup .today__item.is-done strong { color: var(--ink-3); font-weight: 600; }
+/* Une proposition, une fois : ce qu'on y gagne, deux réponses */
+.offer { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s2) var(--s3); }
+.offer strong { display: block; }
+.offer__go { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--s2); }
 .today__clear { max-width: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg); background: var(--green-bg); color: var(--green); font-size: var(--fs-md); font-weight: 600; }
 .today__clear .i { box-sizing: content-box; padding: 0.4rem; border-radius: 50%; background: var(--green-fill); color: #fff; }
 .briefing__date { margin-bottom: var(--s3); }
@@ -153,7 +157,6 @@ a.ligne:active { transform: scale(0.995); }
 @media (hover: hover) { .mini-qty__btn:hover { background: color-mix(in srgb, var(--f-text) 16%, var(--surface)); } }
 .mini-qty__btn:active { transform: scale(0.92); }
 .mini-qty__input, .mini-qty__val { width: 3.5rem; border: 0; text-align: center; background: transparent; font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow-num); font-variant-numeric: tabular-nums; -moz-appearance: textfield; display: grid; place-items: center; }
-.mini-qty__input::-webkit-outer-spin-button, .mini-qty__input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .mini-qty__input:focus-visible { outline: none; }
 
 /* Contrôle pièce par pièce (préparation, réception) : la station du moment en grand, les autres à la suite */
@@ -230,9 +233,9 @@ body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + 
 .row__body > .levels__vals { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); font-size: var(--fs-md); }
 .levels__src { font-size: var(--fs-xs); }
 .level-card { display: grid; gap: var(--s2); margin-top: var(--s3); font-size: var(--fs-sm); }
-.level-card p > .btn--text { margin-left: calc(-1 * var(--s2)); }
-.level-card p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .level-card .i { color: var(--f-text); }
+.level-card__prop { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.level-card__prop > .btn { flex: none; margin-right: calc(-1 * var(--s2)); }
 .level-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s2); align-items: end; }
 .level-form .field + .field { margin-top: 0; }
 
@@ -361,8 +364,11 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 @media (hover: hover) and (pointer: fine) { .numpad { display: none; } }
 @media (pointer: coarse) {
   .select--plain, .home__depot .select--plain, .po-price .input { font-size: 1rem; } /* sous 16 px, un iPhone agrandit la page dès qu'on touche le champ */
-  .qty__input[inputmode='none'] { caret-color: transparent; }
-} /* le pavé écrit toujours à la fin */
+  .qty__input[inputmode='none'] { caret-color: transparent; } /* le pavé écrit toujours à la fin */
+  /* Avec des gants : 44 px, même pour les petits contrôles et les noms de pièce qui ouvrent leur fiche */
+  .chip, .select--plain, .home__depot .select--plain, .check--inline, .linklike, .sublines__open, .banner--link { min-height: 2.75rem; }
+  .btn--text, .chip { min-width: 2.75rem; }
+}
 /* Écran court : la pièce, la quantité et tout le pavé restent visibles ensemble */
 @media (max-height: 46rem) {
   .inv .count-card { gap: var(--s2); padding: var(--s3) var(--s3) var(--s3); }

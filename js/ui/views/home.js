@@ -25,6 +25,7 @@ import { depotHue, familyOf } from '../look.js';
 import { destinations } from '../nav.js';
 import { readouts } from '../readout.js';
 import { currentJobs } from './jobs.js';
+import { unlockOffer } from '../unlock.js';
 
 let stopWedge = null;
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
@@ -151,7 +152,7 @@ function render() {
         ${icon('search')}<span class="lookup__text">Pièce, emplacement, réparation…</span><span class="lookup__scan">${icon('scan')}</span>
       </a>
 
-      ${setup(d)}
+      ${setup(d) || unlockOffer()}
 
       ${orderLine(d, now)}
 

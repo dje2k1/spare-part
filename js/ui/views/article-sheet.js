@@ -97,9 +97,9 @@ function levelsBlock(a) {
   const left = pr ? daysLeft(q, pr.avgDaily) : Infinity;
   if (!pr && !can('levels.manage')) return '';
   return html`<div class="card card--soft level-card">
-    ${pr ? html`${usageChart(a, pr.stats)}<p>${icon('chart', 'i--sm')} Consommation ≈ <span class="nowrap"><strong class="num">${pr.avgDaily.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</strong>/jour</span>${Number.isFinite(left) ? html` · rupture estimée vers le <strong>${fmtDate(new Date(Date.now() + left * 86_400_000))}</strong>` : ''}</p>` : html`<p class="muted">Pas encore de consommation observée dans ce dépôt.</p>`}
-    ${pr && can('levels.manage') && (pr.min !== lv.min || pr.max !== lv.max) ? html`<p class="level-card__prop">Seuils conseillés <strong class="num">${fmtInt(pr.min)} – ${fmtInt(pr.max)}</strong> <span class="muted">(actuels ${fmtInt(lv.min)} – ${fmtInt(lv.max)})</span>
-      <button type="button" class="btn btn--text" data-action="art.level.apply" data-min="${pr.min}" data-max="${pr.max}">Appliquer</button></p>` : ''}
+    ${pr ? html`${usageChart(a, pr.stats)}<p>${icon('chart', 'i--sm')} Consommation ≈ <span class="nowrap"><strong class="num">${pr.avgDaily.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}</strong>/jour</span>${Number.isFinite(left) ? html` · rupture estimée <span class="nowrap">vers le <strong>${fmtDate(new Date(Date.now() + left * 86_400_000))}</strong></span>` : ''}</p>` : html`<p class="muted">Pas encore de consommation observée dans ce dépôt.</p>`}
+    ${pr && can('levels.manage') && (pr.min !== lv.min || pr.max !== lv.max) ? html`<div class="level-card__prop"><p>Seuils conseillés <strong class="num nowrap">${fmtInt(pr.min)} – ${fmtInt(pr.max)}</strong> <span class="muted nowrap">au lieu de ${fmtInt(lv.min)} – ${fmtInt(lv.max)}</span></p>
+      <button type="button" class="btn btn--text" data-action="art.level.apply" data-min="${pr.min}" data-max="${pr.max}">Appliquer</button></div>` : ''}
     ${can('levels.manage') ? html`<form class="level-form" data-submit="art.level" novalidate>
       <label class="field"><span class="field__label">Seuil (${d.code || d.name})</span><input class="input input--mono" name="min" type="number" inputmode="numeric" min="0" value="${lv.min}"></label>
       <label class="field"><span class="field__label">Maximum</span><input class="input input--mono" name="max" type="number" inputmode="numeric" min="0" value="${lv.max}"></label>

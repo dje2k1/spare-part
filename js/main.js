@@ -6,6 +6,7 @@ import { defineRoutes, back, refresh, onScreen } from './ui/router.js';
 import { initLogin, showLogin } from './ui/views/login.js';
 import { setLogoutHandler, setBanner, clearBanner, runBanner, updateChrome, endSession } from './ui/session.js';
 import { initMenu, setInstallPrompt } from './ui/menu.js';
+import { initUnlock } from './ui/unlock.js';
 import { initBriefing } from './ui/briefing.js';
 import { detectServer, initServerMode, initSyncUi } from './ui/sync-ui.js';
 import { routes, initViews } from './ui/routes.js';
@@ -118,6 +119,7 @@ async function boot() {
   initDialogs();
   initLogin();
   initMenu();
+  initUnlock();
   initBriefing();
   initSyncUi();
   initSite();
@@ -145,7 +147,7 @@ async function boot() {
     store.load();
     if (store.db && (await upgradeLegacyPins(store.db)) > 0) store.save(); // PIN en clair (ancienne version) → hachés
   }
-  showLogin();
+  showLogin('', { ask: true });
   registerWorker();
   $('#boot')?.remove();
 }

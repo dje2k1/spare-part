@@ -6,6 +6,9 @@
 //   POST /api/directory           annuaire de connexion (dépôts, comptes) contre le code d'accès
 //   POST /api/login | /api/logout session par cookie HttpOnly
 //   POST /api/pin                 changer son PIN (PIN actuel vérifié par le serveur)
+//   POST /api/key/new | /api/key  activer Face ID ou l'empreinte sur un appareil : défi contre le PIN, puis clé publique
+//   POST /api/key/challenge       défi à signer pour se connecter (contre le code d'accès) · /api/key/login : la réponse
+//   POST /api/key/remove          désactiver
 //   GET  /api/session             session en cours
 //   GET  /api/snapshot            état complet (sans PIN) pour un appareil
 //   GET  /api/events?since=v      événements manqués
@@ -190,6 +193,19 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
   /** Compte verrouillé après des PIN erronés : trace dans le journal d'audit (au nom du compte visé). */
   const recordLockout = (r) => { if (r.lockout) store.serverOp('recordAuth', { kind: 'lockout', failures: r.lockout.failures }, r.lockout.user, r.lockout.user.depotId); };
 
+  const pinCode = (r) => (r.status === 503 ? 'busy' : 'pin');
+  /** Code d'accès de l'entreprise exigé avant toute session (annuaire, défi de connexion). */
+  function checkOrg(req, code) {
+    const org = auth.checkOrgFrom(code, ipOf(req));
+    if (org === 'blocked') throw new HttpError(429, 'Trop de tentatives depuis cette adresse : patientez quelques minutes.');
+    if (org !== 'ok') throw new HttpError(403, 'Code d\'accès incorrect.', { code: 'org' });
+  }
+  /** Session ouverte : trace dans le journal, cookie, réponse. */
+  function opened(req, res, r, kind) {
+    store.serverOp('recordAuth', { kind }, r.user, r.depotId);
+    send(req, res, 200, { user: r.user, depotId: r.depotId, v: store.version }, { 'Set-Cookie': cookie(req, r.token, sessionHours * 3600) });
+  }
+
   const cookie = (req, value, maxAge) => `${auth.COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${isHttps(req) ? '; Secure' : ''}`;
 
   // ── Routes ──
@@ -200,9 +216,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
 
     async 'POST /api/directory'(req, res) {
       const { json } = await readJson(req, LIMITS.json);
-      const org = auth.checkOrgFrom(json?.orgCode, ipOf(req));
-      if (org === 'blocked') throw new HttpError(429, 'Trop de tentatives depuis cette adresse : patientez quelques minutes.');
-      if (org !== 'ok') throw new HttpError(403, 'Code d\'accès incorrect.', { code: 'org' });
+      checkOrg(req, json?.orgCode);
       const meta = store.db.meta;
       send(req, res, 200, { ...auth.directory(), demoPins: meta.demo ? meta.demoPins ?? [] : [] });
     },
@@ -211,21 +225,59 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.login(json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 403 ? 'org' : r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
-      store.serverOp('recordAuth', { kind: 'login' }, r.user, r.depotId);
-      send(req, res, 200, { user: r.user, depotId: r.depotId, v: store.version }, { 'Set-Cookie': cookie(req, r.token, sessionHours * 3600) });
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 403 ? 'org' : pinCode(r), retryMs: r.retryMs ?? 0 });
+      opened(req, res, r, 'login');
     },
 
+    // `key` : clé de l'appareil qui change le PIN ; elle reste valable, celles des autres appareils tombent avec l'ancien PIN
     async 'POST /api/pin'(req, res) {
-      const s = session(req);
+      const s = session(req), before = s.user.pin?.salt;
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.changePin(s, json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
       const out = store.serverOp('changeOwnPin', { pin: r.record }, s.user, s.depotId);
       if (out.status !== 'ok') throw new HttpError(400, out.message || 'PIN refusé.');
+      auth.keys.renew(json.key, s.user.id, before);
       auth.revokeUser(s.user.id, s.key); // les autres appareils de ce compte doivent se reconnecter
       send(req, res, 200, { ok: true, v: store.version });
+    },
+
+    async 'POST /api/key/new'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      const r = await auth.newKey(s, json?.pin, ipOf(req));
+      recordLockout(r);
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      send(req, res, 200, { challenge: r.challenge });
+    },
+
+    async 'POST /api/key'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      if (!(await auth.keys.add(s.user.id, json ?? {}, hostOf(req)))) throw new HttpError(400, 'Activation expirée ou refusée : recommencez.', { code: 'challenge' });
+      store.serverOp('recordAuth', { kind: 'key-on' }, s.user, s.depotId);
+      send(req, res, 200, { ok: true });
+    },
+
+    async 'POST /api/key/remove'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      if (auth.keys.remove(json?.id, s.user.id)) store.serverOp('recordAuth', { kind: 'key-off' }, s.user, s.depotId);
+      send(req, res, 200, { ok: true });
+    },
+
+    async 'POST /api/key/challenge'(req, res) {
+      const { json } = await readJson(req, LIMITS.json);
+      checkOrg(req, json?.orgCode);
+      send(req, res, 200, { challenge: auth.keys.challenge() });
+    },
+
+    async 'POST /api/key/login'(req, res) {
+      const { json } = await readJson(req, LIMITS.json);
+      const r = await auth.loginWithKey(json ?? {}, hostOf(req), ipOf(req));
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.code });
+      opened(req, res, r, 'key-login');
     },
 
     async 'POST /api/logout'(req, res) {
@@ -320,7 +372,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const params = json?.params && typeof json.params === 'object' ? json.params : {};
       const r = await auth.approve({ userId: json?.userId, pin: json?.pin, depotId: params.depotId }, 'inventory', ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
       if (!spendOps(s.user.id, 1)) throw new HttpError(429, 'Trop d\'opérations envoyées en peu de temps : réessayez dans un instant.', { code: 'rate' });
       const out = store.apply({ opId: json?.opId, name: 'commitInventory', params: signedBy(params, r.user.name), depotId: params.depotId }, s.user);
       if (out.status === 'rejected') throw new HttpError(400, out.message, { code: out.code });

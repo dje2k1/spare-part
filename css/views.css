@@ -71,7 +71,11 @@ body.no-tabbar .tabbar { display: none; }
 .sticky-tools { position: sticky; top: calc(var(--topbar-h) + var(--safe-t)); z-index: 20; margin-bottom: var(--s3); padding-bottom: var(--s2); background: var(--bg); box-shadow: 0 1px 0 var(--line); }
 .searchbar { display: block; position: relative; padding: var(--s3) var(--s4) 0; }
 .searchbar .i { position: absolute; left: calc(var(--s4) + 0.95rem); top: calc(var(--s3) + 0.95rem); color: var(--f-text); pointer-events: none; }
-.searchbar .input { padding-left: 2.85rem; }
+.searchbar .input { padding-left: 2.85rem; text-overflow: ellipsis; }
+/* Recherche et période côte à côte */
+.searchbar--with { display: flex; gap: var(--s2); }
+.searchbar--with > .input { flex: 1; min-width: 0; }
+.searchbar--with > .select { flex: none; width: auto; }
 
 /* ── Connexion : bleu émail, plaque MODE ; le panneau tient au bas de l'écran, sous le pouce ── */
 .login { position: fixed; inset: 0; z-index: 1500; overflow-y: auto; overflow-x: hidden; background: var(--brand-fill); }

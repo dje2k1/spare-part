@@ -7,6 +7,7 @@ import { openDrawer, closeDrawer, openSheet, closeSheet, confirmDialog } from '.
 import { navigate } from './router.js';
 import { endSession } from './session.js';
 import { serverChangePin } from './sync-ui.js';
+import { canUnlock, keyOf, renewKey, unlockWith, unlockIcon } from './unlock.js';
 import { toast } from './toast.js';
 import { ROLES, APP_LABEL, APP_VERSION } from '../core/config.js';
 import { hashPin, verifyPin, pinPolicy } from '../core/auth.js';
@@ -29,7 +30,7 @@ function menu() {
   const d = depot();
   const theme = prefs.get('theme', 'auto');
   const sound = prefs.get('sound', true);
-  const sync = syncEngine()?.status();
+  const sync = syncEngine()?.status(), key = Boolean(keyOf(u.id));
   return html`
     <div class="drawer__head">
       ${avatar(u.name)}
@@ -42,6 +43,7 @@ function menu() {
       <button type="button" class="menu-item fam-teal" data-action="menu.printer">${icon('printer')}<span>Imprimante : ${printerLabel()}</span></button>
       <button type="button" class="menu-item fam-violet" data-action="menu.theme">${icon(THEMES[theme][1])}<span>${THEMES[theme][0]}</span></button>
       <button type="button" class="menu-item fam-amber" data-action="menu.sound">${icon('flash')}<span>Son et vibration : ${sound ? 'activés' : 'désactivés'}</span></button>
+      ${key || canUnlock() ? html`<button type="button" class="menu-item fam-brand" data-action="unlock.${key ? 'off' : 'on'}">${icon(unlockIcon)}<span>Ouvrir avec ${unlockWith} : ${key ? 'activé' : 'désactivé'}</span></button>` : ''}
       <button type="button" class="menu-item fam-slate" data-action="menu.pin">${icon('key')}<span>Changer mon PIN</span></button>
       ${installPrompt ? html`<button type="button" class="menu-item fam-brand" data-action="menu.install">${icon('download')}<span>Installer l'application</span></button>` : ''}
     </div>
@@ -80,13 +82,13 @@ export function initMenu() {
     'menu.pin': () => { closeDrawer(); changePinSheet(); },
     async 'menu.pin.save'(form) {
       const err = form.querySelector('[data-err]');
-      const u = db().users[state.session.user.id];
+      const u = db().users[state.session.user.id], key = keyOf(u.id);
       const policy = pinPolicy(val(form, 'new'), { role: state.session.user.role });
       if (!policy.ok) { err.textContent = policy.reason; return; }
       if (val(form, 'new') !== val(form, 'new2')) { err.textContent = 'Les deux PIN ne correspondent pas.'; return; }
       if (state.serverMode) {
         // Le serveur vérifie le PIN actuel et calcule l'empreinte : une session laissée ouverte ne suffit pas
-        const r = await serverChangePin(val(form, 'old'), val(form, 'new'));
+        const r = await serverChangePin(val(form, 'old'), val(form, 'new'), key?.id);
         if (!r.ok) { err.textContent = r.error; return; }
       } else {
         const st = lockout.status(u.id);
@@ -95,6 +97,7 @@ export function initMenu() {
         lockout.success(u.id);
         run(changeOwnPin, { pin: await hashPin(val(form, 'new')) });
       }
+      renewKey(key);
       await closeSheet();
       toast('PIN modifié.', { tone: 'ok' });
     },

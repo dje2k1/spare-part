@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, html, typo, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, sumOf, typeDigit, typedDigits, fmtRelative, fmtSpan, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
+import { execFileSync } from 'node:child_process';
+import { esc, html, typo, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, sumOf, typeDigit, typedDigits, fmtRelative, fmtSpan, fmtDay, fmtDayMonth, fmtTime, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
 
 test('esc échappe & < > " \' et `', () => {
   assert.equal(esc(`<img src="x" onerror='a'>&\``), '&lt;img src=&quot;x&quot; onerror=&#39;a&#39;&gt;&amp;&#96;');
@@ -37,7 +38,7 @@ test('html`` échappe toute valeur interpolée', () => {
 test('typographie : aucun signe ni unité ne peut se retrouver seul en début de ligne', () => {
   const shown = (s) => String(s).replace(/\u00a0/g, '_');
   assert.equal(shown(typo('Annuler « Zip » ? Oui : 12 € !')), 'Annuler «_Zip_»_? Oui_: 12_€_!');
-  assert.equal(shown(typo('SAV n° 12 – 5 cm, 3 h, ≈ 2 j, × 3, 5 hommes, 4 joints')), 'SAV n°_12_– 5_cm, 3_h, ≈_2_j, ×_3, 5 hommes, 4 joints');
+  assert.equal(shown(typo('SAV n° 12 – 5 cm, 3 h, 30 s, ≈ 2 j, × 3, 5 hommes, 4 joints, 2 sorties')), 'SAV n°_12_– 5_cm, 3_h, 30_s, ≈_2_j, ×_3, 5 hommes, 4 joints, 2 sorties');
   assert.equal(shown(html`<p title="Quoi ?">Total : ${12} € « ${'Fil : or'} » ${3} j ${4} jours ${html`<b>5 cm</b>`} ?</p>`), '<p title="Quoi ?">Total_: 12_€ «_Fil_: or_» 3_j 4 jours <b>5_cm</b>_?</p>');
 });
 
@@ -132,6 +133,24 @@ test('localDay : jour LOCAL (et non UTC) au format AAAA-MM-JJ', () => {
   assert.equal(localDay(d), '2026-10-11');
   assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
   assert.match(localDay(), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('jour en clair : aujourd\'hui, hier (même au changement de mois ou d\'année), sinon le jour, et l\'année si ce n\'est pas celle-ci', () => {
+  const now = new Date(2027, 0, 1, 9);
+  assert.equal(fmtDay('2027-01-01', now), 'Aujourd\'hui');
+  assert.equal(fmtDay('2026-12-31', now), 'Hier');
+  assert.equal(fmtDay('2026-12-21', now), 'lundi 21 décembre 2026');
+  assert.equal(fmtDay('2026-12-21', new Date(2026, 11, 28, 23, 59)), 'lundi 21 décembre');
+  assert.equal(fmtDay('2026-11-01', new Date(2026, 11, 28)), 'dimanche 1er novembre');
+  assert.equal(fmtDay('demain', now), '—');
+  assert.deepEqual([fmtTime(new Date(2026, 11, 28, 9, 5)), fmtTime('demain')], ['09:05', '—']);
+  assert.deepEqual([fmtDayMonth(new Date(2027, 0, 1)), fmtDayMonth('demain')], ['1er janvier', '—']);
+});
+
+test('« Hier » reste la veille quand l\'heure change : ce jour-là a 23 ou 25 heures', () => {
+  const code = `import { fmtDay } from ${JSON.stringify(new URL('../../js/lib/text.js', import.meta.url).href)};
+    console.log(fmtDay('2026-03-29', new Date(2026, 2, 30, 0, 5)), fmtDay('2026-10-24', new Date(2026, 9, 25, 23, 30)));`;
+  assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TZ: 'Europe/Paris' }, encoding: 'utf8' }).trim(), 'Hier Hier');
 });
 
 test('tri naturel français et recherche répétée (cache) cohérents', () => {
