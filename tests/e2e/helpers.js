@@ -2,6 +2,7 @@
 // ÉCHOUER tout test produisant une erreur JS, une violation de CSP ou une erreur réseau inattendue.
 import { test as base, expect } from '@playwright/test';
 import { buildDemoDb } from '../../js/core/seed.js';
+import { createStore } from '../../js/core/store.js';
 import { KEYS } from '../../js/core/config.js';
 
 let cachedDemo = null;
@@ -69,7 +70,12 @@ export async function loginDemo(page, opts = {}) {
   await login(page, opts);
 }
 
-export const db = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEYS.db);
+/** Base enregistrée sur l'appareil, relue comme au prochain démarrage : instantané + journal des opérations. */
+export async function db(page) {
+  const saved = await page.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), [KEYS.db, KEYS.log]);
+  const storage = { getItem: (k) => ({ [KEYS.db]: saved[0], [KEYS.log]: saved[1] })[k] ?? null, setItem() {}, removeItem() {} };
+  return createStore({ storage }).load();
+}
 
 /**
  * Pièce en stock (au moins `min`) dans le dépôt dont le nom contient `depotName`, la mieux pourvue.

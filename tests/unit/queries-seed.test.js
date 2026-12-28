@@ -262,6 +262,16 @@ test('démo : simulation complète, déterministe, relative à « maintenant »'
   assert.deepEqual(Object.values(again.orders).map((o) => o.status).sort(), Object.values(db.orders).map((o) => o.status).sort());
 });
 
+test('démo : aussi riche un lundi ou un mardi (après un dimanche fermé) que les autres jours', async () => {
+  for (let d = 0; d < 7; d++) {
+    const now = new Date(NOW.getTime() + d * DAY);
+    const db = await buildDemoDb(now, FAST);
+    const paris = byCode(db, 'DEP-01').id;
+    assert.ok(q.pendingIncoming(db, paris).length >= 1, `jour ${now.getDay()} : un transfert à réceptionner`);
+    assert.ok(Object.values(db.orders).some((o) => o.depotId === paris && o.status === 'shipped'), `jour ${now.getDay()} : une livraison à réceptionner`);
+  }
+});
+
 test('démo : cohérence stock ↔ historique (jamais négatif) et PIN vérifiables', async () => {
   const db = await buildDemoDb(NOW, FAST);
   for (const d of Object.keys(db.depots)) for (const a of Object.keys(db.articles)) {

@@ -6,6 +6,7 @@ export const DB_VERSION = 6;
 
 export const KEYS = {
   db: 'mode_stock_v5',
+  log: 'mode_stock_log', // opérations depuis le dernier instantané de la base (voir store.js)
   legacyDb: 'dior_v4', // ancien format (PIN en clair) : migré puis supprimé
   legacyOld: ['dior_v1', 'dior_v2', 'dior_v3', 'stockpieces_v2'],
   prefs: 'mode_prefs',

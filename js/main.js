@@ -34,11 +34,19 @@ function remoteRefresh() {
   }, 1000);
 }
 
+/** Journal local → instantané, à un moment calme : 15 s sans opération, puis un temps mort du navigateur. */
+const whenIdle = window.requestIdleCallback ?? ((fn) => setTimeout(fn, 0));
+let compactTimer = null;
+function compactLater() {
+  clearTimeout(compactTimer);
+  compactTimer = setTimeout(() => whenIdle(() => store.compact(), { timeout: 5000 }), 15_000);
+}
+
 function wireStore() {
   store.subscribe((event, detail) => {
     if (event === 'save-error') {
       setBanner('save', { tone: 'error', text: 'Sauvegarde impossible : le stockage de l\'appareil est plein ou bloqué. Exportez vos données dès que possible.', action: { label: 'Exporter', run: () => location.assign('#/admin?s=data') } });
-    } else if (event === 'saved') clearBanner('save');
+    } else if (event === 'saved') { clearBanner('save'); compactLater(); }
     else if (event === 'trimmed') toast('Stockage presque plein : les plus anciens journaux ont été élagués.', { tone: 'error', ms: 7000 });
     if (!state.session) return;
     if (event === 'changed' || event === 'reloaded' || event === 'replaced') {
@@ -60,8 +68,15 @@ function revalidateSession() {
 }
 
 function wireGlobal() {
-  // Un autre onglet a écrit : on recharge (évite que le dernier écrivain écrase silencieusement).
-  window.addEventListener('storage', (e) => { if (e.key === KEYS.db && e.newValue && state.session && !state.serverMode) store.reload(); });
+  // Un autre onglet a écrit : on reprend ses opérations. Données effacées ailleurs : cet onglet ne doit pas les réécrire.
+  window.addEventListener('storage', (e) => {
+    if (state.serverMode || !store.db) return;
+    if (e.key === null || (e.key === KEYS.db && e.newValue === null)) location.reload();
+    else if (e.key === KEYS.db) store.reload();
+    else if (e.key === KEYS.log && e.newValue) store.catchUp();
+  });
+  // En arrière-plan : le bon moment pour refaire l'instantané (personne n'attend l'écran)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') store.compact({ force: true }); });
   const net = () => { state.online = navigator.onLine; if (state.session) updateChrome(); };
   window.addEventListener('online', net);
   window.addEventListener('offline', net);

@@ -393,7 +393,7 @@ export function initAdmin() {
     async 'adm.wipe'() {
       const word = await promptDialog({ title: 'Effacer toutes les données ?', label: 'Tapez EFFACER pour confirmer', hint: 'Les données de cet appareil seront supprimées définitivement. Exportez une sauvegarde avant.', confirmLabel: 'Effacer', validate: (v) => (v === 'EFFACER' ? '' : 'Tapez exactement EFFACER.') });
       if (word !== 'EFFACER') return;
-      try { storage.removeItem(KEYS.db); storage.removeItem(KEYS.session); } catch { /* ignoré */ }
+      try { for (const k of [KEYS.db, KEYS.log, KEYS.session]) storage.removeItem(k); } catch { /* ignoré */ }
       location.assign(location.pathname);
     },
   });

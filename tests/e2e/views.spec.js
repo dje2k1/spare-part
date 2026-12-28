@@ -1,5 +1,5 @@
 // Parcours de toutes les vues avec la base de démo : aucune erreur JS/CSP, contenu attendu, captures optionnelles.
-import { test, expect, loginDemo, go } from './helpers.js';
+import { test, expect, loginDemo, go, db } from './helpers.js';
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
@@ -37,7 +37,7 @@ test.describe('vues', () => {
 
   test('fiche de scan, fiche article et accueil de l\'entrepôt : sans défilement horizontal', async ({ page }) => {
     await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
-    const longest = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('mode_stock_v5')).articles).sort((a, b) => b.name.length - a.name.length)[0].ean);
+    const longest = Object.values((await db(page)).articles).sort((a, b) => b.name.length - a.name.length)[0].ean;
     await go(page, '#/scan/out');
     await page.locator('#scan-q').fill(longest);
     await page.locator('#scan-q').press('Enter');

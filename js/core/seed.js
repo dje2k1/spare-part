@@ -165,7 +165,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   for (let day = 0; day <= SIM_DAYS; day++) {
     const date = new Date(start.getTime() + day * DAY);
     const dow = date.getDay();
-    if (dow === 0 && day !== SIM_DAYS) continue; // dimanche
+    // Dimanche : fermé — sauf les deux derniers jours, qui préparent la situation de la démonstration (livraison en
+    // route, transfert à réceptionner) : un lundi ou un mardi, la démo doit être aussi riche que les autres jours.
+    if (dow === 0 && day < SIM_DAYS - 2) continue;
     const last = day === SIM_DAYS;
     openDay(day);
     // Situation du jour, riche pour la démonstration : Lyon et Nice envoient leur commande ce matin
