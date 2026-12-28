@@ -10,7 +10,7 @@ const LOOK = {
   plan: ['teal', 'map'],
   transfers: ['blue', 'swap'],
   journal: ['slate', 'clock'],
-  photo: ['rose', 'sparkles'],
+  photo: ['rose', 'camera'],
   inventory: ['amber', 'clipboard'],
   dashboard: ['indigo', 'chart'],
   admin: ['slate', 'settings'],

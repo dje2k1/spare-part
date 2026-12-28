@@ -3,6 +3,7 @@
 import { db, depot, can, cached } from './state.js';
 import { incomingParcels } from '../core/queries.js';
 import { direct } from './buying.js';
+import { aiReady } from './ai.js';
 import { openJobs, countPlan, gapsToSettle } from '../core/work.js';
 import { buildIndex } from '../core/search.js';
 
@@ -21,6 +22,7 @@ const ALL = [
   ['Stock', 'plan', 'map', 'Plan des emplacements', always, 'rack rayonnage étagère case'],
   ['Stock', 'inventory', 'clipboard', 'Inventaire guidé', () => can('inventory'), 'comptage complet signature'],
   ['Stock', 'labels', 'tag', 'Étiquettes', () => can('labels'), 'imprimer code-barres imprimante'],
+  ['Stock', 'photo', 'camera', 'Reconnaître par photo', () => can('article.edit') || (can('move') && aiReady()), 'image identifier sans étiquette inconnue analyser produit'],
   ['Approvisionnement', 'orders', 'truck', () => (central() ? 'Commandes des ateliers' : 'Mes commandes'), () => central() || !direct(), 'livraison réception préparer expédier'],
   ['Approvisionnement', 'order', 'cart', 'Panier de commande', () => !direct() && can('order.request'), 'commander entrepôt réapprovisionner réassort alerte rupture manque'],
   ['Approvisionnement', 'purchases', 'cart', 'Commandes fournisseurs', () => direct() && can('order.receive'), 'achat acheter livraison réapprovisionner réassort alerte rupture manque'],
@@ -29,7 +31,6 @@ const ALL = [
   ['Pilotage', 'dashboard', 'chart', 'Tableau de bord', always, 'statistiques indicateurs valeur graphique'],
   ['Pilotage', 'reports', 'file', 'Rapport hebdomadaire', () => can('reports'), 'semaine imprimer bilan'],
   ['Pilotage', 'journal', 'clock', () => (can('audit.view') ? 'Journal et audit' : 'Historique'), always, 'mouvements passé qui quand'],
-  ['Pilotage', 'photo', 'sparkles', 'Analyser un produit', () => can('article.edit'), 'photo pièces identifier reconnaître image'],
   ['Gestion', 'admin', 'settings', 'Administration', () => can('import'), 'paramètres comptes sauvegarde import export dépôts'],
 ];
 

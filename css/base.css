@@ -41,6 +41,9 @@ table { border-collapse: collapse; width: 100%; }
 :focus-visible { outline: 3px solid var(--f-text); outline-offset: 2px; border-radius: var(--r-xs); }
 :where(.topbar, .page-head, .hero, .tile, .boot, .login__brand, .drawer__head, .scanner) :focus-visible,
 :where(.tile, .scanner__start):focus-visible { outline-color: var(--f-on, #fff); }
+/* Choisir un fichier : le champ est dans l'étiquette, qui montre son focus, ou le fichier glissé au-dessus */
+label:has(> input[type='file']:focus-visible), label.is-over { outline: 3px solid var(--f-text); outline-offset: 2px; }
+.scanner label:has(> input[type='file']:focus-visible), .scanner label.is-over { outline-color: var(--f-on, #fff); }
 
 /* Mots recherchés, repérés dans les résultats */
 mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: color-mix(in srgb, var(--amber-fill) 45%, transparent); color: var(--ink); }

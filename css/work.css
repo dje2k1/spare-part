@@ -275,6 +275,7 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .find__head { display: flex; align-items: center; justify-content: space-between; min-height: 2.75rem; padding: 0 var(--s4); }
 .find__head h3 { font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow); text-transform: uppercase; letter-spacing: 0.03em; line-height: 1.1; }
 #find-results > .find__head { margin-top: var(--s5); }
+.find__next { justify-content: center; --gap: var(--s2); }
 .find__note { margin: var(--s4) var(--s4) var(--s2); font-size: var(--fs-md); color: var(--ink-2); }
 /* Un geste écrit, prêt à valider : la plaque de droite dit ce que fera l'appui */
 .ask__go { flex: none; display: inline-grid; place-items: center; min-width: 2.75rem; min-height: 2.5rem; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--f); color: var(--f-on); font-size: var(--fs-sm); font-weight: 800; font-stretch: 84%; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; transition: transform 120ms var(--ease); }
@@ -416,7 +417,6 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .series__codes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .series__codes .pick-loc { min-width: 0; }
 /* Import : le fichier, ses colonnes (ce qu'elles contiennent, et le choix), les options */
-.photo-drop.is-over { border-color: var(--f-text); background: var(--f-soft); }
 .filecard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .filecard > .grow { min-width: 0; overflow-wrap: anywhere; }
 .filecard__sheet { flex: 1 0 100%; }

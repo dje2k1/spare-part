@@ -14,7 +14,7 @@ import { stockOf, articleLocations, locCode, families, depotLocationCodes, level
 import { jobsWaitingFor, jobName } from '../../core/work.js';
 import { searchArticles, pieceRow } from '../../core/find.js';
 import { REASONS, LIMITS } from '../../core/config.js';
-import { thumb, statusPill, segmented, articleRow, miniQty } from '../components.js';
+import { thumb, statusPill, segmented, articleRow, miniQty, filePick } from '../components.js';
 import { createScanner, scannerAvailable, cameraErrorMessage, decodePhoto } from '../scanner.js';
 import { openSheet } from '../dialogs.js';
 import { feedback } from '../feedback.js';
@@ -27,6 +27,8 @@ import { lotOf, saveLot, addToLot, setLotQty } from '../lot.js';
 import { askCount, recordCount, undoGroup } from '../quick.js';
 import { still } from '../motion.js';
 import { dueForCount } from './count.js';
+import { aiReady, photoRow } from '../ai.js';
+import { recognise } from './photo.js';
 
 const MODES = { in: 'Entrée de stock', out: 'Sortie de stock', transfer: 'Transfert' };
 const VERBS = { in: 'Valider l\'entrée', out: 'Valider la sortie', transfer: 'Créer le transfert' };
@@ -89,9 +91,8 @@ function camera(lot) {
       <button type="button" class="scanner__lot" data-action="scan.lot" aria-pressed="${String(inLot())}">${icon('list', 'i--sm')}En lot${waiting ? html`<span class="scanner__count num">${waiting}</span>` : ''}</button>
       ${on ? html`${S.cam === 'live' && scanner?.hasTorch() ? html`<button type="button" class="scanner__btn" data-key="torch" data-action="scan.torch" aria-label="Lampe torche" aria-pressed="${String(S.torch)}">${icon('flash')}</button>` : ''}
         <button type="button" class="scanner__btn" data-key="stop" data-action="scan.camera.stop" aria-label="Arrêter la caméra">${icon('x')}</button>`
-        : html`<label class="scanner__btn" for="scan-photo" data-key="photo"><span class="sr-only">Lire un code sur une photo</span>${icon('camera')}</label>`}
+        : filePick({ id: 'scan-photo', change: 'scan.photo', accept: 'image/*', camera: true, cls: 'scanner__btn', label: html`<span class="sr-only">Lire un code sur une photo</span>${icon('camera')}` })}
     </div>
-    <input type="file" id="scan-photo" class="sr-only" accept="image/*" capture="environment" data-change="scan.photo" ${on ? 'disabled' : ''}>
   </div>`;
 }
 
@@ -110,14 +111,17 @@ function suggestions(q) {
     ${digits && isCode(q) && !resolveEan(db(), q) ? html`<button type="button" class="row" data-action="scan.pick" data-ean="${q}"><span class="row__lead thumb">${icon('barcode')}</span><span class="row__body"><span class="row__title">Utiliser le code ${q}</span><span class="row__meta">Code inconnu${S.mode === 'in' ? ' — vous pourrez créer la pièce' : ''}</span></span></button>` : ''}
     ${rows.map((x) => articleRow(x, { action: 'scan.pick', q }))}
     ${creates ? html`<button type="button" class="row" data-action="scan.newcode"><span class="row__lead thumb">${icon('plus')}</span><span class="row__body"><span class="row__title">Créer « ${q} » sans code-barres</span><span class="row__meta">Un code interne EAN-13 sera généré (étiquette imprimable)</span></span></button>` : ''}
-    ${!rows.length && !digits && !creates ? html`<p class="muted pad">Aucune pièce ne correspond.</p>` : ''}</div>`;
+    ${!rows.length && !digits && !creates ? html`<p class="muted pad">Aucune pièce ne correspond.</p>` : ''}
+    ${!rows.length && !digits ? photoRow('Chercher par photo', 'Avec la pièce sous les yeux') : ''}</div>`;
 }
+
+const noCode = () => (aiReady() ? html`<div class="list scan__suggest" data-key="photo">${photoRow('Pas de code sur la pièce ?', 'La reconnaître par photo')}</div>` : '');
 
 /** Rien en cours : les dernières pièces de la personne, à portée du pouce. */
 function hints(lot) {
   const rows = recents().map((ean) => db().articles[ean]).filter(Boolean).slice(0, 4);
-  if (!rows.length) return html`<div class="scan__tips"><p>${icon('scan', 'i--sm')} ${lot ? 'Scannez les pièces l\'une après l\'autre : elles s\'ajoutent à la liste, que vous validez en une fois.' : 'Scannez une pièce : sa fiche s\'ouvre, il ne reste que la quantité.'}</p></div>`;
-  return html`<section data-key="recents"><h3 class="scan__title">Vos dernières pièces</h3><div class="list scan__suggest">${rows.map((x) => articleRow(pieceRow(db(), depot().id, x), { action: 'scan.pick' }))}</div></section>`;
+  if (!rows.length) return html`<div class="scan__tips" data-key="tips"><p>${icon('scan', 'i--sm')} ${lot ? 'Scannez les pièces l\'une après l\'autre : elles s\'ajoutent à la liste, que vous validez en une fois.' : 'Scannez une pièce : sa fiche s\'ouvre, il ne reste que la quantité.'}</p></div>${noCode()}`;
+  return html`<section data-key="recents"><h3 class="scan__title">Vos dernières pièces</h3><div class="list scan__suggest">${rows.map((x) => articleRow(pieceRow(db(), depot().id, x), { action: 'scan.pick' }))}</div>${noCode()}</section>`;
 }
 
 /** L'action principale reste sous le pouce, quelle que soit la longueur de la fiche ou de la liste. */
@@ -487,7 +491,11 @@ export function initScan() {
       if (!file) return;
       const code = await decodePhoto(file);
       input.value = '';
-      if (!code) { feedback('error'); toast('Aucun code lisible sur la photo. Rapprochez-vous et réessayez.', { tone: 'error' }); return; }
+      if (!code) {
+        feedback('error');
+        toast('Aucun code lisible sur la photo. Rapprochez-vous et réessayez.', { tone: 'error', ...(aiReady() && { action: { label: 'Reconnaître', run: () => recognise(file) } }) });
+        return;
+      }
       onCode(code);
     },
     'scan.clear': () => rearm(),

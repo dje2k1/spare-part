@@ -23,7 +23,7 @@ export default defineConfig({
     serviceWorkers: 'block', // les tests dédiés au hors-ligne l'autorisent explicitement
     reducedMotion: 'reduce', // tests déterministes : animations décoratives coupées (préférence système respectée par l'application)
     launchOptions: { executablePath },
-    trace: 'retain-on-failure',
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure', // en CI, un test raté est rejoué : c'est ce second passage qui est enregistré
   },
   projects: [{ name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: false, hasTouch: true } }],
   webServer: {

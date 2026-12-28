@@ -16,7 +16,8 @@
 //   GET  /api/stream              flux temps réel (Server-Sent Events)
 //   POST /api/ops                 opérations d'un appareil (file d'attente hors ligne)
 //   POST /api/inventory           inventaire validé par un autre responsable, qui donne son PIN
-//   POST /api/ai/analyze          analyse photo (clé API côté serveur)
+//   POST /api/ai/analyze          pièces détachées d'un produit photographié (clé API côté serveur)
+//   POST /api/ai/identify         pièce du catalogue la plus ressemblante à une photo (ouvert aux magasiniers)
 //   GET  /api/admin/backup        sauvegarde complète (administrateur)
 //   POST /api/admin/restore       restauration (administrateur)
 //   GET  /api/admin/backups       sauvegardes automatiques quotidiennes (liste) · /api/admin/backups/file?name=… (fichier)
@@ -30,6 +31,7 @@ import { createAiProxy } from './ai.js';
 import { createBackups } from './backups.js';
 import { makeBackup, parseBackup } from '../js/core/schema.js';
 import { can } from '../js/core/auth.js';
+import { partsToCompare } from '../js/core/identify.js';
 import { APP_VERSION, SYNC_BYTES } from '../js/core/config.js';
 
 const TYPES = {
@@ -188,6 +190,18 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
     if (!s) throw new HttpError(401, 'Session expirée : reconnectez-vous.', { code: 'auth' });
     if (perm && !can(s.user.role, perm)) throw new HttpError(403, 'Action non autorisée pour votre rôle.', { code: 'forbidden' });
     return s;
+  }
+
+  /** Analyse de photo : droit, service configuré, appel abandonné si l'appareil s'en va. `ask(json, user, signal)`. */
+  async function askAi(req, res, perm, ask) {
+    const s = session(req, perm);
+    if (!aiProxy) throw new HttpError(404, 'Analyse photo non configurée sur le serveur.', { code: 'ai_off' });
+    const { json } = await readJson(req, LIMITS.ai);
+    const ctrl = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
+    const r = await ask(json, s.user, ctrl.signal);
+    if (r.status !== 200) throw new HttpError(r.status, r.error, { code: 'ai' });
+    return r;
   }
 
   /** Compte verrouillé après des PIN erronés : trace dans le journal d'audit (au nom du compte visé). */
@@ -380,14 +394,13 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
     },
 
     async 'POST /api/ai/analyze'(req, res) {
-      const s = session(req, 'article.edit');
-      if (!aiProxy) throw new HttpError(404, 'Analyse photo non configurée sur le serveur.', { code: 'ai_off' });
-      const { json } = await readJson(req, LIMITS.ai);
-      const ctrl = new AbortController();
-      res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
-      const r = await aiProxy.analyze(json, s.user, ctrl.signal);
-      if (r.status !== 200) throw new HttpError(r.status, r.error, { code: 'ai' });
-      send(req, res, 200, { message: r.message });
+      const { message } = await askAi(req, res, 'article.edit', (json, user, signal) => aiProxy.analyze(json, user, signal));
+      send(req, res, 200, { message });
+    },
+
+    async 'POST /api/ai/identify'(req, res) {
+      const { found } = await askAi(req, res, 'move', (json, user, signal) => aiProxy.identify(json, user, signal, partsToCompare(store.db, String(json?.depotId ?? ''))));
+      send(req, res, 200, { found });
     },
 
     'GET /api/admin/backup'(req, res) {

@@ -40,7 +40,7 @@ for (const scheme of ['light', 'dark']) {
         ['12-articles', '#/articles'], ['13-orders', '#/orders'], ['14-cart', '#/order'], ['15-scan-out', '#/scan/out'],
         ['16-dashboard', '#/dashboard'], ['17-journal', '#/journal'], ['18-plan', '#/plan'], ['19-transfers', '#/transfers'],
         ['20-levels', '#/levels'], ['21-labels', '#/labels'], ['22-reports', '#/reports'], ['23-inventory', '#/inventory'],
-        ['24-admin', '#/admin'], ['25-photo', '#/photo'],
+        ['24-admin', '#/admin'], ['25-photo', '#/photo'], ['25b-photo-produit', '#/photo?m=product'],
       ]) {
         await go(page, hash);
         await page.waitForTimeout(450);

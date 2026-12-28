@@ -91,10 +91,10 @@ export function listenWedge(onCode) {
 let cam = null;
 
 /**
- * Caméra en feuille, lecture continue. `onCode(code)` peut renvoyer `false` pour fermer la feuille.
+ * Caméra en feuille, lecture continue. `onCode(code)` peut renvoyer `false` pour fermer la feuille ; `more` : ajout sous le viseur.
  * La caméra est coupée à la fermeture (bouton, geste retour, fin de saisie).
  */
-export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de la pièce', onCode }) {
+export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de la pièce', more = '', onCode }) {
   openSheet({
     title,
     body: html`<div class="camsheet">
@@ -104,7 +104,7 @@ export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de 
         <div class="scanner__start" id="camsheet-msg"><span class="spinner" role="status"></span><span class="scanner__hint">Démarrage de la caméra…</span></div>
       </div>
       <p class="muted center" id="camsheet-hint">${hint}</p>
-      <p class="camsheet__last" id="camsheet-last" aria-live="polite"></p></div>`,
+      <p class="camsheet__last" id="camsheet-last" aria-live="polite"></p>${more}</div>`,
     foot: html`<button type="button" class="btn btn--secondary btn--block" data-action="sheet.close">Terminer</button>`,
     onClose: () => { cam?.stop(); cam = null; },
     async mount() {

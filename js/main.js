@@ -15,6 +15,7 @@ import { initPicker } from './ui/picker.js';
 import { initChecklist } from './ui/checklist.js';
 import { initCounter } from './ui/counter.js';
 import { initKeys } from './ui/keys.js';
+import { initDrop } from './ui/drop.js';
 import { initReadout } from './ui/readout.js';
 import { paintRail } from './ui/rail.js';
 import { onWidth } from './ui/wide.js';
@@ -127,6 +128,7 @@ async function boot() {
   initChecklist();
   initCounter();
   initKeys();
+  initDrop();
   initReadout();
   initViews();
   actions({

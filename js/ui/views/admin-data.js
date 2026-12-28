@@ -10,6 +10,7 @@ import { makeBackup } from '../../core/schema.js';
 import { backupState } from '../../core/setup.js';
 import { centralDepot } from '../../core/queries.js';
 import { KEYS } from '../../core/config.js';
+import { filePick } from '../components.js';
 import { openSheet, closeSheet, confirmDialog, promptDialog } from '../dialogs.js';
 import { doneWithUndo } from '../quick.js';
 import { endSession } from '../session.js';
@@ -81,7 +82,7 @@ function serverBackups() {
 }
 
 function backupCard() {
-  const restore = (label) => html`<label class="btn btn--secondary btn--block" for="restore-file">${icon('upload')}${label}</label><input type="file" id="restore-file" class="sr-only" accept="application/json,.json" data-change="adm.restore">`;
+  const restore = (label) => filePick({ id: 'restore-file', change: 'adm.restore', accept: 'application/json,.json', label: html`${icon('upload')}${label}` });
   if (state.serverMode) {
     return html`<section class="card stack"><h3 class="card__title">${icon('cloud', 'i--sm')}Sauvegarde du serveur</h3>
       <p class="muted">Les données de tous les dépôts sont enregistrées sur le serveur de l'entreprise. Téléchargez de temps en temps une sauvegarde complète et gardez-la ailleurs que sur ce serveur.</p>

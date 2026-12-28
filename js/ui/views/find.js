@@ -26,6 +26,7 @@ import { openArticle } from './article-sheet.js';
 import { openPlace } from './plan.js';
 import { statusPill as orderPill } from './orders.js';
 import { jobPill } from './jobs.js';
+import { aiReady, photoRow } from '../ai.js';
 
 const F = { q: '', scope: 'all', limit: PAGE, done: new Set() };
 let timer = null;
@@ -134,7 +135,8 @@ function nothing(q) {
   return emptyState({
     icon: code ? 'barcode' : 'search', title: code ? 'Code inconnu du catalogue' : 'Aucun résultat',
     text: code ? `Le code ${code} n'est rattaché à aucune pièce.` : 'Essayez un autre mot, une référence, un emplacement ou les derniers chiffres du code-barres.',
-    action: create ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="find.create">${icon('plus', 'i--sm')}Créer cette pièce</button>` : '',
+    action: html`<div class="flex flex--wrap find__next">${aiReady() ? html`<a class="btn btn--secondary btn--sm" href="#/photo">${icon('camera', 'i--sm')}Chercher par photo</a>` : ''}
+      ${create ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="find.create">${icon('plus', 'i--sm')}Créer cette pièce</button>` : ''}</div>`,
   });
 }
 
@@ -152,6 +154,7 @@ function idle() {
     place && [locCode(place).toLowerCase(), 'montre ce qui est rangé là'],
   ].filter(Boolean) : [];
   return html`
+    ${aiReady() ? html`<div class="list find__group" data-key="photo">${photoRow('Reconnaître une pièce par photo', 'Sans étiquette ni code')}</div>` : ''}
     ${favs.length ? html`<section class="find__group" data-key="favs">${heading('Favoris')}<div class="list">${favs.map((r) => articleRow(r))}</div></section>` : ''}
     ${last.length ? html`<section class="find__group" data-key="recents">${heading('Ouvertes récemment')}<div class="list">${last.map((r) => articleRow(r))}</div></section>` : ''}
     ${tries.length ? html`<section class="find__group" data-key="tries">${heading('Écrivez ce que vous voulez faire')}<ul class="tries">${tries.map(([text, what]) => html`<li data-key="${text}"><button type="button" class="try" data-action="find.try" data-value="${text}"><strong>${text}</strong><span>${what}</span></button></li>`)}</ul></section>` : ''}`;
@@ -238,7 +241,7 @@ export function initFind() {
     'find.more': () => { F.limit += PAGE; paint(); },
     'find.place': (el) => openPlace(el.dataset.id),
     'find.create': () => { const code = asCode(F.q); openArticle(null, 'stock', code ? { ean: code } : { name: F.q.trim() }); },
-    'find.camera': () => openCamera({ title: 'Scanner une pièce', async onCode(code) {
+    'find.camera': () => openCamera({ title: 'Scanner une pièce', more: photoRow('Pas de code sur la pièce ?', 'La reconnaître par photo'), async onCode(code) {
       const ean = resolveEan(db(), code);
       if (!ean) { feedback('error'); toast(`Code ${code} inconnu du catalogue.`, { tone: 'error' }); return true; }
       feedback('scan');

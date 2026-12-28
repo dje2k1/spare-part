@@ -3,13 +3,13 @@
 // Administration → Exporter : stock du dépôt, catalogue complet, état de stock à imprimer.
 import { html, fmtInt, plural } from '../../lib/text.js';
 import { readTable, parseTable } from '../../lib/tabular.js';
-import { icon, actions, $, reportError } from '../dom.js';
+import { icon, actions, $ } from '../dom.js';
 import { db, depot, can, run, preview, prefs, store, state } from '../state.js';
 import { importCatalogueOp } from '../../core/registry.js';
 import { COLUMNS, guessColumns, rowsFor, catalogueColumns } from '../../core/ops-import.js';
 import { locCode } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
-import { segmented, terminus } from '../components.js';
+import { segmented, terminus, filePick, fileZone } from '../components.js';
 import { manySites, asksSite, siteSelect } from '../site.js';
 import { exportTable, exportFormat, depotTag } from '../export.js';
 import { printStockReport } from '../print.js';
@@ -58,10 +58,11 @@ async function openFile(file, sheet) {
   take(await readTable(file, sheet), file.name, file);
 }
 
+const PICK = { id: 'imp-file', change: 'adm.import.file', accept: '.xlsx,.xlsm,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+
 function chooser() {
   return html`<div class="pad stack">
-    <label class="photo-drop" for="imp-file">${icon('upload', 'i--xl')}<span class="photo-drop__title">Choisir un fichier</span><span>Excel (.xlsx) ou CSV</span></label>
-    <input type="file" id="imp-file" class="sr-only" accept=".xlsx,.xlsm,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-change="adm.import.file">
+    ${fileZone({ ...PICK, icon: 'upload', title: 'Choisir un fichier', hint: 'Excel (.xlsx) ou CSV', drop: 'Vous pouvez aussi le glisser ici, ou coller les cellules copiées.' })}
     ${I.pasting ? html`<label class="field"><span class="field__label">Collez ici les cellules copiées dans votre tableur, titres compris</span><textarea class="textarea" id="imp-paste" rows="5" data-input="adm.import.paste" autocapitalize="off" spellcheck="false"></textarea></label>`
       : html`<button type="button" class="btn btn--secondary btn--block" data-action="adm.import.pasting">${icon('clipboard')}Coller depuis un tableur</button>`}
     <p class="muted">Les colonnes sont reconnues à leur titre, dans n'importe quel ordre : code-barres, désignation, référence, prix, seuil, quantité, emplacement… Rien n'est enregistré avant votre accord.</p>
@@ -83,7 +84,7 @@ function workbench() {
   const inside = depot().name;
   return html`<div class="pad stack">
     <section class="card filecard"><span class="disc">${icon('file')}</span><span class="grow"><strong>${I.name}</strong><span class="muted block">${plural(I.table.rows.length, 'ligne')}</span></span>
-      <button type="button" class="btn btn--secondary btn--sm" data-action="adm.import.reset">Changer</button>
+      ${filePick({ ...PICK, cls: 'btn btn--secondary btn--sm', label: 'Changer' })}
       ${I.table.sheets?.length > 1 ? html`<label class="field filecard__sheet"><span class="field__label">Feuille du classeur</span><select class="select" data-change="adm.import.sheet">${I.table.sheets.map((s, i) => html`<option value="${i}" ${i === I.table.sheet ? 'selected' : ''}>${s}</option>`)}</select></label>` : ''}</section>
     ${manySites() && (I.roles.stock >= 0 || I.roles.place >= 0) ? html`<label class="field"><span class="field__label">Dépôt concerné par les quantités et les emplacements</span>${siteSelect()}</label>` : ''}
     <section class="card"><h3 class="card__title">${icon('check', 'i--sm')}Résultat</h3>
@@ -192,17 +193,7 @@ export function initCatalogue() {
       printStockReport({ title: 'Atelier — État de stock', subtitle: depot().name, rows: rows.map((r) => ({ loc: r.locs[0] ? locCode(r.locs[0]) : '', family: r.article.family, name: r.article.name, ean: r.article.ean, threshold: r.min, qty: r.qty, alert: r.status !== 'ok' })) });
     },
   });
-  // Ordinateur : déposer le fichier n'importe où sur l'écran, ou coller directement les cellules copiées
-  const over = (on) => $('.photo-drop')?.classList.toggle('is-over', on);
-  document.addEventListener('dragover', (e) => { if (onImport()) { e.preventDefault(); over(true); } });
-  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) over(false); });
-  document.addEventListener('drop', (e) => {
-    if (!onImport()) return;
-    e.preventDefault();
-    over(false);
-    const f = e.dataTransfer?.files?.[0];
-    if (f) openFile(f).catch(reportError);
-  });
+  // Ordinateur : les cellules copiées dans un tableur se collent directement (un fichier aussi : drop.js)
   document.addEventListener('paste', (e) => {
     if (!onImport() || (e.target instanceof Element && e.target.closest('input, textarea, select'))) return;
     const t = parseTable(e.clipboardData?.getData('text/plain') ?? '');

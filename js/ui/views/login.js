@@ -16,7 +16,7 @@ import { onReturn } from '../presence.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { directory, fetchDirectory, orgCode, serverLogin } from '../sync-ui.js';
-import { avatar } from '../components.js';
+import { avatar, filePick } from '../components.js';
 import { setAccent, depotHue } from '../look.js';
 
 // `ask` : la personne attendue vient d'arriver devant l'écran, Face ID ou l'empreinte lui est demandé sans qu'elle ait à toucher
@@ -163,8 +163,7 @@ function welcome() {
       <p class="muted">Le stock de votre atelier dans la poche : chaque pièce, sa place, et ce qu'il faut racheter.</p>
       <button type="button" class="btn btn--primary btn--block" data-action="login.setup">${icon('plus')}Démarrer mon atelier</button>
       <button type="button" class="btn btn--secondary btn--block" data-action="login.demo">Essayer la démonstration</button>
-      <label class="btn btn--ghost btn--block" for="restore-file">${icon('upload')}Restaurer une sauvegarde</label>
-      <input type="file" id="restore-file" class="sr-only" accept="application/json,.json" data-change="login.restore">
+      ${filePick({ id: 'restore-file', change: 'login.restore', accept: 'application/json,.json', cls: 'btn btn--ghost btn--block', label: html`${icon('upload')}Restaurer une sauvegarde` })}
       <p class="login__note">Les données restent sur cet appareil. Pensez à exporter régulièrement une sauvegarde.</p>
     </div>`;
 }

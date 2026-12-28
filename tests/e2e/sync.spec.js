@@ -358,10 +358,12 @@ test.describe('analyse photo relayée par le serveur', () => {
       let body = '';
       for await (const c of req) body += c;
       calls.push({ headers: req.headers, body: JSON.parse(body) });
+      const list = calls.at(-1).body.system?.[1]?.text.split('\n'); // « quelle est cette pièce ? » : le catalogue accompagne la photo
+      const answer = list ? { seen: 'Anneau en D doré', name: '', family: '', matches: [{ n: Number(list.find((l) => l.includes('Anneau D')).split(' | ')[0]), confidence: 'high', why: 'même forme' }] }
+        : { product_name: 'Sac cabas', product_description: 'Grand sac', product_category: 'Maroquinerie', confidence: 'high',
+          spare_parts: [{ name: 'Anse cuir 60cm', family: 'Anses', description: 'Anse', typical_threshold: 6, priority: 'high' }] };
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
-        content: [{ type: 'text', text: JSON.stringify({ product_name: 'Sac cabas', product_description: 'Grand sac', product_category: 'Maroquinerie', confidence: 'high',
-          spare_parts: [{ name: 'Anse cuir 60cm', family: 'Anses', description: 'Anse', typical_threshold: 6, priority: 'high' }] }) }] }));
+      res.end(JSON.stringify({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(answer) }] }));
     });
     await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   });
@@ -370,7 +372,7 @@ test.describe('analyse photo relayée par le serveur', () => {
 
   test('aucune clé sur l\'appareil ; analyse et import enregistrés sur le serveur', async ({ page, srv }) => {
     await connect(page, srv, SOPHIE);
-    await go(page, '#/photo');
+    await go(page, '#/photo?m=product');
     await expect(page.locator('#photo-body')).toContainText('Analyse assurée par le serveur');
     await expect(page.locator('[name=key]')).toHaveCount(0);
     await page.locator('#photo-file').setInputFiles({ name: 'sac.png', mimeType: 'image/png', buffer: PNG });
@@ -385,5 +387,16 @@ test.describe('analyse photo relayée par le serveur', () => {
     // Même fiche des deux côtés : l'adresse ouverte sur l'appareil est celle du serveur
     const kit = srv.app.store.db.kits[new URL(page.url()).hash.split('/').at(-1)];
     expect(kit.lines.map((l) => srv.app.store.db.articles[l.ean].name)).toEqual(['Anse cuir 60cm']);
+  });
+
+  test('un magasinier reconnaît une pièce : comparée au catalogue du serveur, sans clé sur l\'appareil', async ({ page, srv }) => {
+    await connect(page, srv, JULIE);
+    await go(page, '#/search');
+    await page.getByRole('link', { name: /Reconnaître une pièce par photo/ }).click();
+    await page.locator('#photo-file').setInputFiles({ name: 'piece.png', mimeType: 'image/png', buffer: PNG });
+    await expect(page.locator('#view h2').first()).toHaveText('Sans doute celle-ci');
+    await expect(page.locator('#photo-body .row')).toContainText(/Anneau D[\s\S]*Très probable\s+même forme/);
+    expect(calls.at(-1).body.system[1].text).toContain('Bandoulière cuir naturel 120cm');
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('sk-ant-');
   });
 });

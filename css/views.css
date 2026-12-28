@@ -211,6 +211,7 @@ body.no-tabbar .tabbar { display: none; }
 
 .scan__find { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .scan__suggest { border-radius: var(--r-lg); overflow: hidden; }
+.scan__suggest + .scan__suggest, .scan__tips + .scan__suggest { margin-top: var(--s4); }
 .scan__tips { padding: var(--s4); border-radius: var(--r-lg); background: var(--f-soft); color: var(--ink-2); font-size: var(--fs-md); }
 .scan__tips p { display: flex; gap: var(--s2); align-items: flex-start; }
 .scan__tips .i { margin-top: 0.2rem; color: var(--f-text); }
@@ -311,12 +312,21 @@ body.no-tabbar .tabbar { display: none; }
 .photo-drop { position: relative; display: grid; justify-items: center; gap: var(--s2); padding: var(--s8) var(--s5); border: 2px dashed color-mix(in srgb, var(--f-text) 55%, transparent); border-radius: var(--r-xl); text-align: center; color: var(--ink-2); cursor: pointer; background: var(--surface); transition: border-color var(--dur), background-color var(--dur); }
 .photo-drop > .i { width: 2.25rem; height: 2.25rem; padding: 1rem; box-sizing: content-box; border-radius: 50%; background: var(--f); color: var(--f-on); stroke-width: 2; }
 @media (hover: hover) { .photo-drop:hover { border-color: var(--f-text); background: var(--f-soft); } }
-.photo-drop:focus-within { border-color: var(--f-text); background: var(--f-soft); }
+.photo-drop.is-over { border-color: var(--f-text); background: var(--f-soft); }
+.only-mouse { display: none; }
+@media (hover: hover) and (pointer: fine) { .only-mouse { display: block; } }
 .photo-drop__title { font-size: var(--fs-xl); font-weight: 750; color: var(--ink); }
 .photo-big { width: 100%; max-height: 22rem; object-fit: contain; border-radius: var(--r-lg); background: var(--bg-sunken); }
-.photo-model { font-size: var(--fs-xs); }
-.photo-wait { display: flex; align-items: center; justify-content: center; gap: var(--s4); padding: var(--s3) 0; }
-.photo-wait .spinner { width: 2rem; height: 2rem; border-width: 3px; }
+.photo-model { max-width: none; font-size: var(--fs-xs); }
+.photo-wait { text-align: center; }
+/* Pendant la comparaison, la ligne de visée du scanner passe sur la photo */
+.photo-look { position: relative; display: grid; }
+.photo-look .reticle { inset: 8%; opacity: 1; }
+.photo-look .reticle__c { border-color: var(--f); }
+/* Pièce reconnue : à quel point, et pourquoi */
+.match { flex-basis: 100%; margin-top: 0.15rem; line-height: 1.45; color: var(--ink-2); }
+.match .pill { margin-right: 0.3rem; }
+.photo-keep { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
 .photo-found { display: grid; grid-template-columns: 7rem 1fr; gap: var(--s4); align-items: center; }
 .photo-found .photo-big { height: 7rem; object-fit: cover; }
 .photo-found .text-amber { display: flex; gap: var(--s1); margin-top: var(--s2); font-size: var(--fs-sm); font-weight: 650; }

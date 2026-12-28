@@ -6,7 +6,7 @@ import { audit } from './axe.js';
 
 /** Écrans par lots : chaque lot est un test, ils tournent en parallèle. */
 const SCREENS = {
-  'pièces et stock': ['#/home', '#/search', '#/articles', '#/plan', '#/transfers', '#/scan/in', '#/scan/find', '#/photo', '#/labels'],
+  'pièces et stock': ['#/home', '#/search', '#/articles', '#/plan', '#/transfers', '#/scan/in', '#/scan/find', '#/photo', '#/photo?m=product', '#/labels'],
   'travail et suivi': ['#/jobs', '#/kits', '#/count', '#/inventory', '#/orders', '#/order', '#/levels', '#/journal', '#/dashboard', '#/reports'],
   administration: ['#/admin', '#/admin?s=users', '#/admin?s=depots', '#/admin?s=locations', '#/admin?s=import', '#/admin?s=export', '#/admin?s=settings', '#/admin?s=data'],
 };
@@ -106,6 +106,7 @@ for (const scheme of ['light', 'dark']) {
         const ean = await now.getAttribute('data-ean');
         await page.getByTestId('check-ok').click();
         await expect(page.locator(`.check-row.is-done[data-ean="${ean}"]`)).toBeVisible();
+        await page.waitForTimeout(400); // un second appui dans les 350 ms est ignoré : personne n'a encore vu la pièce suivante
       }
       await audit(page, 'tout est pris');
       await page.getByTestId('pick-ship').click();
@@ -124,6 +125,42 @@ for (const scheme of ['light', 'dark']) {
       await page.getByTestId('recv-validate').click();
       await expect(page.getByTestId('terminus')).toContainText('au stock');
       await audit(page, 'réception validée');
+    });
+
+    test('pièce reconnue par photo : recherche en cours, trouvée, inconnue, service en panne', async ({ page }) => {
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const answers = [
+        { seen: 'Anneau en D doré', name: '', family: '', matches: [{ n: 1, confidence: 'high', why: 'même forme' }, { n: 2, confidence: 'medium', why: 'taille à vérifier' }, { n: 3, confidence: 'low', why: 'même teinte' }] },
+        { seen: 'Mousqueton noir', name: 'Mousqueton noir', family: '', matches: [] },
+      ];
+      let free;
+      const held = new Promise((ok) => { free = ok; });
+      await page.route('https://api.anthropic.com/**', async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        await held;
+        const obj = answers.shift();
+        return obj ? route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(obj) }] }) }) : route.abort();
+      });
+      await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
+      await page.evaluate(() => localStorage.setItem('mode_anthropic_api_key', 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789'));
+      const shoot = () => page.locator('#photo-file').setInputFiles({ name: 'piece.png', mimeType: 'image/png', buffer: png });
+      const title = page.locator('#view h2').first();
+      await go(page, '#/photo');
+      await expect(page.locator('.photo-drop')).toBeVisible();
+      await audit(page, 'question');
+      await shoot();
+      await expect(page.locator('.photo-look')).toBeVisible();
+      await audit(page, 'recherche en cours');
+      free();
+      await expect(title).toHaveText('Sans doute celle-ci');
+      await audit(page, 'pièce trouvée');
+      await shoot();
+      await expect(title).toHaveText('Pas au catalogue');
+      await audit(page, 'pas au catalogue');
+      await shoot();
+      await expect(page.locator('#photo-body [role=alert]')).toBeVisible();
+      await audit(page, 'service en panne');
     });
 
     test('entrepôt central : préparation, achats, réception', async ({ page }) => {

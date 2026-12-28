@@ -99,6 +99,9 @@ d'un titre : un titre parle seul ; une catégorie se place après lui.
 | Palettes | un chiffre qui change bascule comme sur un tableau de gare | `data-flap`, `.flap` |
 | Ticket | tous les messages ; poinçonné quand c'est réussi, « Annuler » est la souche qui se détache | `.toast`, `.toast__action` |
 | Portes | connexion réussie : elles s'ouvrent sur l'accueil, déjà utilisable derrière | `.doors` |
+| Zone de fichier | import, photo : un cadre en pointillés, le seul de la charte ; il se remplit d'émail doux quand un fichier passe au-dessus | `.photo-drop`, `fileZone()` |
+| Viseur | sur l'image de la caméra, et sur la photo tant qu'elle est comparée au catalogue | `.reticle`, `.photo-look` |
+| Degré de confiance | une pièce reconnue par photo : la pastille le dit en toutes lettres, la raison suit ; jamais un pourcentage | `.match` |
 
 **La ligne des commandes** (accueil) : quatre stations — commande, préparation, expédition, arrivée. Chaque état en
 cours occupe le milieu d'un tronçon et y pose une rame (la commande la plus ancienne, plus le nombre des suivantes) :
@@ -117,6 +120,8 @@ vermillon quand il est dépassé.
 * **La caméra cède la place** : dès qu'une question ou une liste demande de la place, le viseur se réduit à une bande.
 * **Une proposition se fait une fois**, avec deux réponses (`.offer`) ; refusée, elle ne revient pas et reste dans le menu.
 * **Ce qu'on tape n'est jamais remplacé** : une donnée qui arrive met l'écran à jour autour du champ, sans le toucher.
+* **Un fichier se donne comme on veut** : choisi, glissé n'importe où sur l'écran, ou collé (`filePick`, `js/ui/drop.js`).
+  Là où aucun fichier n'est attendu, il est ignoré ; il ne remplace jamais l'application.
 
 ## Mouvement
 
@@ -164,7 +169,8 @@ un bouton montre les mêmes valeurs en tableau. Jamais deux échelles sur un mê
 ## Accessibilité et surfaces du navigateur
 
 * Contrastes vérifiés par calcul (jetons) **et** par axe-core sur chaque écran, en clair et en sombre (`tests/e2e/a11y.spec.js`).
-* Focus clavier : anneau de 3 px à la couleur d'accent, blanc (ou encre) sur les aplats.
+* Focus clavier : anneau de 3 px à la couleur d'accent, blanc (ou encre) sur les aplats ; sur un bouton qui ouvre un fichier
+  aussi (le champ, invisible, est dans son étiquette, et c'est elle qui porte l'anneau).
 * Sélection de texte, curseur, barres de défilement, soulignements et chiffres tabulaires sont thématisés.
 * Cibles tactiles ≥ 44 px, 48 px pour les actions de travail ; champs à 16 px (en dessous, l'iPhone agrandit la page).
 * Un chiffre à palettes ou un ticket dit son texte exact dès la première image aux lecteurs d'écran.

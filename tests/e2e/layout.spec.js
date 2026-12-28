@@ -11,7 +11,7 @@ const first = (list, ok = () => true) => Object.values(list).find(ok).id;
 function workshop(d) {
   const here = paris(d), job = first(d.jobs, (j) => j.depotId === here && j.status === 'open'), kit = first(d.kits);
   const coming = first(d.orders, (o) => o.depotId === here && o.status === 'shipped'), bought = first(d.orders, (o) => o.kind === 'supplier');
-  return ['home', 'search?q=bouton', 'articles', 'plan', 'transfers', 'scan/in', 'scan/out', 'scan/transfer', 'photo', 'labels', 'jobs', `job/${job}`, 'kits', `kit/${kit}`, `kit/${kit}/edit`, 'kit/new',
+  return ['home', 'search?q=bouton', 'articles', 'plan', 'transfers', 'scan/in', 'scan/out', 'scan/transfer', 'photo', 'photo?m=product', 'labels', 'jobs', `job/${job}`, 'kits', `kit/${kit}`, `kit/${kit}/edit`, 'kit/new',
     'count', 'inventory', 'orders', 'orders?tab=past', 'order', `receive/${coming}`, `purchase/${bought}`, 'suppliers', 'levels', 'journal', 'dashboard', 'reports', 'admin',
     ...['users', 'depots', 'locations', 'import', 'export', 'settings', 'data'].map((s) => `admin?s=${s}`)];
 }

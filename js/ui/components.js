@@ -31,6 +31,17 @@ export const statusPill = (status) => (STATUS[status] ? html`<span class="pill $
 
 export const locBadge = (code) => (code ? html`<span class="loc">${icon('pin')}${code}</span>` : '');
 
+/**
+ * Fait choisir un fichier. Le champ est DANS l'étiquette : elle montre le focus du clavier et le fichier glissé au-dessus
+ * (drop.js). `camera` : sur un téléphone, l'appareil photo s'ouvre directement.
+ */
+export const filePick = ({ id, change, accept, label, cls = 'btn btn--secondary btn--block', camera = false }) => html`<label class="${cls}" data-key="${id}">${label}<input
+  type="file" id="${id}" class="sr-only" accept="${accept}" ${camera ? html`capture="environment"` : ''} data-change="${change}"></label>`;
+
+/** La même chose en grand, sur l'écran dont c'est le premier geste. `drop` : ce que la souris permet de plus. */
+export const fileZone = ({ icon: ic, title, hint, drop, ...pick }) => filePick({ ...pick, cls: 'photo-drop',
+  label: html`${icon(ic, 'i--xl')}<span class="photo-drop__title">${title}</span><span class="muted">${hint}</span><span class="muted only-mouse">${drop}</span>` });
+
 /** Texte dont les passages recherchés sont mis en évidence. */
 export function hit(text, q) {
   const cuts = q ? marks(text, q) : [];

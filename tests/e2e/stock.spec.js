@@ -91,7 +91,7 @@ test.describe('opérateur : droits limités', () => {
   test.beforeEach(async ({ page }) => { await loginDemo(page, { name: 'Julie Laurent', pin: '4567', depot: 'Paris' }); });
 
   test('écrans réservés aux responsables : redirection avec message', async ({ page }) => {
-    for (const hash of ['#/admin', '#/inventory', '#/levels', '#/photo']) {
+    for (const hash of ['#/admin', '#/inventory', '#/levels', '#/reports']) {
       await go(page, hash);
       await expect(page).toHaveURL(/#\/home/);
       await expect(toastText(page)).toContainText('réservé');

@@ -13,7 +13,7 @@ import { LIMITS } from '../../core/config.js';
 import { proposeLevel, daysLeft, usageStats } from '../../core/planning.js';
 import { upsertArticle, deleteArticle, adjustStock, setArticleLocation, removeArticleLocation } from '../../core/ops.js';
 import { stockOf, articleLocations, locCode, families, depotLocationCodes, statusIn, levelOf, incomingQty, movements } from '../../core/queries.js';
-import { thumb, statusPill, movementRow, locBadge, segmented, emptyState } from '../components.js';
+import { thumb, statusPill, movementRow, locBadge, segmented, emptyState, filePick } from '../components.js';
 import { openSheet, closeSheet, refreshSheet, isBeside, confirmDialog } from '../dialogs.js';
 import { navigate, refresh } from '../router.js';
 import { hasRoom } from '../wide.js';
@@ -143,7 +143,7 @@ function formTab(a) {
       <label class="field"><span class="field__label">Désignation</span><input class="input" name="name" maxlength="120" value="${a?.name ?? SH.draft.name ?? ''}" ${ro} required></label>
       ${editable || a?.note ? html`<label class="field"><span class="field__label">Consigne, rappelée au moment de sortir la pièce</span><input class="input" name="note" maxlength="${LIMITS.note}" value="${a?.note ?? ''}" ${ro} placeholder="Coller à froid, 24 h de séchage"></label>` : ''}
       <div class="grid2">
-        <label class="field"><span class="field__label">Famille</span><input class="input" name="family" list="art-fams" maxlength="60" value="${a?.family ?? ''}" ${ro}><datalist id="art-fams">${families(db()).map((f) => html`<option value="${f}"></option>`)}</datalist></label>
+        <label class="field"><span class="field__label">Famille</span><input class="input" name="family" list="art-fams" maxlength="60" value="${a?.family ?? SH.draft.family ?? ''}" ${ro}><datalist id="art-fams">${families(db()).map((f) => html`<option value="${f}"></option>`)}</datalist></label>
         <label class="field"><span class="field__label">Référence</span><input class="input" name="ref" maxlength="40" value="${a?.ref ?? ''}" ${ro}></label>
         <label class="field"><span class="field__label">Prix unitaire (€)</span><input class="input input--mono" name="price" inputmode="decimal" value="${a?.price ? String(a.price).replace('.', ',') : ''}" ${ro} placeholder="0,00"></label>
         <label class="field"><span class="field__label">Seuil par défaut</span><input class="input input--mono" name="threshold" type="number" inputmode="numeric" min="0" step="1" value="${a?.threshold ?? ''}" ${ro} placeholder="0"></label>
@@ -153,9 +153,8 @@ function formTab(a) {
       ${Object.keys(db().suppliers).length ? html`<label class="field"><span class="field__label">Fournisseur</span><select class="select" name="supplierId" ${editable ? '' : 'disabled'}><option value="">—</option>${Object.values(db().suppliers).sort((x, y) => x.name.localeCompare(y.name, 'fr')).map((sp) => html`<option value="${sp.id}" ${a?.supplierId === sp.id ? 'selected' : ''}>${sp.name}</option>`)}</select></label>` : ''}
       <div class="field"><span class="field__label">Photo</span>
         <div class="photo-pick">${isImageDataUrl(photo) ? html`<img class="photo-pick__img" src="${photo}" alt="Photo de la pièce">` : html`<span class="thumb thumb--lg">${icon('image')}</span>`}
-          ${editable ? html`<div class="photo-pick__btns"><label class="btn btn--secondary btn--sm" for="art-photo">${icon('camera', 'i--sm')}${isImageDataUrl(photo) ? 'Remplacer' : 'Ajouter'}</label>
-            ${isImageDataUrl(photo) ? html`<button type="button" class="btn btn--ghost btn--sm" data-action="art.photo.remove">Retirer</button>` : ''}</div>
-          <input type="file" id="art-photo" class="sr-only" accept="image/*" data-change="art.photo">` : ''}</div></div>
+          ${editable ? html`<div class="photo-pick__btns">${filePick({ id: 'art-photo', change: 'art.photo', accept: 'image/*', cls: 'btn btn--secondary btn--sm', label: html`${icon('camera', 'i--sm')}${isImageDataUrl(photo) ? 'Remplacer' : 'Ajouter'}` })}
+            ${isImageDataUrl(photo) ? html`<button type="button" class="btn btn--ghost btn--sm" data-action="art.photo.remove">Retirer</button>` : ''}</div>` : ''}</div></div>
       <p class="field__error" data-err role="alert"></p>
       ${editable ? html`<button type="submit" class="btn btn--primary btn--block">${a ? 'Enregistrer' : 'Créer la pièce'}</button>` : html`<p class="muted">Lecture seule pour votre rôle.</p>`}
       ${a && can('labels') ? html`<button type="button" class="btn btn--secondary btn--block" data-action="art.label">${icon('printer')}Imprimer l'étiquette</button>` : ''}
@@ -197,11 +196,12 @@ const view = () => ({ title: SH.isNew ? 'Nouvelle pièce' : db().articles[SH.ean
  * Ouvre la fiche d'une pièce, ou le formulaire de création si `ean` est null.
  * @param {string|null} ean @param {'stock'|'form'|'locs'|'history'} [tab] @param {{ean?:string, name?:string}} [draft] valeurs proposées à la création
  */
+/** `draft` : fiche d'une nouvelle pièce déjà remplie (ean, name, family, photo) ; `draft.created(ean)` : appelée une fois la pièce créée. */
 export function openArticle(ean, tab = isBeside() && SH.ean && ean ? SH.tab : 'stock', draft = {}) { // d'une pièce à l'autre, l'onglet reste
   if (ean) remember(ean);
   openSheet({
     view,
-    enter() { Object.assign(SH, { isNew: !ean, ean, tab, photo: undefined, draft, linking: false }); state.shown = hasRoom() ? ean : null; },
+    enter() { Object.assign(SH, { isNew: !ean, ean, tab, photo: draft.photo, draft, linking: false }); state.shown = hasRoom() ? ean : null; },
     onClose() { resetPicker('alt'); Object.assign(SH, { ean: null, photo: undefined, isNew: false, linking: false }); state.shown = null; if (hasRoom()) refresh(); },
   });
   if (hasRoom()) refresh(); // la ligne ouverte est repérée dans la liste
@@ -262,6 +262,7 @@ export function initArticleSheet() {
       if (SH.isNew) fields.createOnly = true;
       try {
         const r = run(upsertArticle, fields);
+        if (r.created) SH.draft.created?.(r.ean);
         toast(r.created ? 'Pièce créée.' : 'Pièce enregistrée.', { tone: 'ok' });
         Object.assign(SH, { isNew: false, ean: r.ean, tab: r.created ? 'stock' : 'form', photo: undefined, draft: {} });
         remember(r.ean);
