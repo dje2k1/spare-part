@@ -1,8 +1,10 @@
 # Déployer MODE Stock pour plusieurs sites (mode serveur)
 
-Ce guide met en service le **serveur de synchronisation** : une seule base pour l'entrepôt central et tous les ateliers,
-mise à jour en temps réel sur chaque téléphone, avec saisie possible hors ligne. Prévu pour une centaine d'utilisateurs
-répartis sur une dizaine de sites physiquement séparés.
+Ce guide met en service le **serveur de synchronisation** : une seule base pour tous les sites, avec ou sans entrepôt
+central, mise à jour en temps réel sur chaque téléphone, avec saisie possible hors ligne. Prévu pour une centaine
+d'utilisateurs répartis sur une dizaine de sites physiquement séparés.
+
+> **Déjà en service avec la version 3.3 ?** Le passage à la version 4.0 est décrit au [§7](#passer-de-la-33-à-la-40).
 
 > Sans serveur, l'application fonctionne aussi en **mode autonome** (GitHub Pages, données sur chaque appareil, aucune
 > synchronisation). Le mode serveur est indispensable dès que plusieurs sites partagent le même stock.
@@ -16,7 +18,7 @@ répartis sur une dizaine de sites physiquement séparés.
 | Nom de domaine | Un sous-domaine, ex. `stock.votre-entreprise.fr`, pointé (enregistrement DNS A/AAAA) vers le serveur. |
 | HTTPS | **Obligatoire** : caméra, installation sur l'écran d'accueil et hors-ligne ne fonctionnent qu'en HTTPS. Fourni automatiquement par Caddy (inclus). |
 | Ports ouverts | 80 et 443 (entrants). |
-| Clé API Anthropic | Facultative, pour l'analyse photo. Elle reste sur le serveur. |
+| Clé API Anthropic | Facultative, pour la photo : reconnaître une pièce sans étiquette, lister les pièces d'un produit. Elle reste sur le serveur. |
 
 ## 2. Installation
 
@@ -39,11 +41,14 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
 
 ## 3. Mise en route des sites
 
-1. **Dépôts** (Administration → Dépôts) : l'entrepôt central existe ; créez un dépôt de type *Atelier* par site.
+1. **Dépôts** (Administration → Dépôts) : l'entrepôt central existe ; créez un dépôt de type *Atelier* par site. Pas
+   d'entrepôt central chez vous ? Passez ce premier dépôt en *Atelier* : chaque atelier commande alors lui-même à ses
+   fournisseurs.
 2. **Comptes** (Administration → Comptes) : un compte par personne, avec son rôle et son dépôt, et un PIN de 4 à 8 chiffres
    (6 au moins pour un administrateur, qui a accès à tout).
-   Opérateur : sorties, réceptions, commandes au central, préparation (à l'entrepôt). Responsable : en plus, stock, seuils,
-   commandes fournisseurs, rapports. Administrateur : tout, tous les dépôts.
+   Opérateur : entrées et sorties, réparations, comptage du jour, commandes et réceptions, préparation (à l'entrepôt),
+   reconnaissance d'une pièce par photo. Responsable : en plus, catalogue, import et export, corrections de stock,
+   inventaire, seuils, fiches de montage, fournisseurs, rapports. Administrateur : tout, tous les dépôts.
 3. **Emplacements** (Administration → Emplacements → *Créer une série*) : un rack entier, allées et étagères comprises, en une
    fois ; puis ses étiquettes. **Catalogue** (Administration → Importer) : fichier Excel ou CSV, colonnes reconnues à leur titre,
    quantités et emplacements repris si le fichier les contient, rien d'écrit avant l'accord.
@@ -74,6 +79,8 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
 * **Connexion hors ligne** : possible pour un compte qui s'est connecté en ligne sur cet appareil depuis moins de 12 heures
   et ne s'est pas déconnecté depuis (un verrouillage pour inactivité ne compte pas). La toute première connexion d'un
   appareil exige le réseau.
+* **Inventaire** : le responsable connecté le valide avec son propre PIN, même hors ligne. Si un autre responsable valide,
+  son PIN est vérifié par le serveur : réseau obligatoire. Le comptage reste sur l'appareil jusqu'à la validation.
 * **Changer son PIN** (Menu → Changer mon PIN) : réseau obligatoire ; le serveur vérifie le PIN actuel et ferme les sessions
   du compte ouvertes sur les autres appareils. Face ID ou l'empreinte reste actif sur l'appareil qui fait le changement,
   et tombe sur tous les autres.
@@ -81,8 +88,8 @@ production* efface la démo **sur le serveur** et repart d'un entrepôt central 
   Face ID ou l'empreinte ne vaut plus rien, sur tous ses appareils.
 * **Sessions** : 12 h sans activité (réglable, `SESSION_HOURS`). Un compte supprimé, ou dont le PIN est changé par un
   administrateur, est déconnecté de tous ses appareils. Les sessions expirées (appareils perdus) sont purgées chaque heure.
-* **Archivage** : les commandes soldées et les transferts terminés depuis plus de 400 jours (`ARCHIVE_DAYS`, 0 = jamais)
-  quittent la base envoyée aux appareils et rejoignent `archive-orders.jsonl` / `archive-transfers.jsonl` sur le serveur.
+* **Archivage** : les commandes, transferts et réparations terminés depuis plus de 400 jours (`ARCHIVE_DAYS`, 0 = jamais)
+  quittent la base envoyée aux appareils et rejoignent les fichiers `archive-….jsonl` du serveur (§6).
   Les rapports, seuils et délais mesurés n'utilisent que des données plus récentes.
 * **Poids** : l'application est servie compressée (Brotli ou gzip) par le serveur lui-même ; rien à configurer dans Caddy.
 * **Changer le code d'accès** (fuite, départ) : modifier `ORG_CODE` puis `docker compose up -d`. Chaque appareil devra
@@ -111,6 +118,7 @@ Les données sont dans le volume Docker `mode-data` :
 | `sessions.json` | sessions ouvertes (empreintes des jetons) |
 | `keys.json` | clés publiques des appareils qui s'ouvrent sans PIN ; perdu, chacun réactive Face ID ou son empreinte |
 | `backups/` | sauvegardes quotidiennes |
+| `before-v7/` | base d'origine, copiée au passage à la version 4.0 (§7) ; à supprimer quand vous n'envisagez plus de revenir en arrière |
 | `archive-history.jsonl` | historique au-delà de 200 000 mouvements |
 | `archive-audit.jsonl` | journal d'audit au-delà de 100 000 entrées : rien n'est jamais effacé |
 | `archive-orders.jsonl`, `archive-transfers.jsonl`, `archive-jobs.jsonl` | commandes, transferts et réparations terminés, archivés |
@@ -143,6 +151,32 @@ Arrêt propre (journal et instantané écrits), redémarrage en quelques seconde
 envoient ce qu'ils ont saisi entre-temps. Ils proposent ensuite « Mettre à jour » (nouvelle version de l'application) sans
 jamais l'imposer en pleine saisie.
 
+### Passer de la 3.3 à la 4.0
+
+Les deux commandes ci-dessus suffisent ; `.env` ne change pas. Au premier démarrage, le serveur copie la base d'origine
+dans `before-v7/`, la convertit et l'écrit dans les journaux (« base convertie pour cette version »).
+
+* **Les téléphones restés en 3.3 continuent de travailler** et envoient ce qu'ils ont saisi hors ligne : rien n'oblige à les
+  mettre tous à jour le même jour. Tant qu'ils ne le sont pas, ils ne montrent ni réparations, ni fiches de montage, ni
+  comptages.
+* **Nouveau pour les équipes** : l'accueil propose chaque jour huit pièces à compter par dépôt (*Administration → Réglages →
+  Comptage du jour*, « Aucune » pour s'en passer).
+* **Photo** : les opérateurs peuvent maintenant s'en servir pour reconnaître une pièce. Le quota (`AI_DAILY_LIMIT`, 40 par
+  jour et par compte) vaut pour chacun d'eux.
+
+**Revenir à la 3.3.** Une base convertie n'est plus lisible par la 3.3, qui refuse de démarrer (« snapshot.json illisible »)
+sans rien abîmer. Remettez d'abord la base d'origine ; **tout ce qui a été saisi depuis la mise à jour est perdu** :
+
+```bash
+docker compose down
+docker run --rm -v spare-part_mode-data:/data alpine sh -c 'cp /data/before-v7/* /data/'
+git checkout ff3903c                  # version 3.3 ; plus tard : git checkout main
+docker compose up -d --build
+```
+
+(Nom du volume : `docker volume ls`.) Les sauvegardes faites par la 4.0 ne se restaurent pas dans la 3.3 ; l'inverse est
+possible.
+
 ## 8. Sécurité
 
 * HTTPS obligatoire (Caddy), en-têtes stricts (CSP, `frame-ancestors 'none'`, HSTS, `nosniff`, pas de référent), aucune
@@ -168,9 +202,11 @@ jamais l'imposer en pleine saisie.
   occupé »).
 * Conteneurs : l'application tourne sans privilège (utilisateur `node`, système de fichiers en lecture seule hors du volume
   de données, aucune capacité noyau, `no-new-privileges`) ; Caddy ne reçoit que `DOMAIN` (ni clé API, ni code d'accès).
-* Clé Anthropic uniquement sur le serveur ; quota quotidien par compte (`AI_DAILY_LIMIT`).
+* Clé Anthropic uniquement sur le serveur ; quota quotidien par compte (`AI_DAILY_LIMIT`), commun aux deux usages. Pour
+  reconnaître une pièce partent la photo et la désignation, la famille et la référence des pièces : ni stock, ni prix, ni
+  fournisseur, ni nom de personne.
 
-**Limites assumées** (détail dans [AUDIT.md](AUDIT.md), passe 5) :
+**Limites assumées** (détail dans [AUDIT.md](AUDIT.md), passes 5 et 6) :
 
 * un serveur unique (pas de haute disponibilité : s'il tombe, les sites continuent hors ligne et se resynchronisent ensuite) ;
 * un PIN reste court : le code d'accès, le verrouillage et les sessions compensent en ligne ; mais le vérificateur hors ligne
@@ -194,6 +230,8 @@ jamais l'imposer en pleine saisie.
 | Bouton nuage rouge « Reconnexion nécessaire » | Session expirée ou révoquée : se reconnecter (les saisies en attente partent ensuite). |
 | Saisie « refusée par le serveur » | L'état avait changé (autre site, autre appareil) : lire le motif dans le détail, vérifier, ressaisir si besoin. |
 | Analyse photo indisponible | `ANTHROPIC_API_KEY` absente ou refusée (journaux du serveur), ou quota du jour atteint. |
+| Démarrage refusé « snapshot.json illisible » | Version 3 relancée sur une base convertie par la 4.0 : rien n'est perdu, voir §7. Sinon, fichier abîmé (disque) : restaurer la dernière sauvegarde du volume. |
+| Démarrage refusé « version plus récente de l'application » | La base vient d'une version plus récente : relancer celle-ci. Rien n'a été modifié. |
 | Démarrage refusé « events.jsonl : ligne N illisible » | Corruption du journal au milieu (disque) : restaurer la dernière sauvegarde du volume. |
 
 Vérification rapide : `curl https://<DOMAIN>/api/config` → `{"server":true,…}`.

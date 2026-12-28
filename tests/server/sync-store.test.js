@@ -1,9 +1,10 @@
 // Journal du serveur : exécution transactionnelle, doublons, identité imposée, persistance et reprise après arrêt brutal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { createSyncStore, MAX_OP_AGE_DAYS } from '../../server/sync-store.js';
+import { createSyncStore, MAX_OP_AGE_DAYS, ORIGINALS } from '../../server/sync-store.js';
+import { DB_VERSION } from '../../js/core/config.js';
 import { stateHash, applyPatch, publicDb } from '../../js/core/recorder.js';
 import { demoDb, tempDir, silent, byName, depotByCode, opId } from './helpers.js';
 import { hashPin } from '../../js/core/auth.js';
@@ -164,6 +165,63 @@ test('journal corrompu au milieu : démarrage refusé (pas de perte silencieuse)
   lines[0] = '{corrompu';
   writeFileSync(join(dir, 'events.jsonl'), `${lines.join('\n')}\n`);
   assert.throws(() => createSyncStore({ dataDir: dir, log: silent }).load(), /ligne 1 illisible/);
+  rmSync(dir, { recursive: true });
+});
+
+/** Dossier tel qu'un serveur 3.3 le laisse après un arrêt brutal : base v6 et une opération au journal. */
+async function dataOf33() {
+  const { dir, store, db } = await fresh();
+  const julie = userOf(db, 'Julie Laurent');
+  const { ean, qty } = anyStocked(db, julie.depotId);
+  store.apply({ opId: opId(1), name: 'moveStock', params: { type: 'out', ean, qty: 1 }, depotId: julie.depotId, at: new Date().toISOString() }, julie);
+  const file = join(dir, 'snapshot.json'), snap = JSON.parse(readFileSync(file, 'utf8'));
+  for (const k of ['kits', 'jobs', 'counts']) delete snap.db[k];
+  snap.db.v = 6;
+  snap.format = 'mode-stock-server';
+  writeFileSync(file, JSON.stringify(snap));
+  return { dir, julie, ean, left: qty - 1, read: (f) => readFileSync(join(dir, f), 'utf8') };
+}
+
+test('base d\'une version antérieure : originaux gardés, conversion écrite aussitôt, rien de perdu', async () => {
+  const { dir, julie, ean, left, read } = await dataOf33();
+  const before = [read('snapshot.json'), read('events.jsonl')];
+  const start = () => { const st = createSyncStore({ dataDir: dir, log: silent }); st.load(); return st; };
+  const store = start();
+  assert.equal(store.db.v, DB_VERSION);
+  assert.equal(store.db.stocks[julie.depotId][ean], left, 'l\'opération restée au journal est reprise');
+  assert.deepEqual([read(`${ORIGINALS}/snapshot.json`), read(`${ORIGINALS}/events.jsonl`)], before, 'originaux copiés tels quels');
+  // Avant toute nouvelle opération : une version 3 relancée ici s'arrête (elle exige exactement « mode-stock-server »)
+  const snap = JSON.parse(read('snapshot.json'));
+  assert.notEqual(snap.format, 'mode-stock-server');
+  assert.equal(snap.db.v, DB_VERSION);
+  assert.equal(read('events.jsonl'), '', 'journal repris dans l\'instantané converti');
+  store.apply({ opId: opId(2), name: 'saveJob', params: { ref: 'SAC-1', lines: [{ ean, qty: 1 }] }, depotId: julie.depotId, at: new Date().toISOString() }, julie);
+  // Redémarrages suivants : plus de conversion, les originaux ne sont pas remplacés par une base déjà convertie
+  const again = start();
+  assert.equal(Object.keys(again.db.jobs).length, 1);
+  assert.equal(read(`${ORIGINALS}/snapshot.json`), before[0]);
+  again.close();
+  // Retour en arrière puis nouvelle mise à jour : les originaux sont ceux de la dernière conversion
+  const later = { ...JSON.parse(before[0]), savedAt: 'plus tard' };
+  writeFileSync(join(dir, 'snapshot.json'), JSON.stringify(later));
+  rmSync(join(dir, 'events.jsonl'));
+  start().close();
+  assert.equal(JSON.parse(read(`${ORIGINALS}/snapshot.json`)).savedAt, 'plus tard');
+  assert.equal(read(`${ORIGINALS}/events.jsonl`), '', 'jamais le journal d\'une conversion précédente');
+  rmSync(dir, { recursive: true });
+});
+
+test('base d\'une version plus récente : démarrage refusé, fichiers intacts', async () => {
+  const { dir, store } = await fresh();
+  store.close();
+  const file = join(dir, 'snapshot.json'), snap = JSON.parse(readFileSync(file, 'utf8'));
+  snap.db.v = DB_VERSION + 1;
+  snap.format = `mode-stock-server/${DB_VERSION + 1}`;
+  const text = JSON.stringify(snap);
+  writeFileSync(file, text);
+  assert.throws(() => createSyncStore({ dataDir: dir, log: silent }).load(), /version plus récente/);
+  assert.equal(readFileSync(file, 'utf8'), text);
+  assert.equal(existsSync(join(dir, ORIGINALS)), false);
   rmSync(dir, { recursive: true });
 });
 

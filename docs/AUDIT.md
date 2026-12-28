@@ -147,8 +147,9 @@ Périmètre : application (PWA, modes autonome et serveur), serveur de synchroni
 chaîne d'approvisionnement (dépendances, bibliothèques embarquées, CI). Menaces considérées : personne sur Internet sans le
 code d'accès ; personne qui connaît le code d'accès (ancien salarié, fuite) ; salarié connecté qui cherche à dépasser son
 rôle ou à effacer ses traces ; vol ou copie d'un appareil ; compromission d'un composant voisin (proxy, conteneur).
-Chaque correctif a son test ; les tests de sécurité du serveur ont été vérifiés **par mutation** (la faille réintroduite,
-le test échoue). Le déploiement durci a été monté pour de vrai (image Docker, Caddy, HTTPS) et vérifié de bout en bout.
+Chaque correctif a son test, sauf A14 (règle git, contrôlée à la main) et A15 (étape de CI). Les tests de sécurité du
+serveur ont été vérifiés **par mutation** (la faille réintroduite, le test échoue) : huit sur quatorze à l'époque, les six
+autres lors de la passe 6. Le déploiement durci a été monté pour de vrai (image Docker, Caddy, HTTPS) et vérifié de bout en bout.
 
 ### Constats et correctifs
 
@@ -212,3 +213,97 @@ le test échoue). Le déploiement durci a été monté pour de vrai (image Docke
   figées par empreinte) pour recevoir les correctifs ; reconstruire l'image régulièrement. Impact limité pour la CI (lecture
   seule, aucun secret).
 * **Disponibilité** : un serveur unique ; s'il tombe, les sites continuent hors ligne et se resynchronisent ensuite.
+
+## Passe 6 — version 4.0
+
+Refonte de l'application entière : nouveau modèle de données (réparations, fiches de montage, équivalences, comptages),
+tous les écrans refaits, moteur d'affichage et stockage réécrits. Chaque défaut ci-dessous a été cherché dans le code de la
+version 3.3 et y était bien ; V1 et V9 ont en plus été reproduits en faisant tourner cette version.
+
+### Défauts de la version 3.3 corrigés
+
+| # | Constat | Conséquence | Correctif |
+|---|---|---|---|
+| V1 | Mode serveur : à la fin d'un inventaire guidé, le PIN du responsable était comparé à une empreinte que les appareils ne reçoivent plus depuis la passe 5 (A5) | Aucun inventaire ne pouvait être validé : le bon PIN était refusé (« PIN incorrect. ») | son propre PIN est vérifié par l'appareil, celui d'un autre responsable par le serveur (`POST /api/inventory`, mêmes verrous que la connexion) |
+| V2 | Validation d'un inventaire : le stock compté remplaçait le stock du moment | Une sortie enregistrée entre le comptage et la validation était effacée | l'écart constaté s'ajoute au stock du moment |
+| V3 | Envoi de la file hors ligne découpé par nombre d'opérations, jamais par poids | Une longue série de photos prises sans réseau dépassait la limite du serveur : refusée à chaque essai, elle bloquait tout ce qui suivait | envoi découpé selon son poids |
+| V4 | Une commande fournisseur sans son fournisseur était écartée au chargement | Supprimer un fournisseur faisait disparaître ses commandes terminées, donc une partie de l'historique d'achats | la commande est gardée avec le nom du fournisseur |
+| V5 | Seul l'entrepôt central pouvait passer une commande fournisseur | Une entreprise sans entrepôt central ne pouvait rien commander | un atelier sans entrepôt achète directement |
+| V6 | « Créer la commande » ne regardait pas les brouillons ouverts | Deux brouillons pour les mêmes pièces | le brouillon du fournisseur est complété |
+| V7 | Une commande envoyée au fournisseur ne pouvait plus être reprise | Une erreur de quantité obligeait à solder et à recommencer | reprise sous le même numéro tant que rien n'est reçu |
+| V8 | Import : une ligne qui citait un fournisseur inconnu était écartée | Catalogue importé incomplet | fournisseurs créés avec l'accord de la personne |
+| V9 | « Mettre à jour » ne rechargeait pas une page ouverte à la toute première visite | Le bouton semblait sans effet ; l'ancienne page restait affichée | la page se recharge |
+| V10 | L'inactivité n'était contrôlée que par une minuterie, suspendue quand l'appareil dort | Un appui assez rapide au réveil évitait le verrouillage | contrôle au premier appui |
+| V11 | « Oublier cet appareil » laissait le brouillon d'inventaire, les préférences et la clé d'analyse | Traces d'une personne sur un appareil rendu | tout est effacé |
+| V12 | Un fichier lâché sur l'application la remplaçait ; au clavier, rien ne montrait qu'un bouton de fichier était actif | Saisie en cours perdue ; écran inutilisable au clavier | fichier accepté là où il convient, ignoré ailleurs ; anneau de focus |
+
+### Fluidité mesurée
+
+3 000 pièces, téléphone simulé avec un processeur ralenti quatre fois, les deux versions mesurées à la suite sur la même
+machine. Durée entre l'appui et l'image suivante :
+
+| | 3.3 | 4.0 |
+|---|---:|---:|
+| Enregistrer une sortie (calcul et écriture) | 360 à 610 ms | 4 à 7 ms |
+| … puis l'accueil à jour | 820 ms | 240 ms |
+| … puis la liste des articles à jour | 750 ms | 170 ms |
+| … puis le journal à jour | 520 ms | 75 ms |
+| Ouvrir l'accueil | 330 ms | 70 ms |
+| Ouvrir la liste des articles | 410 ms | 140 ms |
+| Ouvrir les seuils intelligents | 6 300 ms | 160 ms |
+| Ouvrir le plan des emplacements | 400 ms | 200 ms |
+| Ouvrir le tableau de bord | 230 ms | 105 ms |
+
+Causes : chaque saisie réécrivait toute la base (✅ instantané et journal des différences) ; chaque changement reconstruisait
+l'écran (✅ seules les différences sont appliquées, le curseur et le défilement restent) ; les mêmes calculs étaient refaits
+par l'accueil, le menu et les écrans (✅ partagés tant que rien ne change).
+
+### Nouvelles surfaces, et comment elles sont bornées
+
+* **Reconnaissance par photo** : partent la photo et, pour chaque pièce, sa désignation, sa famille et sa référence — ni
+  stock, ni prix, ni fournisseur, ni nom de personne. En mode serveur, l'appareil n'envoie que la photo : le catalogue
+  comparé est celui du serveur, il ne peut pas être remplacé. La réponse est traitée comme une donnée non fiable : seuls
+  comptent les numéros de la liste envoyée, les textes sont nettoyés et bornés. Quota quotidien par compte, commun aux deux
+  analyses, désormais ouvertes aux opérateurs pour la reconnaissance.
+* **Face ID, empreinte, Windows Hello** (WebAuthn) : défi aléatoire à usage unique, adresse du site et signature vérifiés
+  par le serveur, reconnaissance de la personne exigée (un simple contact ne suffit pas). Le serveur ne garde que la clé
+  publique. Une clé est liée au PIN qui l'a autorisée : PIN changé ou réinitialisé, compte supprimé, elle ne vaut plus rien.
+  Dix appareils par compte, 90 jours sans servir.
+* **Inventaire validé par un autre** : son PIN est vérifié par le serveur et n'attend jamais dans une file ; le nom du
+  validateur envoyé par un appareil est ignoré, y compris par la voie ordinaire des opérations.
+* **Import Excel** : lecteur écrit pour l'application, sans dépendance ni accès réseau ; tailles bornées, formules et macros
+  jamais exécutées, aperçu avant toute écriture.
+
+### Passage de la version 3.3 à la version 4.0
+
+Essayé en faisant tourner les deux versions : un serveur mis à jour sur son propre dossier de données, pendant qu'un
+téléphone restait en 3.3 avec des saisies faites hors ligne. Le serveur les accepte, le téléphone continue de travailler,
+reçoit les mouvements des autres, puis se met à jour et retrouve exactement l'état du serveur. Même essai pour un appareil
+autonome, avec un inventaire commencé en 3.3 et repris en 4.0. Tant qu'il est en 3.3, un appareil ne voit ni réparations, ni
+fiches de montage, ni comptages.
+
+L'essai du chemin inverse a révélé un danger : un serveur 3.3 relancé sur une base convertie démarrait sans rien dire et
+effaçait toutes les réparations et fiches de montage. ✅ Le serveur garde une copie de la base d'origine (`before-v7/`), et
+l'instantané porte la version de la base : une version antérieure refuse de démarrer, sans rien toucher. ✅ De même, la
+version 4.0 refusera une base faite par une version plus récente. Retour en arrière essayé en entier, dans l'ordre du guide.
+
+### Vérifications
+
+* Tests contrôlés en remettant le défaut : les 14 tests de sécurité de la passe 5, la recherche, la reconnaissance par photo,
+  Face ID, les fichiers glissés ou collés, l'ordre des quantités saisies au scan, la mise à jour à la première visite.
+* Mise en page contrôlée sur tous les écrans, de 320 à 1 920 px, pour un atelier et pour un entrepôt ; accessibilité
+  axe-core en clair et en sombre.
+* ⚠️ Non vérifié sur matériel réel : Face ID et empreinte (authentificateur virtuel de Chromium), Safari sur iPhone, douchettes,
+  imprimantes thermiques. ⚠️ La reconnaissance par photo a été testée avec une API simulée : la qualité des réponses sur de
+  vraies pièces reste à juger à l'usage.
+
+### Risques résiduels propres à la version 4.0
+
+* **Face ID et empreinte** : le téléphone reconnaît toute personne enregistrée dans ses réglages, sans dire laquelle. Sur un
+  appareil partagé, qui peut le déverrouiller peut ouvrir le compte. Parades : un seul compte par appareil, avertissement
+  avec le nombre de personnes qui s'en servent, PIN toujours demandé pour valider un inventaire.
+* **Photo** : le catalogue (désignations, familles, références) est transmis à un tiers, l'API Claude, quand on s'en sert.
+  Sans clé configurée, la fonction n'existe pas et rien ne part.
+* **Retour en arrière** : revenir à la version 3.3 fait perdre ce qui a été saisi depuis la mise à jour
+  ([guide de déploiement §7](DEPLOIEMENT.md#passer-de-la-33-à-la-40)). En mode autonome, la 3.3 ouvre la base convertie mais en
+  retire les réparations, fiches de montage et comptages : exporter une sauvegarde avant.

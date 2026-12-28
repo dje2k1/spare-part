@@ -7,8 +7,11 @@
 //   2. diffusé aux appareils connectés (sans empreintes de PIN).
 // Un instantané complet (snapshot.json, écriture atomique) est pris régulièrement ; au redémarrage :
 // instantané + rejeu du journal. Une ligne de journal tronquée (coupure de courant) est ignorée.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, appendFileSync, ftruncateSync } from 'node:fs';
+//
+// Une base faite par une version antérieure est convertie au démarrage, l'original copié d'abord dans `before-v…/`.
+import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, appendFileSync, copyFileSync, ftruncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { DB_VERSION } from '../js/core/config.js';
 import { normalizeDb } from '../js/core/schema.js';
 import { runRecorded, applyPatch, publicPatch, publicDb, stateHash } from '../js/core/recorder.js';
 import { OPS, isOpName } from '../js/core/registry.js';
@@ -18,6 +21,13 @@ import { isUid, uid } from '../js/lib/id.js';
 const DAY = 86_400_000;
 export const MAX_OP_AGE_DAYS = 14;
 export const REPLICA_LOGS = { history: 4000, audit: 1500 }; // journaux envoyés à un appareil (instantané)
+/**
+ * Le format de l'instantané nomme la version de la base : relancée par erreur, une version antérieure du serveur s'arrête
+ * (« snapshot.json illisible ») au lieu d'effacer sans rien dire les tables qu'elle ne connaît pas.
+ */
+const FORMAT = `mode-stock-server/${DB_VERSION}`;
+/** Fichiers d'origine d'une base convertie : de quoi revenir à la version précédente (docs/DEPLOIEMENT.md, §7). */
+export const ORIGINALS = `before-v${DB_VERSION}`;
 
 export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery = 500, keepEvents = 5000, keepOpIds = 50_000, historyMax = 200_000, auditMax = 100_000, log = console }) {
   mkdirSync(dataDir, { recursive: true });
@@ -58,7 +68,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
   function writeSnapshot() {
     const tmp = `${files.snapshot}.tmp`;
     const fd = openSync(tmp, 'w');
-    writeSync(fd, JSON.stringify({ format: 'mode-stock-server', v, savedAt: now().toISOString(), ops: [...recent.entries()].slice(-keepOpIds), db }));
+    writeSync(fd, JSON.stringify({ format: FORMAT, v, savedAt: now().toISOString(), ops: [...recent.entries()].slice(-keepOpIds), db }));
     fsyncSync(fd);
     closeSync(fd);
     renameSync(tmp, files.snapshot);
@@ -84,10 +94,22 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     }
   }
 
+  /** Les deux fichiers qui font une base, tels quels ; ceux d'une conversion plus ancienne sont remplacés. */
+  function keepOriginals() {
+    const dir = join(dataDir, ORIGINALS);
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(files.snapshot, join(dir, 'snapshot.json'));
+    if (existsSync(files.events)) copyFileSync(files.events, join(dir, 'events.jsonl'));
+    else writeFileSync(join(dir, 'events.jsonl'), '');
+  }
+
   function load() {
     if (!existsSync(files.snapshot)) return false;
     const snap = JSON.parse(readFileSync(files.snapshot, 'utf8'));
-    if (snap?.format !== 'mode-stock-server' || !snap.db) throw new Error('snapshot.json illisible');
+    if (!/^mode-stock-server(\/\d+)?$/.test(snap?.format) || !snap.db) throw new Error('snapshot.json illisible');
+    const from = Number(snap.db.v) || 0;
+    if (from > DB_VERSION) throw new Error('Ces données viennent d\'une version plus récente de l\'application : relancez cette version-là. Rien n\'a été modifié.');
+    if (from < DB_VERSION) keepOriginals();
     db = normalizeDb(snap.db, now(), { limits: { history: historyMax, audit: auditMax } }).db;
     v = Number(snap.v) || 0;
     for (const [opId, ver] of Array.isArray(snap.ops) ? snap.ops : []) remember(opId, ver);
@@ -114,6 +136,10 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
         sinceSnapshot++;
       }
       if (replayed) log.info?.(`journal : ${replayed} événements rejoués`);
+    }
+    if (from < DB_VERSION) {
+      writeSnapshot(); // tout de suite : ce qui s'écrit ensuite au journal prolonge une base déjà convertie
+      log.info?.(`base convertie pour cette version ; les fichiers d'origine sont dans ${ORIGINALS}/`);
     }
     return true;
   }
