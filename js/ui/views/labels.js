@@ -7,7 +7,8 @@ import { isCode } from '../../lib/ean.js';
 import { icon, actions, $, val, download } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { db, depot, prefs } from '../state.js';
-import { searchArticles, articleLocations, locCode, reorderList, resolveEan } from '../../core/queries.js';
+import { articleLocations, locCode, reorderList, resolveEan } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { pageHead, segmented, emptyState } from '../components.js';
 import { openSheet, closeSheet } from '../dialogs.js';
 import { printLabelJob, printerProfile, articleItem, locationItem } from '../print.js';
@@ -65,7 +66,7 @@ function picked() {
 }
 
 function results() {
-  const rows = L.q ? searchArticles(db(), depot().id, { q: L.q, sort: 'name' }).slice(0, 8) : [];
+  const rows = L.q ? searchArticles(db(), depot().id, { q: L.q, limit: 8 }) : [];
   return rows.length ? html`<ul class="list labels__results">${rows.map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="row" data-action="labels.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta num">${r.article.ean}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
 }
 
@@ -140,7 +141,7 @@ export function initLabels() {
     'labels.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) { addEan(q); return; }
-      const found = searchArticles(db(), depot().id, { q, sort: 'name' });
+      const found = searchArticles(db(), depot().id, { q });
       if (found.length === 1) addEan(found[0].article.ean);
       else if (!found.length) { feedback('error'); toast('Aucune pièce trouvée.', { tone: 'error' }); }
     },

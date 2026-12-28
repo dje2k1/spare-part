@@ -1,0 +1,41 @@
+// Destinations de l'application, filtrées selon le rôle et le type de dépôt : une seule liste pour le menu « Plus », la
+// recherche et le rail des grands écrans.
+import { db, depot, can, cached } from './state.js';
+import { pendingIncoming } from '../core/queries.js';
+import { openJobs, countPlan, gapsToSettle } from '../core/work.js';
+import { buildIndex } from '../core/search.js';
+
+const central = () => depot().kind === 'central';
+const always = () => true;
+
+/** [groupe, adresse, pictogramme, libellé, visible, mots de recherche, pastille] */
+const ALL = [
+  ['Atelier', 'jobs', 'wrench', 'Réparations', () => can('job'), 'dossier client monter prélever', () => openJobs(db(), depot().id).filter((v) => v.late || v.today).length],
+  ['Atelier', 'kits', 'layers', 'Fiches de montage', always, 'kit nomenclature assembler composants'],
+  ['Atelier', 'count', 'eye', 'Comptage du jour', () => can('count'), 'compter vérifier tournant stock', () => (db().meta.settings.countPerDay ? countPlan(db(), depot().id).rows.length : 0) + (can('stock.adjust') ? gapsToSettle(db(), depot().id).length : 0)],
+  ['Stock', 'articles', 'box', 'Articles et stock', always, 'catalogue pièce liste'],
+  ['Stock', 'scan/in', 'in', 'Entrée de stock', () => can('move'), 'ranger recevoir ajouter'],
+  ['Stock', 'scan/out', 'out', 'Sortie de stock', () => can('move'), 'prélever consommer casse'],
+  ['Stock', 'transfers', 'swap', 'Transferts entre dépôts', always, 'envoyer recevoir atelier', () => pendingIncoming(db(), depot().id).length],
+  ['Stock', 'plan', 'map', 'Plan des emplacements', always, 'rack rayonnage étagère case'],
+  ['Stock', 'inventory', 'clipboard', 'Inventaire guidé', () => can('inventory'), 'comptage complet signature'],
+  ['Stock', 'labels', 'tag', 'Étiquettes', () => can('labels'), 'imprimer code-barres imprimante'],
+  ['Approvisionnement', 'orders', 'truck', () => (central() ? 'Commandes des ateliers' : 'Mes commandes'), always, 'livraison réception préparer expédier'],
+  ['Approvisionnement', 'order', 'cart', 'Panier de commande', () => !central() && can('order.request'), 'commander entrepôt'],
+  ['Approvisionnement', 'purchases', 'cart', 'Commandes fournisseurs', () => central() && can('purchase.manage'), 'achat acheter livraison'],
+  ['Approvisionnement', 'suppliers', 'store', 'Fournisseurs', () => central() && can('supplier.manage'), 'contact délai'],
+  ['Approvisionnement', 'reorder', 'list', 'À réapprovisionner', () => can('stock.adjust'), 'alerte rupture manque réassort'],
+  ['Approvisionnement', 'levels', 'sliders', 'Seuils intelligents', () => can('levels.manage'), 'minimum maximum consommation'],
+  ['Pilotage', 'dashboard', 'chart', 'Tableau de bord', always, 'statistiques indicateurs valeur graphique'],
+  ['Pilotage', 'reports', 'file', 'Rapport hebdomadaire', () => can('reports'), 'semaine imprimer bilan'],
+  ['Pilotage', 'journal', 'clock', () => (can('audit.view') ? 'Journal et audit' : 'Historique'), always, 'mouvements passé qui quand'],
+  ['Pilotage', 'photo', 'sparkles', 'Analyser une pièce (photo)', () => can('article.edit'), 'identifier reconnaître image'],
+  ['Gestion', 'admin', 'settings', 'Administration', () => can('import'), 'paramètres comptes sauvegarde import export dépôts'],
+];
+
+/** Destinations ouvertes à la personne : [{ group, to, icon, label, words, badge }] */
+export const destinations = () => cached('nav', () => ALL.filter(([, , , , visible]) => visible())
+  .map(([group, to, icon, label, , words, badge]) => ({ group, to, icon, label: typeof label === 'function' ? label() : label, words, badge: badge?.() ?? 0 })));
+
+/** Index des écrans pour la recherche. */
+export const screenIndex = () => cached('nav-index', () => buildIndex(destinations().map((d) => ({ id: d.to, kind: 'screen', title: d.label, item: d, fields: [[d.label, 0.9], [d.words, 0.55]] }))));

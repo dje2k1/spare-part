@@ -1,10 +1,11 @@
 // Fragments d'interface partagés entre les vues. Tout passe par html`` (auto-échappement).
 import { html, fmtInt, fmtRelative, initials } from '../lib/text.js';
 import { isImageDataUrl } from '../lib/image.js';
-import { icon } from './dom.js';
+import { icon, cssVars } from './dom.js';
 import { hueClass, sectionIcon } from './look.js';
 import { MOVES } from '../core/config.js';
 import { locCode } from '../core/queries.js';
+import { marks } from '../core/search.js';
 
 /** Vignette : photo (data-URL validée) ou monogramme sur la teinte de sa famille d'articles. */
 export function thumb(article, cls = '') {
@@ -23,14 +24,22 @@ export const statusPill = (status) => (STATUS[status] ? html`<span class="pill $
 
 export const locBadge = (code) => (code ? html`<span class="loc">${icon('pin')}${code}</span>` : '');
 
-/** Ligne d'article cliquable (liste des articles, résultats de recherche). */
-export function articleRow({ article, qty, status, locs, min = article.threshold }, { action = 'article.open', extra = '' } = {}) {
+/** Texte dont les passages recherchés sont mis en évidence. */
+export function hit(text, q) {
+  const cuts = q ? marks(text, q) : [];
+  let at = 0;
+  const out = cuts.flatMap(([from, to]) => { const part = [text.slice(at, from), html`<mark>${text.slice(from, to)}</mark>`]; at = to; return part; });
+  return cuts.length ? html`${out}${text.slice(at)}` : text;
+}
+
+/** Ligne d'article cliquable (liste des articles, résultats de recherche). `q` : mots à mettre en évidence. */
+export function articleRow({ article, qty, status, locs, min = article.threshold }, { action = 'article.open', extra = '', q = '' } = {}) {
   const qtyCls = status === 'zero' ? 'row__qty--zero' : status === 'low' ? 'row__qty--low' : '';
   return html`
     <button type="button" class="row" data-key="${article.ean}" data-action="${action}" data-ean="${article.ean}">
       <span class="row__lead">${thumb(article)}</span>
       <span class="row__body">
-        <span class="row__title">${article.name} ${statusPill(status)}</span>
+        <span class="row__title">${hit(article.name, q)} ${statusPill(status)}</span>
         <span class="row__meta">${locs.length ? html`${locBadge(locCode(locs[0]))}${locs.length > 1 ? html`<span class="muted">+${locs.length - 1}</span>` : ''}` : html`<span class="muted">Sans emplacement</span>`}${article.family ? html`<span>${article.family}</span>` : ''}${extra}</span>
       </span>
       <span class="row__trail">
@@ -79,6 +88,23 @@ export function pageHead({ title, sub = '', actions = '', icon: ic = sectionIcon
 export function emptyState({ icon: ic = 'box', title, text = '', action = '' }) {
   return html`<div class="empty"><span class="empty__art" aria-hidden="true">${icon(ic)}</span><p class="empty__title">${title}</p>${text ? html`<p>${text}</p>` : ''}${action}</div>`;
 }
+
+/**
+ * Ligne de progression : une station par étape, remplie quand l'étape est faite ; le rail se colore jusqu'à la dernière.
+ * Au-delà de 14 étapes, seuls le départ et le terminus restent dessinés.
+ */
+export function voie(done, total, label) {
+  const n = Math.max(1, total), all = n <= 14;
+  const p = !all ? done / n : n === 1 ? Number(done > 0) : Math.max(0, done - 1) / (n - 1);
+  return html`<div class="voie" role="img" aria-label="${label}"><span class="voie__rail"><i style="${cssVars({ p })}"></i></span>
+    ${Array.from({ length: all ? n : 2 }, (_, i) => html`<i class="voie__stop ${(all ? i < done : i ? done >= n : done > 0) ? 'is-done' : ''}"></i>`)}</div>`;
+}
+
+/** Quantité d'une ligne de travail : moins, champ, plus. `step` et `change` reçoivent data-ean (et data-delta). */
+export const miniQty = ({ step, change, ean, value, max = null, name }) => html`<span class="mini-qty">
+  <button type="button" class="mini-qty__btn" data-action="${step}" data-ean="${ean}" data-delta="-1" aria-label="Diminuer ${name}">${icon('minus', 'i--sm')}</button>
+  <input class="mini-qty__input num" type="number" inputmode="numeric" min="0" ${max === null ? '' : html`max="${max}"`} value="${value}" aria-label="Quantité de ${name}" data-change="${change}" data-ean="${ean}">
+  <button type="button" class="mini-qty__btn" data-action="${step}" data-ean="${ean}" data-delta="1" aria-label="Augmenter ${name}">${icon('plus', 'i--sm')}</button></span>`;
 
 /** Tuile d'indicateur ; cliquable si `action` est fourni (data-action). */
 export function kpi({ label, value, tone = '', sub = '', action = '', data = '' }) {

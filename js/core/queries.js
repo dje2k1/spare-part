@@ -51,34 +51,6 @@ export const families = (db) => [...new Set(Object.values(db.articles).map((a) =
 export const depotLocationCodes = (db, depotId) =>
   Object.values(db.locations).filter((l) => l.depotId === depotId).map(locCode).sort(nat);
 
-// ── Liste d'articles ──
-/**
- * @param {{q?:string, filter?:'all'|'alert'|'zero', family?:string, sort?:'loc'|'name'|'qty-asc'|'qty-desc'}} opt
- * @returns {{article:object, qty:number, status:string, locs:object[]}[]}
- */
-export function searchArticles(db, depotId, { q = '', filter = 'all', family = '', sort = 'loc' } = {}) {
-  const rows = [];
-  for (const article of Object.values(db.articles)) {
-    const qty = stockOf(db, depotId, article.ean);
-    const { min, max } = levelOf(db, depotId, article);
-    const status = stockStatus(min, qty);
-    if (filter === 'alert' && !isLow(min, qty)) continue;
-    if (filter === 'zero' && qty !== 0) continue;
-    if (family && article.family !== family) continue;
-    const locs = articleLocations(db, article.ean, depotId);
-    if (q && !matches(q, article.name, article.ean, article.ref, article.family, locs.map(locCode).join(' '))) continue;
-    rows.push({ article, qty, status, locs, min, max });
-  }
-  const code = (r) => (r.locs[0] ? locCode(r.locs[0]) : '￿');
-  const cmp = {
-    loc: (a, b) => nat(code(a), code(b)) || nat(a.article.name, b.article.name),
-    name: (a, b) => nat(a.article.name, b.article.name),
-    'qty-asc': (a, b) => a.qty - b.qty || nat(a.article.name, b.article.name),
-    'qty-desc': (a, b) => b.qty - a.qty || nat(a.article.name, b.article.name),
-  }[sort] ?? (() => 0);
-  return rows.sort(cmp);
-}
-
 // ── Sens d'un mouvement (indicateurs) ──
 const VOID_TRANSFER = new Set(['cancelled', 'refused']);
 /**

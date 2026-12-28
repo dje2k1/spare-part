@@ -11,10 +11,10 @@ import { touch } from './session.js';
 /**
  * Barre de saisie : champ + bouton caméra. `submit` / `input` / `camera` : noms d'actions (data-*).
  */
-export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit, input = '', camera, label = placeholder }) {
+export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit, input = '', camera, label = placeholder, value = '' }) {
   return html`<form class="codebar" data-submit="${submit}" role="search">
     <span class="codebar__icon" aria-hidden="true">${icon('scan')}</span>
-    <input class="input codebar__input" id="${id}" name="q" type="text" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}" aria-label="${label}" data-scan-target ${input ? html`data-input="${input}"` : ''}>
+    <input class="input codebar__input" id="${id}" name="q" type="text" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}" aria-label="${label}" value="${value}" data-scan-target ${input ? html`data-input="${input}"` : ''}>
     ${camera ? html`<button type="button" class="btn btn--primary btn--icon codebar__cam" data-action="${camera}" aria-label="Scanner avec la caméra">${icon('camera')}</button>` : ''}
   </form>`;
 }

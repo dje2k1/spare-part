@@ -6,7 +6,8 @@ import { isCode } from '../../lib/ean.js';
 import { icon, actions, $, val } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
-import { stockOf, levelOf, reorderList, searchArticles, resolveEan } from '../../core/queries.js';
+import { stockOf, levelOf, reorderList, resolveEan } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { draftFor, orderLabel } from '../../core/planning.js';
 import { setDraftLines, submitOrder, discardDraft } from '../../core/ops-orders.js';
 import { centralDepot } from '../../core/ops-kit.js';
@@ -39,7 +40,7 @@ function lineRow(l) {
 }
 
 function results() {
-  const rows = C.q ? searchArticles(db(), depot().id, { q: C.q, sort: 'name' }).slice(0, 6) : [];
+  const rows = C.q ? searchArticles(db(), depot().id, { q: C.q, limit: 6 }) : [];
   return rows.length ? html`<ul class="list cart-results">${rows.map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="row row--compact" data-action="cart.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta">Stock ${fmtInt(r.qty)}${r.min ? ` · seuil ${fmtInt(r.min)}` : ''}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
 }
 
@@ -106,7 +107,7 @@ export function initCart() {
     'cart.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) { addEan(q); return; }
-      const found = searchArticles(db(), depot().id, { q, sort: 'name' });
+      const found = searchArticles(db(), depot().id, { q });
       if (found.length === 1) addEan(found[0].article.ean); else if (!found.length) toast('Aucune pièce trouvée.', { tone: 'error' });
     },
     'cart.camera': () => openCamera({ title: 'Ajouter au panier', onCode: (code) => { addEan(code); return true; } }),

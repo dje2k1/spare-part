@@ -3,7 +3,8 @@
 import { html, fmtInt, toInt } from '../../lib/text.js';
 import { icon, actions, $, setHtml } from '../dom.js';
 import { db, depot, can, run, state, storage, lockout } from '../state.js';
-import { searchArticles, locCode, resolveEan } from '../../core/queries.js';
+import { locCode, resolveEan } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { commitInventory } from '../../core/ops.js';
 import { verifyPin } from '../../core/auth.js';
 import { KEYS, ROLES } from '../../core/config.js';

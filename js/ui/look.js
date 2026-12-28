@@ -26,6 +26,12 @@ const LOOK = {
   levels: ['violet', 'sliders'],
   labels: ['teal', 'tag'],
   reports: ['violet', 'file'],
+  search: ['indigo', 'search'],
+  jobs: ['rose', 'wrench'],
+  job: ['rose', 'wrench'],
+  kits: ['violet', 'layers'],
+  kit: ['violet', 'layers'],
+  count: ['amber', 'eye'],
 };
 
 /** Mode du scan → famille (entrée verte, sortie rouge, transfert bleu, consultation indigo). */
@@ -46,8 +52,11 @@ export function enterSection(name, rest = []) {
   setAccent(name === 'scan' ? SCAN_FAMILY[rest[0]] ?? family : family);
 }
 
-/** Famille de couleurs d'une route (icônes du menu, liens). */
-export const familyOf = (name) => (LOOK[name] ?? LOOK.home)[0];
+/** Famille de couleurs d'une adresse (« scan/out », « orders?tab=… ») : menu, recherche, raccourcis. */
+export function familyOf(to) {
+  const [name, sub] = to.split(/[/?]/);
+  return (name === 'scan' && SCAN_FAMILY[sub]) || (LOOK[name] ?? LOOK.home)[0];
+}
 
 /** Pictogramme d'en-tête de la section courante. */
 export const sectionIcon = () => (LOOK[currentName] ?? LOOK.home)[1];

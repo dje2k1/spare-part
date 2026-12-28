@@ -21,13 +21,13 @@ body.no-tabbar .tabbar { display: none; }
 /* En-tête de page : la plaque de la section, accrochée sous la barre du haut (même émail, liseré intérieur) */
 .page-head {
   position: relative;
-  display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3);
-  margin-bottom: var(--s4); padding: var(--s4) calc(var(--s4) + 0.5rem) calc(var(--s5) + 0.625rem);
+  display: flex; align-items: flex-start; gap: var(--s3);
+  margin-bottom: var(--s4); padding: var(--s4) calc(var(--s4) + 0.375rem) calc(var(--s4) + 0.75rem);
   border-radius: 0 0 var(--r-xl) var(--r-xl);
   background: var(--f); color: var(--f-on);
 }
 .page-head::before { content: ''; position: absolute; inset: 0.25rem 0.625rem 0.625rem; border: var(--frame) solid currentColor; border-radius: var(--r-lg); pointer-events: none; }
-.page-head > .grow { flex: 1 1 13rem; }
+.page-head > .grow { align-self: center; }
 /* Cocarde de section : pictogramme dans un disque blanc, comme l'indice d'une ligne */
 .page-head__icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; align-self: flex-start; margin-top: 0.125rem; border-radius: 50%; background: var(--f-on); color: var(--f); }
 .page-head__title { font-size: 2rem; font-weight: 800; font-stretch: var(--narrow); text-transform: uppercase; letter-spacing: 0.01em; line-height: 0.95; overflow-wrap: anywhere; }
@@ -37,9 +37,14 @@ body.no-tabbar .tabbar { display: none; }
 .page-head .btn:hover:not([disabled]) { background: color-mix(in srgb, currentColor 12%, transparent); }
 .page-head .btn--primary { background: var(--f-on); color: var(--f); box-shadow: none; }
 .page-head .btn--primary:hover:not([disabled]) { background: color-mix(in srgb, var(--f-on) 90%, var(--f)); }
+/* Téléphone : l'action de l'en-tête tient dans son pictogramme (le libellé reste lu par les lecteurs d'écran) */
+@media (max-width: 39.99rem) {
+  .page-head > .btn:has(> .i) { width: 2.75rem; padding: 0; gap: 0; overflow: hidden; font-size: 0; }
+  .page-head > .btn:has(> .i) .i { width: 1.25rem; height: 1.25rem; }
+}
 .page-head .seg { background: color-mix(in srgb, currentColor 14%, transparent); }
 .page-head .seg__btn { color: inherit; }
-.page-head .seg__btn[aria-pressed='true'] { background: var(--f-on); color: var(--f); box-shadow: none; }
+.page-head .seg__btn[aria-pressed='true'] { --plate: var(--f-on); color: var(--f); }
 
 .section-title { padding: var(--s6) var(--s4) var(--s2); }
 .section-head { padding: var(--s6) var(--s4) var(--s1); }
@@ -180,10 +185,19 @@ body.no-tabbar .tabbar { display: none; }
 /* ── Fiche article (feuille) ── */
 .sheet-sec { margin-top: var(--s5); }
 .sheet-art { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); border-radius: var(--r-lg); background: var(--f-soft); }
-.sheet-art__qty { margin-top: var(--s1); }
+.sheet-art > .star { align-self: flex-start; margin: calc(-1 * var(--s2)) calc(-1 * var(--s2)) 0 0; }
+.sheet-art__more { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: var(--s1) 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+.star { color: var(--ink-3); }
+.star[aria-pressed='true'] { color: var(--amber-fill); }
+.star[aria-pressed='true'] .i { fill: currentColor; }
+@media (prefers-color-scheme: light) { :root:not([data-theme='dark']) .star[aria-pressed='true'] .i { stroke: var(--amber-text); } }
+:root[data-theme='light'] .star[aria-pressed='true'] .i { stroke: var(--amber-text); }
+.consigne { display: flex; gap: var(--s3); align-items: flex-start; margin-top: var(--s3); padding: var(--s3) var(--s4); font-size: var(--fs-md); }
+.consigne .i { margin-top: 0.2rem; color: var(--amber); }
+.consigne strong::after { content: ' ·'; }
 .sheet-art__qty strong { font-size: var(--fs-4xl); font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; }
 .sheet-actions { display: flex; gap: var(--s2); margin-top: var(--s4); }
-.sheet-actions .btn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0.25rem; min-height: 3.75rem; padding: var(--s2) var(--s1); font-size: var(--fs-xs); }
+.sheet-actions .btn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0.25rem; min-height: 3.75rem; padding: var(--s2) 0; font-size: var(--fs-xs); font-stretch: 76%; letter-spacing: 0.03em; }
 .tabs { margin: var(--s4) 0; }
 .sheet-panel { min-height: 8rem; }
 .adjust { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: end; }

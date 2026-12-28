@@ -1,40 +1,78 @@
-// Fiche article unifiée (remplace l'ancienne fiche catalogue, la fiche stock et la fiche historique) :
-// onglets Stock · Fiche · Emplacements · Historique. S'ouvre depuis la liste, le plan, le scan, le réassort…
-import { html, fmtInt, fmtEur, fmtDate } from '../../lib/text.js';
+// Fiche d'une pièce : stock du moment et gestes en tête, puis Stock · Fiche · Rangement · Historique. S'ouvre depuis tous
+// les écrans, par-dessus celui où l'on est, et suit les données pendant qu'elle est ouverte.
+import { html, fmtInt, fmtEur, fmtDate, plural } from '../../lib/text.js';
 import { nextInternalEan } from '../../lib/ean.js';
 import { shrink, isImageDataUrl } from '../../lib/image.js';
-import { icon, actions, $, val } from '../dom.js';
-import { db, depot, can, run } from '../state.js';
-import { setLevels, setDraftLines } from '../../core/ops-orders.js';
+import { icon, actions, val } from '../dom.js';
+import { db, depot, can, run, cached } from '../state.js';
+import { setLevels } from '../../core/ops-orders.js';
+import { linkEquivalent, unlinkEquivalent } from '../../core/ops-work.js';
+import { alternatives, jobsWaitingFor, jobName, kitsWith } from '../../core/work.js';
+import { LIMITS } from '../../core/config.js';
 import { proposeLevel, daysLeft } from '../../core/planning.js';
 import { upsertArticle, deleteArticle, adjustStock, setArticleLocation, removeArticleLocation } from '../../core/ops.js';
 import { stockOf, articleLocations, locCode, families, depotLocationCodes, statusIn, levelOf, incomingQty, movements } from '../../core/queries.js';
 import { thumb, statusPill, movementRow, locBadge, segmented, emptyState } from '../components.js';
-import { openSheet, closeSheet, confirmDialog } from '../dialogs.js';
+import { openSheet, closeSheet, refreshSheet, confirmDialog } from '../dialogs.js';
 import { navigate } from '../router.js';
 import { printLabels } from '../print.js';
 import { toast } from '../toast.js';
+import { feedback } from '../feedback.js';
+import { remember, isFavorite, toggleFavorite } from '../habits.js';
+import { addToCart, askCount, doneWithUndo } from '../quick.js';
+import { picker, resetPicker } from '../picker.js';
 import { canOrder } from './order-cart.js';
 
-const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draftEan: '' };
+const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draft: {}, linking: false }; // `draft` : valeurs proposées pour une nouvelle pièce
 
 const TABS = [{ value: 'stock', label: 'Stock' }, { value: 'form', label: 'Fiche' }, { value: 'locs', label: 'Rangement' }, { value: 'history', label: 'Historique' }];
 
+/** Réparations en cours qui attendent cette pièce. */
+const promised = (a) => cached(`promised:${a.ean}`, () => jobsWaitingFor(db(), depot().id, a.ean));
+
 function header(a) {
   const q = stockOf(db(), depot().id, a.ean);
+  const held = promised(a).reduce((n, x) => n + x.left, 0);
+  const coming = incomingQty(db(), depot().id, a.ean);
+  const fav = isFavorite(a.ean);
   return html`
     <div class="sheet-art">
       ${thumb(a, 'thumb--lg')}
-      <div class="grow"><p class="eyebrow">${a.family || 'Sans famille'}</p><p class="num muted">${a.ean}${a.ref ? ` · ${a.ref}` : ''}</p>
-        <p class="sheet-art__qty"><strong class="num">${fmtInt(q)}</strong> <span class="muted">en stock</span> ${statusPill(statusIn(db(), depot().id, a))}</p>
-        ${incomingQty(db(), depot().id, a.ean) ? html`<p class="muted">${icon('truck', 'i--sm')} ${fmtInt(incomingQty(db(), depot().id, a.ean))} en route</p>` : ''}</div>
+      <div class="grow">
+        <p class="sheet-art__qty"><strong class="num" data-flap>${fmtInt(q)}</strong> <span class="muted">en stock</span> ${statusPill(statusIn(db(), depot().id, a))}</p>
+        ${held || coming ? html`<p class="sheet-art__more">${held ? html`<span>${icon('wrench', 'i--sm')} ${plural(held, 'réservée')}</span>` : ''}${coming ? html`<span>${icon('truck', 'i--sm')} ${fmtInt(coming)} en route</span>` : ''}</p>` : ''}
+        <p class="muted num">${a.ean}${a.ref ? ` · ${a.ref}` : ''}</p></div>
+      <button type="button" class="icon-btn star" data-action="art.fav" aria-pressed="${String(fav)}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${icon('star')}</button>
     </div>
+    ${a.note ? html`<p class="card card--gold consigne">${icon('info', 'i--sm')}<span><strong>Consigne</strong> ${a.note}</span></p>` : ''}
     <div class="sheet-actions">
-      <button type="button" class="btn btn--in btn--sm" data-action="art.scan" data-mode="in">${icon('in', 'i--sm')}Entrée</button>
       <button type="button" class="btn btn--out btn--sm" data-action="art.scan" data-mode="out">${icon('out', 'i--sm')}Sortie</button>
+      <button type="button" class="btn btn--in btn--sm" data-action="art.scan" data-mode="in">${icon('in', 'i--sm')}Entrée</button>
       ${canOrder() ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="art.cart">${icon('cart', 'i--sm')}Commander</button>`
         : Object.keys(db().depots).length > 1 ? html`<button type="button" class="btn btn--transfer btn--sm" data-action="art.scan" data-mode="transfer">${icon('swap', 'i--sm')}Transfert</button>` : ''}
+      ${can('count') ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="art.count">${icon('eye', 'i--sm')}Compter</button>` : ''}
     </div>`;
+}
+
+/** Ce qui touche cette pièce ailleurs : réparations qui l'attendent, équivalentes, fiches de montage. */
+function linksBlock(a) {
+  const jobs = promised(a), alts = alternatives(db(), depot().id, a.ean), kits = kitsWith(db(), a.ean);
+  const edit = can('article.edit') && (a.alts?.length ?? 0) < LIMITS.alts;
+  return html`
+    ${jobs.length ? html`<section data-key="jobs"><h3 class="eyebrow sheet-sec">Réservée pour</h3><ul class="plain-list">${jobs.map(({ job, left }) => html`<li data-key="${job.id}"><a class="linklike" href="#/job/${job.id}">${jobName(job)}${job.title ? html` <span class="muted">${job.title}</span>` : ''}</a><strong class="num">${fmtInt(left)}</strong></li>`)}</ul></section>` : ''}
+    ${alts.length || edit ? html`<section data-key="alts"><h3 class="eyebrow sheet-sec">Peut être remplacée par</h3>
+      ${alts.length ? html`<ul class="plain-list">${alts.map(({ article: x, free }) => html`<li data-key="${x.ean}"><button type="button" class="linklike" data-action="article.open" data-ean="${x.ean}">${x.name}</button><span class="flex nowrap"><span class="${free ? '' : 'text-red'}">${free ? `${fmtInt(free)} libre${free > 1 ? 's' : ''}` : 'Épuisée'}</span>
+        ${can('article.edit') ? html`<button type="button" class="icon-btn" data-action="art.alt.remove" data-ean="${x.ean}" aria-label="Retirer l'équivalence avec ${x.name}">${icon('x', 'i--sm')}</button>` : ''}</span></li>`)}</ul>` : ''}
+      ${!edit ? '' : SH.linking ? picker('alt', { placeholder: 'Pièce équivalente', camera: false, limit: 4, skip: [a.ean, ...(a.alts ?? [])], onPick: linkAlt })
+        : html`<button type="button" class="btn btn--text" data-action="art.alt.add">${icon('plus', 'i--sm')}Ajouter une pièce équivalente</button>`}</section>` : ''}
+    ${kits.length ? html`<section data-key="kits"><h3 class="eyebrow sheet-sec">Utilisée dans</h3><ul class="plain-list">${kits.map((k) => html`<li data-key="${k.id}"><a class="linklike" href="#/kit/${k.id}">${k.name}</a><strong class="num">× ${fmtInt(k.lines.find((l) => l.ean === a.ean).qty)}</strong></li>`)}</ul></section>` : ''}`;
+}
+
+function linkAlt(ean) {
+  const { ean: from } = SH;
+  SH.linking = false;
+  run(linkEquivalent, { ean: from, other: ean });
+  doneWithUndo(`${db().articles[ean].name} peut la remplacer.`, () => run(unlinkEquivalent, { ean: from, other: ean }));
 }
 
 function levelsBlock(a) {
@@ -68,6 +106,7 @@ function stockTab(a) {
       <div class="kpi"><span class="kpi__value num">${a.price ? fmtEur(q * a.price) : '—'}</span><span class="kpi__label">Valeur</span></div>
     </div>
     ${levelsBlock(a)}
+    ${linksBlock(a)}
     ${others.length ? html`<h3 class="eyebrow sheet-sec">Autres dépôts</h3><ul class="plain-list">${others.map(({ x, qty }) => html`<li><span>${x.name}</span><strong class="num">${fmtInt(qty)}</strong></li>`)}</ul>` : ''}
     ${can('stock.adjust') ? html`
       <h3 class="eyebrow sheet-sec">Corriger le stock constaté</h3>
@@ -85,9 +124,10 @@ function formTab(a) {
   return html`
     <form class="stack" data-submit="art.save" novalidate>
       <label class="field"><span class="field__label">Code (EAN / interne)</span>
-        <span class="input-group"><input class="input input--mono" name="ean" inputmode="numeric" maxlength="14" value="${a ? a.ean : SH.draftEan}" ${a ? 'readonly' : ''} required placeholder="3700089690011">
+        <span class="input-group"><input class="input input--mono" name="ean" inputmode="numeric" maxlength="14" value="${a ? a.ean : SH.draft.ean ?? ''}" ${a ? 'readonly' : ''} required placeholder="3700089690011">
         ${!a && editable ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="art.gencode">Code interne</button>` : ''}</span></label>
-      <label class="field"><span class="field__label">Désignation</span><input class="input" name="name" maxlength="120" value="${a?.name ?? ''}" ${ro} required></label>
+      <label class="field"><span class="field__label">Désignation</span><input class="input" name="name" maxlength="120" value="${a?.name ?? SH.draft.name ?? ''}" ${ro} required></label>
+      ${editable || a?.note ? html`<label class="field"><span class="field__label">Consigne, rappelée au moment de sortir la pièce</span><input class="input" name="note" maxlength="${LIMITS.note}" value="${a?.note ?? ''}" ${ro} placeholder="Coller à froid, 24 h de séchage"></label>` : ''}
       <div class="grid2">
         <label class="field"><span class="field__label">Famille</span><input class="input" name="family" list="art-fams" maxlength="60" value="${a?.family ?? ''}" ${ro}><datalist id="art-fams">${families(db()).map((f) => html`<option value="${f}"></option>`)}</datalist></label>
         <label class="field"><span class="field__label">Référence</span><input class="input" name="ref" maxlength="40" value="${a?.ref ?? ''}" ${ro}></label>
@@ -137,48 +177,58 @@ function body() {
   return html`${header(a)}<div class="tabs">${segmented({ action: 'art.tab', value: SH.tab, items: TABS, label: 'Sections de la fiche' })}</div><div class="sheet-panel">${panel}</div>`;
 }
 
-function paint() {
-  const a = SH.isNew ? null : db().articles[SH.ean];
-  openSheet({ title: SH.isNew ? 'Nouvelle pièce' : a?.name ?? 'Pièce', body: body(), onClose: () => { SH.ean = null; SH.photo = undefined; SH.isNew = false; } });
+const view = () => ({ title: SH.isNew ? 'Nouvelle pièce' : db().articles[SH.ean]?.name ?? 'Pièce', body: body() });
+
+/**
+ * Ouvre la fiche d'une pièce, ou le formulaire de création si `ean` est null.
+ * @param {string|null} ean @param {'stock'|'form'|'locs'|'history'} [tab] @param {{ean?:string, name?:string}} [draft] valeurs proposées à la création
+ */
+export function openArticle(ean, tab = 'stock', draft = {}) {
+  Object.assign(SH, { isNew: !ean, ean, tab, photo: undefined, draft, linking: false });
+  if (ean) remember(ean);
+  openSheet({ view, onClose: () => { resetPicker('alt'); Object.assign(SH, { ean: null, photo: undefined, isNew: false, linking: false }); } });
 }
 
-/** Ouvre la fiche d'un article (ou le formulaire de création si ean = null). */
-export function openArticle(ean, tab = 'stock') {
-  SH.isNew = !ean; SH.ean = ean; SH.tab = tab; SH.photo = undefined; SH.draftEan = '';
-  paint();
-}
-
-const reopen = () => { const body_ = $('#sheet .sheet__body'); const y = body_?.scrollTop ?? 0; paint(); const b = $('#sheet .sheet__body'); if (b) b.scrollTop = y; };
-const sheetBody = () => $('#sheet .sheet__body');
+const reopen = () => refreshSheet();
 
 export function initArticleSheet() {
   actions({
     'article.open': (el) => openArticle(el.dataset.ean),
     'art.tab': (el) => { SH.tab = el.dataset.value; reopen(); },
+    'art.fav': () => { const on = toggleFavorite(SH.ean); feedback('ok'); toast(on ? 'Ajoutée à vos favoris : en tête de la recherche.' : 'Retirée de vos favoris.'); reopen(); },
+    'art.count': () => askCount(SH.ean),
+    'art.alt.add': () => { SH.linking = true; reopen(); setTimeout(() => document.getElementById('alt-q')?.focus(), 30); },
+    'art.alt.remove'(el) {
+      const from = SH.ean, other = el.dataset.ean;
+      run(unlinkEquivalent, { ean: from, other });
+      doneWithUndo('Équivalence retirée.', () => run(linkEquivalent, { ean: from, other }));
+    },
     async 'art.scan'(el) { const ean = SH.ean; await closeSheet(); navigate(`scan/${el.dataset.mode}`, { params: { ean } }); },
     'art.gencode': (el) => {
       const form = el.closest('form');
-      form.elements.ean.value = nextInternalEan(Object.keys(db().articles));
+      SH.draft.ean = nextInternalEan(Object.keys(db().articles));
+      form.elements.ean.value = SH.draft.ean;
       form.elements.name.focus();
     },
     async 'art.photo'(input) {
       const f = input.files?.[0];
       if (!f) return;
       try { SH.photo = (await shrink(f, { max: 400, quality: 0.7 })).dataUrl; } catch { toast('Image illisible.', { tone: 'error' }); return; }
-      keepForm();
+      reopen();
     },
-    'art.photo.remove': () => { SH.photo = ''; keepForm(); },
+    'art.photo.remove': () => { SH.photo = ''; reopen(); },
     'art.save'(form) {
       const err = form.querySelector('[data-err]');
-      const fields = { ean: val(form, 'ean'), name: val(form, 'name'), family: val(form, 'family'), ref: val(form, 'ref'), price: val(form, 'price'), threshold: val(form, 'threshold'), pack: val(form, 'pack'), supplierRef: val(form, 'supplierRef') };
+      const fields = { ean: val(form, 'ean'), name: val(form, 'name'), family: val(form, 'family'), ref: val(form, 'ref'), price: val(form, 'price'), threshold: val(form, 'threshold'), pack: val(form, 'pack'), supplierRef: val(form, 'supplierRef'), note: val(form, 'note') };
       if (form.querySelector('[name=supplierId]')) fields.supplierId = val(form, 'supplierId');
       if (SH.photo !== undefined) fields.photo = SH.photo;
       if (SH.isNew) fields.createOnly = true;
       try {
         const r = run(upsertArticle, fields);
         toast(r.created ? 'Pièce créée.' : 'Pièce enregistrée.', { tone: 'ok' });
-        SH.isNew = false; SH.ean = r.ean; SH.tab = r.created ? 'stock' : 'form'; SH.photo = undefined;
-        paint();
+        Object.assign(SH, { isNew: false, ean: r.ean, tab: r.created ? 'stock' : 'form', photo: undefined, draft: {} });
+        remember(r.ean);
+        reopen();
       } catch (e) { if (e.isOpError) { err.textContent = e.message; } else throw e; }
     },
     async 'art.delete'() {
@@ -202,12 +252,7 @@ export function initArticleSheet() {
       const err = form.parentElement.querySelector('[data-err]');
       try { run(setArticleLocation, { ean: SH.ean, code: val(form, 'code') }); reopen(); } catch (e) { if (e.isOpError) err.textContent = e.message; else throw e; }
     },
-    'art.cart'() {
-      const a = db().articles[SH.ean];
-      const cur = Object.values(db().orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === depot().id)?.lines.find((l) => l.ean === a.ean)?.qty ?? 0;
-      run(setDraftLines, { lines: [{ ean: a.ean, qty: cur + (a.pack || 1) }] });
-      toast(`${a.name} : ${cur + (a.pack || 1)} au panier.`, { tone: 'ok', action: { label: 'Voir', run: async () => { await closeSheet(); navigate('order'); } } });
-    },
+    'art.cart'() { const a = db().articles[SH.ean]; addToCart([{ ean: a.ean, qty: a.pack || 1 }]); },
     'art.level'(form) {
       run(setLevels, { depotId: depot().id, items: [{ ean: SH.ean, min: val(form, 'min'), max: val(form, 'max') }] });
       toast('Seuils enregistrés pour ce dépôt.', { tone: 'ok' });
@@ -223,15 +268,3 @@ export function initArticleSheet() {
     'art.loc.remove': (el) => { run(removeArticleLocation, { ean: SH.ean, locId: el.dataset.id }); reopen(); },
   });
 }
-
-/** Rafraîchit le formulaire en conservant ce qui est saisi (photo ajoutée/retirée). */
-function keepForm() {
-  const form = sheetBody()?.querySelector('form[data-submit="art.save"]');
-  const keep = form ? Object.fromEntries(['ean', 'name', 'family', 'ref', 'price', 'threshold', 'pack', 'supplierRef'].map((k) => [k, form.elements[k]?.value ?? ''])) : null;
-  if (SH.isNew) SH.draftEan = keep?.ean ?? '';
-  reopen();
-  if (!keep) return;
-  const f = sheetBody()?.querySelector('form[data-submit="art.save"]');
-  if (f) for (const [k, v] of Object.entries(keep)) if (f.elements[k] && !f.elements[k].readOnly) f.elements[k].value = v;
-}
-

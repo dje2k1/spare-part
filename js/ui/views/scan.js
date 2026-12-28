@@ -7,7 +7,8 @@ import { parseLocationPayload } from '../../lib/qr.js';
 import { icon, actions, $, setHtml, val } from '../dom.js';
 import { db, depot, can, run, prefs } from '../state.js';
 import { moveStock, createTransfer, undoMovement, cancelTransfer } from '../../core/ops.js';
-import { searchArticles, stockOf, articleLocations, locCode, families, depotLocationCodes, levelOf, stockStatus, resolveEan } from '../../core/queries.js';
+import { stockOf, articleLocations, locCode, families, depotLocationCodes, levelOf, stockStatus, resolveEan } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { REASONS, LIMITS } from '../../core/config.js';
 import { thumb, statusPill, segmented, articleRow } from '../components.js';
 import { createScanner, scannerAvailable, cameraErrorMessage, decodePhoto } from '../scanner.js';
@@ -367,14 +368,14 @@ export function initScan() {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         S.query = el.value.trim();
-        S.suggest = S.query ? searchArticles(db(), depot().id, { q: S.query, sort: 'name' }).slice(0, 6) : [];
+        S.suggest = S.query ? searchArticles(db(), depot().id, { q: S.query, limit: 6 }) : [];
         paintSuggest();
       }, 120);
     },
     'scan.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) return pick(q);
-      const found = searchArticles(db(), depot().id, { q, sort: 'name' });
+      const found = searchArticles(db(), depot().id, { q });
       if (found.length === 1) return pick(found[0].article.ean);
       if (!q) return toast('Saisissez un code ou un nom.');
       S.query = q; S.suggest = found.slice(0, 6); paintSuggest();

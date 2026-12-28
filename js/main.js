@@ -1,7 +1,7 @@
 // Point d'entrée : démarrage, branchements globaux (stockage multi-onglets, réseau, erreurs, PWA).
 import { applyTheme, store, state, db, syncEngine } from './ui/state.js';
 import { initDelegation, actions, $ } from './ui/dom.js';
-import { initDialogs } from './ui/dialogs.js';
+import { initDialogs, refreshSheet } from './ui/dialogs.js';
 import { defineRoutes, back, refresh } from './ui/router.js';
 import { initLogin, showLogin } from './ui/views/login.js';
 import { setLogoutHandler, setBanner, clearBanner, runBanner, updateChrome, endSession } from './ui/session.js';
@@ -9,6 +9,8 @@ import { initMenu, setInstallPrompt } from './ui/menu.js';
 import { initBriefing } from './ui/briefing.js';
 import { detectServer, initServerMode, initSyncUi } from './ui/sync-ui.js';
 import { routes, initViews } from './ui/routes.js';
+import { initPicker } from './ui/picker.js';
+import { initKeys } from './ui/keys.js';
 import { upgradeLegacyPins } from './core/auth.js';
 import { KEYS } from './core/config.js';
 import { toast } from './ui/toast.js';
@@ -21,7 +23,7 @@ window.__errors = [];
  */
 let remoteTimer = null;
 function remoteRefresh() {
-  remoteTimer ??= setTimeout(() => { remoteTimer = null; if (state.session) refresh(); }, 1000);
+  remoteTimer ??= setTimeout(() => { remoteTimer = null; if (state.session) { refresh(); refreshSheet(); } }, 1000);
 }
 
 /** Journal local → instantané, à un moment calme : 15 s sans opération, puis un temps mort du navigateur. */
@@ -42,7 +44,7 @@ function wireStore() {
     if (event === 'changed' || event === 'reloaded' || event === 'replaced') {
       if (!revalidateSession()) return;
       updateChrome();
-      if (detail?.remote || detail?.reset) remoteRefresh(); else refresh();
+      if (detail?.remote || detail?.reset) remoteRefresh(); else { refresh(); refreshSheet(); }
     }
   });
 }
@@ -110,6 +112,8 @@ async function boot() {
   initMenu();
   initBriefing();
   initSyncUi();
+  initPicker();
+  initKeys();
   initViews();
   actions({
     'nav.back': () => back(),

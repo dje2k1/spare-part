@@ -2,6 +2,7 @@
 // rapport hebdomadaire. Fonctions pures (db, paramètres, now) → données.
 import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow } from './queries.js';
 import { weekOf } from './ops-kit.js';
+import { openJobs, jobName, gapsToSettle, countPlan } from './work.js';
 import { matches, natCompare as nat } from '../lib/text.js';
 
 const DAY = 86_400_000;
@@ -226,6 +227,20 @@ export function briefing(db, { depotId, role, now = new Date() }) {
     add({ key: 'refused', tone: 'low', icon: 'alert', to: 'orders', count: refused.length, title: `${refused.length} commande(s) refusée(s) par l'entrepôt`, text: refused[0]?.reason ?? '' });
     const toOrder = reorderList(db, depot.id, { withDraft: true }).length;
     add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: toOrder, title: `${toOrder} pièce${toOrder > 1 ? 's' : ''} à commander`, text: 'Sous le seuil, rien en route' });
+  }
+  const jobs = openJobs(db, depot.id, now);
+  const some = (list, text) => list.slice(0, 2).map(text).join(', ') + (list.length > 2 ? '…' : '');
+  const due = jobs.filter((v) => v.late || v.today);
+  add({ key: 'jobs', tone: due.some((v) => v.late) ? 'low' : 'info', icon: 'wrench', to: due.length === 1 ? `job/${due[0].job.id}` : 'jobs', count: due.length, title: due.length === 1 ? `${jobName(due[0].job)} ${due[0].late ? 'est en retard' : 'est à finir aujourd\'hui'}` : `${due.length} réparations à finir aujourd'hui`, text: due.length === 1 ? due[0].job.title : some(due, (v) => jobName(v.job)) });
+  const waiting = jobs.filter((v) => v.state === 'waiting');
+  add({ key: 'jobs-short', tone: 'low', icon: 'wrench', to: waiting.length === 1 ? `job/${waiting[0].job.id}` : 'jobs', count: waiting.length, title: waiting.length === 1 ? `${jobName(waiting[0].job)} attend des pièces` : `${waiting.length} réparations attendent des pièces`, text: some([...new Set(waiting.flatMap((v) => v.lines.filter((l) => l.missing).map((l) => l.name)))], (n) => n) });
+  if (manager) {
+    const open = gapsToSettle(db, depot.id);
+    add({ key: 'count-gaps', tone: 'low', icon: 'eye', to: 'count', count: open.length, title: `${open.length} écart${open.length > 1 ? 's' : ''} de comptage à trancher`, text: some(open, (g) => g.article.name) });
+  }
+  if (db.meta.settings.countPerDay) {
+    const { rows } = countPlan(db, depot.id, now);
+    add({ key: 'count', tone: 'gold', icon: 'eye', to: 'count', count: rows.length, title: `${rows.length} pièce${rows.length > 1 ? 's' : ''} à vérifier`, text: 'Comptage du jour, deux minutes' });
   }
   const transfers = Object.values(db.transfers).filter((t) => t.status === 'pending' && t.toDepotId === depot.id).length;
   add({ key: 'transfers', tone: 'info', icon: 'swap', to: 'transfers', count: transfers, title: `${transfers} transfert(s) à réceptionner`, text: '' });

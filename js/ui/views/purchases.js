@@ -7,7 +7,8 @@ import { isCode } from '../../lib/ean.js';
 import { icon, actions, $, val, download } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
-import { stockOf, searchArticles, resolveEan } from '../../core/queries.js';
+import { stockOf, resolveEan } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { purchaseOverview, purchaseSuggestions, orderLabel, orderUnits } from '../../core/planning.js';
 import { savePurchaseDraft, deletePurchaseDraft, sendPurchase, closePurchase, saveSupplier, deleteSupplier } from '../../core/ops-orders.js';
 import { pageHead, segmented, emptyState } from '../components.js';
@@ -166,7 +167,7 @@ function mailPo(o) {
 }
 
 function results(o) {
-  const rows = PU.q ? searchArticles(db(), o.depotId, { q: PU.q, sort: 'name' }).slice(0, 6) : [];
+  const rows = PU.q ? searchArticles(db(), o.depotId, { q: PU.q, limit: 6 }) : [];
   return html`${rows.length ? html`<ul class="list cart-results">${rows.map((x) => html`<li><button type="button" class="row row--compact" data-action="pu.add" data-ean="${x.article.ean}"><span class="row__body"><span class="row__title">${x.article.name}</span><span class="row__meta">Stock ${fmtInt(x.qty)}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : ''}`;
 }
 
@@ -204,7 +205,7 @@ export function initPurchases() {
     'pu.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) return addToPo(q);
-      const found = searchArticles(db(), depot().id, { q, sort: 'name' });
+      const found = searchArticles(db(), depot().id, { q });
       if (found.length === 1) addToPo(found[0].article.ean);
       else if (!found.length) { feedback('error'); toast('Aucune pièce trouvée.', { tone: 'error' }); }
     },

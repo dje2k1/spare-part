@@ -4,8 +4,10 @@
 // Historique : l'ouverture d'une feuille ajoute une entrée d'historique ; le bouton « Retour » du
 // téléphone la ferme au lieu de quitter l'écran en cours.
 import { html } from '../lib/text.js';
-import { $, setHtml, icon, actions } from './dom.js';
+import { $, setHtml, icon, actions, whenReleased } from './dom.js';
+import { patchHtml } from './patch.js';
 import { animate, ghostOut } from './motion.js';
+import { dockToasts } from './toast.js';
 import { keypadHtml, dotsHtml, bindKeypad } from './keypad.js';
 
 const sheet = () => $('#sheet');
@@ -16,22 +18,35 @@ let sheetPushed = false;
 let sheetOnClose = null;
 let sheetClosing = [];
 let sheetGen = 0; // incrémenté à chaque ouverture : un délai de fermeture ne vise que SA feuille
+let sheetView = null; // feuille « vivante » : la fonction qui décrit son contenu
 
 // ── Feuille ──
-/**
- * @param {{title:string, body:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml,
- *          mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void}} opt
- */
-export function openSheet({ title, body, foot, mount, onClose }) {
-  const dlg = sheet();
-  setHtml(dlg, html`
+/** Remplace le contenu d'une fenêtre ; un message qui s'y trouvait survit au changement. */
+function fill(dlg, content) {
+  dockToasts({ out: true });
+  setHtml(dlg, content);
+}
+
+const sheetHtml = ({ title, body, foot }) => html`
     <div class="sheet__grab" aria-hidden="true"></div>
     <div class="sheet__head">
       <h2 class="sheet__title" id="sheet-title">${title}</h2>
       <button type="button" class="icon-btn" data-action="sheet.close" aria-label="Fermer">${icon('x')}</button>
     </div>
     <div class="sheet__body">${body}</div>
-    ${foot ? html`<div class="sheet__foot">${foot}</div>` : ''}`);
+    ${foot ? html`<div class="sheet__foot">${foot}</div>` : ''}`;
+
+/**
+ * Le contenu est donné une fois (`title`, `body`, `foot`), ou par une fonction `view` qui le décrit : la feuille suit
+ * alors les données pendant qu'elle est ouverte (refreshSheet), sans perdre ni défilement ni saisie.
+ * @param {{title?:string, body?:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml,
+ *          view?:() => {title:string, body:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml},
+ *          mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void}} opt
+ */
+export function openSheet({ view = null, mount, onClose, ...content }) {
+  const dlg = sheet();
+  fill(dlg, sheetHtml(view ? view() : content));
+  sheetView = view;
   sheetOnClose = onClose ?? null;
   sheetGen++;
   dlg.style.removeProperty('--drag');
@@ -42,8 +57,19 @@ export function openSheet({ title, body, foot, mount, onClose }) {
     sheetPushed = true;
   }
   dlg.querySelector('.sheet__body')?.scrollTo?.(0, 0);
+  dockToasts();
   mount?.(dlg);
 }
+
+/** Met à jour la feuille ouverte si elle sait se décrire (`view`). */
+export function refreshSheet() {
+  if (sheetView && sheet().open) whenReleased(repaintSheet);
+}
+const repaintSheet = () => {
+  if (!sheetView || !sheet().open) return;
+  const toasts = sheet().querySelector('#toasts') ? html`<div id="toasts" class="toasts" role="status" aria-live="polite" data-keep></div>` : ''; // tenu par toast.js
+  patchHtml(sheet(), html`${sheetHtml(sheetView())}${toasts}`);
+};
 
 /** Ferme la feuille ; la promesse se résout une fois réellement fermée (avant de naviguer ailleurs). */
 export function closeSheet() {
@@ -63,7 +89,7 @@ function afterSheetClosed() {
   sheet().style.removeProperty('--drag');
   sheet().style.removeProperty('height');
   if (sheetPushed) { sheetPushed = false; if (history.state?.sheet) history.back(); }
-  const cb = sheetOnClose; sheetOnClose = null;
+  const cb = sheetOnClose; sheetOnClose = null; sheetView = null;
   cb?.();
   const waiting = sheetClosing; sheetClosing = [];
   waiting.forEach((r) => r());
@@ -77,8 +103,10 @@ const EXIT = {
 };
 function shut(dlg, value) {
   if (!dlg.open) return;
+  dockToasts({ out: true });
   ghostOut(dlg, EXIT[dlg.id], { ms: dlg.id === 'modal' ? 140 : 200 });
   dlg.close(value);
+  dockToasts();
 }
 
 /**
@@ -132,8 +160,9 @@ function bindSheetDrag(dlg) {
 // ── Tiroir ──
 export function openDrawer(body) {
   const dlg = drawer();
-  setHtml(dlg, body);
+  fill(dlg, body);
   if (!dlg.open) dlg.showModal();
+  dockToasts();
 }
 export const closeDrawer = () => shut(drawer());
 
@@ -147,9 +176,10 @@ export function closeTransient() {
 // ── Modale générique ──
 function showModal(content) {
   const dlg = modal();
-  setHtml(dlg, content);
+  fill(dlg, content);
   dlg.returnValue = '';
   dlg.showModal();
+  dockToasts();
   return dlg;
 }
 
@@ -168,6 +198,21 @@ export function confirmDialog({ title, message = '', confirmLabel = 'Confirmer',
     dlg.querySelector('[data-r="no"]').addEventListener('click', () => shut(dlg));
     dlg.addEventListener('close', () => resolve(result), { once: true });
     dlg.querySelector(danger ? '[data-r="no"]' : '[data-r="yes"]').focus();
+  });
+}
+
+/** Question à plusieurs réponses, l'une sous l'autre. `choices` : [{ value, label, tone? }]. Résout la valeur choisie, ou null. */
+export function choiceDialog({ title, message = '', choices, cancelLabel = 'Retour' }) {
+  return new Promise((resolve) => {
+    const dlg = showModal(html`
+      <h2 class="modal__title" id="modal-title">${title}</h2>
+      ${message ? html`<p class="modal__text">${message}</p>` : ''}
+      <div class="modal__choices">${choices.map((c) => html`<button type="button" class="btn btn--${c.tone ?? 'secondary'} btn--block" data-r="${c.value}">${c.label}</button>`)}
+        <button type="button" class="btn btn--ghost btn--block" data-r="">${cancelLabel}</button></div>`);
+    let result = null;
+    for (const b of dlg.querySelectorAll('[data-r]')) b.addEventListener('click', () => { result = b.dataset.r || null; shut(dlg); });
+    dlg.addEventListener('close', () => resolve(result), { once: true });
+    dlg.querySelector('[data-r]').focus();
   });
 }
 
@@ -238,6 +283,7 @@ export function initDialogs() {
     dlg.addEventListener('click', (e) => { if (e.target === dlg) (dlg === sheet() ? closeSheet() : closeDrawer()); });
   }
   modal().addEventListener('click', (e) => { if (e.target === modal()) shut(modal()); });
+  for (const dlg of [sheet(), modal(), drawer()]) dlg.addEventListener('close', () => dockToasts()); // fermée par Échap
   // Retour système : ferme la feuille ouverte
   window.addEventListener('popstate', () => {
     if (sheet().open && !history.state?.sheet) { sheetPushed = false; shut(sheet()); }

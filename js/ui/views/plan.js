@@ -40,7 +40,8 @@ function render() {
 
 export const planRoute = { title: 'Plan', back: true, render };
 
-function cellSheet(id) {
+/** Contenu d'un emplacement, dans une feuille (plan, recherche). */
+export function openPlace(id) {
   const loc = db().locations[id];
   if (!loc) return;
   const list = articlesAt(db(), loc.depotId, id);
@@ -58,7 +59,7 @@ function cellSheet(id) {
 export function initPlan() {
   actions({
     'plan.depot': (el) => { switchDepot(el.value); refresh(); },
-    'plan.cell': (el) => cellSheet(el.dataset.id),
+    'plan.cell': (el) => openPlace(el.dataset.id),
     'plan.label': (el) => { const l = db().locations[el.dataset.id]; printLabels([{ kind: 'location', loc: l, depot: db().depots[l.depotId] }]); },
     'plan.labels': () => {
       const locs = Object.values(db().locations).filter((l) => l.depotId === state.session.depotId).sort((a, b) => locCode(a).localeCompare(locCode(b), 'fr', { numeric: true }));

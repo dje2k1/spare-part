@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as q from '../../js/core/queries.js';
+import { searchArticles } from '../../js/core/find.js';
 import { openJobs, countPlan, gapsToSettle } from '../../js/core/work.js';
 import * as ops from '../../js/core/ops.js';
 import { buildDemoDb, buildFreshDb } from '../../js/core/seed.js';
@@ -52,18 +53,18 @@ test('utilitaires de base', () => {
 test('recherche : accents, mots multiples, EAN, emplacement, filtres et tris', () => {
   const db = smallDb();
   const names = (r) => r.map((x) => x.article.name);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'ZIP ykk' })), ['Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'dore' })), ['Bouton doré']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: EAN.clasp })), ['Fermoir clip']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'r1-a1' })), ['Zip YKK 20cm'], 'recherche par emplacement');
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { filter: 'alert' })), ['Zip YKK 20cm', 'Bouton doré'].filter((n) => n !== 'Zip YKK 20cm'), 'zip=20 > seuil 10 : seul le bouton (3 ≤ 5)');
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { filter: 'zero' })), ['Fermoir clip']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { family: 'Zips' })), ['Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'name' })), ['Bouton doré', 'Fermoir clip', 'Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'qty-asc' })), ['Fermoir clip', 'Bouton doré', 'Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'qty-desc' })), ['Zip YKK 20cm', 'Bouton doré', 'Fermoir clip']);
-  assert.equal(names(q.searchArticles(db, IDS.paris, { sort: 'loc' }))[0], 'Zip YKK 20cm', 'les articles localisés d\'abord');
-  assert.equal(q.searchArticles(db, IDS.paris, { q: 'introuvable' }).length, 0);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'ZIP ykk' })), ['Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'dore' })), ['Bouton doré']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: EAN.clasp })), ['Fermoir clip']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'r1-a1' })), ['Zip YKK 20cm'], 'recherche par emplacement');
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { filter: 'alert' })), ['Zip YKK 20cm', 'Bouton doré'].filter((n) => n !== 'Zip YKK 20cm'), 'zip=20 > seuil 10 : seul le bouton (3 ≤ 5)');
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { filter: 'zero' })), ['Fermoir clip']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { family: 'Zips' })), ['Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'name' })), ['Bouton doré', 'Fermoir clip', 'Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'qty-asc' })), ['Fermoir clip', 'Bouton doré', 'Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'qty-desc' })), ['Zip YKK 20cm', 'Bouton doré', 'Fermoir clip']);
+  assert.equal(names(searchArticles(db, IDS.paris, { sort: 'loc' }))[0], 'Zip YKK 20cm', 'les articles localisés d\'abord');
+  assert.equal(searchArticles(db, IDS.paris, { q: 'introuvable' }).length, 0);
 });
 
 test('tri par emplacement : ordre naturel (R2 avant R10, A2 avant A10)', () => {
@@ -77,7 +78,7 @@ test('tri par emplacement : ordre naturel (R2 avant R10, A2 avant A10)', () => {
     db.articles[ean] ??= { ean, name: `N${i}`, family: '', ref: '', price: 0, threshold: 0, photo: '', locations: {} };
     db.articles[ean].locations[IDS.paris] = [id];
   }
-  const order = q.searchArticles(db, IDS.paris, { sort: 'loc' }).map((r) => r.locs[0] && q.locCode(r.locs[0]));
+  const order = searchArticles(db, IDS.paris, { sort: 'loc' }).map((r) => r.locs[0] && q.locCode(r.locs[0]));
   assert.deepEqual(order.filter(Boolean), ['R1-A1-E1-C1', 'R2-A2', 'R2-A10', 'R10-A1']);
 });
 

@@ -38,6 +38,7 @@ export function navigate(path, { params, replace = false } = {}) {
 function go(hash, { replace = false } = {}) {
   if (location.hash === hash) { render({ keepScroll: true }); return; }
   if (replace) history.replaceState({ i: depth() }, '', hash);
+  else if (history.state?.sheet) history.replaceState({ i: depth() + 1 }, '', hash); // depuis une fiche : l'écran prend sa place dans l'historique
   else history.pushState({ i: depth() + 1 }, '', hash); // profondeur d'écran : permet un « Retour » fiable
   render();
 }
@@ -118,9 +119,11 @@ function renderNow({ keepScroll }) {
     currentDef?.unmount?.();
     if (!sameRoute) closeTransient();
   }
+  r.via = update ? 'update' : dir < 0 ? 'back' : 'new'; // une vue peut repartir de zéro, ou reprendre où l'on en était
   current = r; currentDef = def;
   if (!update) shown = depth();
   enterSection(r.name, r.rest);
+  document.body.dataset.route = r.name;
   paintChrome(def, r);
   if (update) patchHtml(root, def.render(r));
   else {
@@ -132,7 +135,7 @@ function renderNow({ keepScroll }) {
   $('.topbar')?.classList.toggle('has-hero', Boolean(root.querySelector('.page-head, .hero')));
   if (!update) {
     window.scrollTo(0, dir < 0 ? scrolls.get(shown) ?? 0 : 0);
-    root.focus({ preventScroll: true });
+    ((dir < 0 ? null : root.querySelector('[data-autofocus]')) ?? root).focus({ preventScroll: true });
     const tab = origin?.closest('.tabbar') || !from;
     markEntering(root, land(root) ? 'fly' : tab ? 'tab' : dir < 0 ? 'back' : dir > 0 ? 'forward' : 'tab');
     watchMore(root);

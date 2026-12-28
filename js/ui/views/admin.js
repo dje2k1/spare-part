@@ -7,7 +7,8 @@ import { saveUser, deleteUser, saveDepot, deleteDepot, saveLocation, deleteLocat
 import { importCatalogueOp } from '../../core/registry.js';
 import { hashPin, pinPolicy, upgradeLegacyPins } from '../../core/auth.js';
 import { buildFreshDb } from '../../core/seed.js';
-import { locCode, stockOf, daysSince, searchArticles } from '../../core/queries.js';
+import { locCode, stockOf, daysSince } from '../../core/queries.js';
+import { searchArticles } from '../../core/find.js';
 import { KEYS, ROLES, DEPOT_KINDS } from '../../core/config.js';
 import { pageHead, emptyState, avatar } from '../components.js';
 import { openSheet, closeSheet, confirmDialog, promptDialog } from '../dialogs.js';

@@ -134,6 +134,8 @@ button.row:active, a.row:active { background: var(--bg-sunken); }
 span.row__meta { display: flex; }
 .row__trail { flex: none; text-align: right; }
 .row__qty { font-size: 1.625rem; font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.row__meta--ink { color: var(--ink-2); }
+.row > .i:last-child { flex: none; color: var(--ink-3); }
 .row__qty--zero { color: var(--red); }
 .row__qty--low { color: var(--amber); }
 .row__sub { display: block; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); margin-top: 0.25rem; }
@@ -163,6 +165,25 @@ span.row__meta { display: flex; }
   background: var(--h, var(--brand-fill)); color: #fff; font-size: var(--fs-md); font-weight: 800; font-stretch: 86%; letter-spacing: 0.02em;
   box-shadow: inset 0 0 0 2px var(--h, var(--brand-fill)), inset 0 0 0 3.5px rgba(255, 255, 255, 0.85);
 }
+
+/* Cocarde : pictogramme sur l'émail d'une section, cerclé de blanc (raccourcis, résultats qui ne sont pas des pièces) */
+.disc { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--f); color: var(--f-on); box-shadow: inset 0 0 0 2px var(--f), inset 0 0 0 3.5px color-mix(in srgb, var(--f-on) 85%, transparent); }
+.disc .i { width: 1.15rem; height: 1.15rem; stroke-width: 2; }
+
+/* Plaque de date : l'échéance d'une réparation, comme un numéro de rue */
+.due { flex: none; display: grid; align-content: center; justify-items: center; width: 3rem; height: 3rem; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--ink); line-height: 1; }
+.due b { font-size: 1.375rem; font-weight: 800; font-stretch: var(--narrow-num); font-variant-numeric: lining-nums tabular-nums; }
+.due small { margin-top: 0.15rem; font-size: 0.6875rem; font-weight: 700; font-stretch: 84%; letter-spacing: 0.04em; }
+.due--late { background: var(--red-fill); color: #fff; }
+.due--today { background: var(--amber-fill); color: var(--amber-on); }
+.due--none { background: var(--bg-soft); color: var(--ink-3); }
+
+/* Ligne de progression : une station par étape ; le rail se colore et la station se remplit quand l'étape est faite */
+.voie { position: relative; display: flex; align-items: center; justify-content: space-between; height: 1.25rem; }
+.voie__rail { position: absolute; left: 0.5rem; right: 0.5rem; top: calc(50% - 2px); height: 4px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.voie__rail i { display: block; height: 100%; background: var(--f-text); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform 320ms var(--ease-out); }
+.voie__stop { position: relative; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 3px var(--line-strong), 0 0 0 2px var(--bg); transition: background-color 160ms 140ms var(--ease), box-shadow 160ms 140ms var(--ease); }
+.voie__stop.is-done { background: var(--f-text); box-shadow: inset 0 0 0 3px var(--f-text), 0 0 0 2px var(--bg); }
 
 /* Indicateurs : un chiffre étroit, un libellé en clair */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--s3); padding: 0 var(--s4); }
@@ -218,11 +239,11 @@ a.kpi:hover, button.kpi:hover { transform: translateY(-2px); box-shadow: var(--s
 /* ── Barre du haut : l'émail de la section, en aplat ── */
 .topbar { position: sticky; top: 0; z-index: 50; background: var(--f, var(--brand-fill)); color: var(--f-on, #fff); padding-top: var(--safe-t); transition: background-color 240ms var(--ease), box-shadow var(--dur); }
 .topbar.is-scrolled { box-shadow: 0 6px 18px -10px rgba(10, 16, 40, 0.55); }
-.topbar__in { display: flex; align-items: center; gap: var(--s2); max-width: var(--content-w); margin: 0 auto; height: var(--topbar-h); padding: 0 var(--s2); }
-.topbar__title { flex: 1; min-width: 0; text-align: center; font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+.topbar__in { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr); align-items: center; gap: var(--s2); max-width: var(--content-w); margin: 0 auto; height: var(--topbar-h); padding: 0 var(--s2); }
+.topbar__title { min-width: 0; text-align: center; font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
 .topbar.has-hero:not(.is-scrolled) .topbar__title:not(.topbar__brand) { opacity: 0; transform: translateY(6px); }
 .topbar__brand { font-size: var(--fs-xl); letter-spacing: 0.22em; text-indent: 0.22em; }
-.topbar__side { display: flex; align-items: center; gap: var(--s1); min-width: 5.5rem; justify-content: flex-end; }
+.topbar__side { display: flex; align-items: center; gap: var(--s1); justify-content: flex-end; }
 .topbar__side--left { justify-content: flex-start; }
 .topbar .icon-btn { color: inherit; }
 .topbar .icon-btn:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
@@ -230,7 +251,6 @@ a.kpi:hover, button.kpi:hover { transform: translateY(-2px); box-shadow: var(--s
 .depot-chip { max-width: 7.5rem; padding: 0.18rem 0.5rem; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px currentColor; font-size: var(--fs-sm); font-weight: 750; font-stretch: 80%; letter-spacing: 0.08em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .net-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--green-glow); flex: none; }
 .net-dot--off { background: var(--amber-fill); box-shadow: 0 0 0 2px var(--f, var(--brand-fill)), 0 0 0 3.5px var(--amber-fill); }
-.badge-dot { position: absolute; top: 0.5rem; right: 0.5rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--red-fill); box-shadow: 0 0 0 2px var(--f, var(--brand-fill)); }
 
 /* ── Barre de navigation du bas : pleine, posée sur un filet ; scan en cocarde ── */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; padding-bottom: var(--safe-b); background: var(--surface); box-shadow: 0 -1px 0 var(--line), 0 -10px 24px -18px rgba(10, 16, 40, 0.35); }
@@ -278,6 +298,7 @@ dialog::backdrop { background: var(--overlay); }
 .pin-error { min-height: 1.4em; }
 .modal__actions { display: flex; gap: var(--s3); margin-top: var(--s5); }
 .modal__actions .btn { flex: 1; }
+.modal__choices { display: grid; gap: var(--s2); }
 
 .drawer { margin: 0 0 0 auto; width: min(22rem, 88vw); max-width: none; height: 100dvh; max-height: 100dvh; padding: 0; border: 0; border-radius: var(--r-xl) 0 0 var(--r-xl); background: var(--surface); box-shadow: var(--shadow-3); overflow: hidden; }
 .drawer[open] { display: flex; flex-direction: column; animation: drawer-in 260ms var(--ease-sheet); }
@@ -314,7 +335,11 @@ dialog::backdrop { background: var(--overlay); }
 
 /* ── Notifications : plaque d'encre, cocarde d'état en tête ── */
 .toasts { position: fixed; left: 50%; bottom: calc(var(--dock) + var(--s4)); transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; gap: var(--s2); width: min(30rem, calc(100% - 2rem)); pointer-events: none; }
-body.no-tabbar .toasts { bottom: calc(var(--safe-b) + var(--s4)); }
+body.no-tabbar .toasts, dialog > .toasts { bottom: calc(var(--safe-b) + var(--s4)); }
+.sheet:has(> .sheet__foot) > .toasts { bottom: calc(var(--safe-b) + 5.25rem); }
+/* L'action principale collée en bas de l'écran reste accessible sous le message */
+body:has(#view .sticky-action, #view .recap) > .toasts { bottom: calc(var(--dock) + 5.25rem); }
+.drawer > .toasts { position: static; transform: none; width: auto; margin: 0 var(--s3) var(--s3); }
 .toast { pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r-lg); background: #0f1631; color: #fff; box-shadow: var(--shadow-3), inset 0 0 0 1px rgba(255, 255, 255, 0.08); font-size: var(--fs-md); font-weight: 500; animation: toast-in 220ms var(--ease-out); }
 .toast::before { content: ''; flex: none; width: 0.8rem; height: 0.8rem; border-radius: 50%; background: #0f1631; box-shadow: inset 0 0 0 3px var(--brand-glow); }
 .toast--error::before { box-shadow: inset 0 0 0 3px var(--red-glow); }

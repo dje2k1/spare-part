@@ -96,7 +96,6 @@ export function updateChrome() {
   count.hidden = n === 0;
   count.textContent = String(n);
   count.setAttribute('aria-label', d.kind === 'central' ? `${n} commande(s) à préparer` : `${n} livraison(s) à réceptionner`);
-  $('#menu-dot').hidden = true;
   $('#net-dot').hidden = state.online || state.serverMode; // mode serveur : le bouton de synchronisation indique l'état
   if (state.serverMode) paintSync();
   updateBanners();

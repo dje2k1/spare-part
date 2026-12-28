@@ -1,11 +1,11 @@
-// Accueil magasinier : la plaque du dépôt (« vous êtes ici », salutation, trois chiffres), la barre « Scanner
-// ou rechercher », la ligne des commandes en cours (chaque commande sur le tronçon de son état réel), 4 plaques
-// d'action adaptées au dépôt (atelier ou entrepôt central) avec leur compteur, 3 tâches « Aujourd'hui » au plus
-// et l'activité de la semaine. Le reste est dans le menu « Plus ».
+// Accueil magasinier : la plaque du dépôt (« vous êtes ici », salutation, trois chiffres), la barre « Scanner ou
+// rechercher », la ligne des commandes en cours (chaque commande sur le tronçon de son état réel), les 4 gestes du
+// quotidien adaptés au dépôt avec leur compteur, des raccourcis, 3 tâches « Aujourd'hui » au plus et l'activité de la
+// semaine. Le reste est dans le menu « Plus ».
 import { html, fmtInt, fmtLongDate, plural } from '../../lib/text.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
-import { state, db, depot, can } from '../state.js';
+import { state, db, depot, can, cached } from '../state.js';
 import { pendingIncoming, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
 import { atelierOrders, centralQueue, purchaseOverview, briefing, orderLabel } from '../../core/planning.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
@@ -16,7 +16,9 @@ import { openArticle } from './article-sheet.js';
 import { openBriefing } from '../briefing.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
-import { depotHue } from '../look.js';
+import { depotHue, familyOf } from '../look.js';
+import { destinations } from '../nav.js';
+import { currentJobs } from './jobs.js';
 
 let stopWedge = null;
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
@@ -36,13 +38,24 @@ function tiles() {
   } else {
     const o = atelierOrders(db(), d.id);
     const incoming = o.toReceive.length + pendingIncoming(db(), d.id).length;
-    out.push({ to: o.toReceive.length === 1 && !pendingIncoming(db(), d.id).length ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
+    const jobs = currentJobs(), ready = jobs.filter((v) => v.state === 'ready').length;
     out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
+    out.push({ to: 'jobs', icon: 'wrench', fam: 'rose', title: 'Réparations', sub: ready ? plural(ready, 'prête à monter', 'prêtes à monter') : 'Pièces réservées', count: jobs.length, testid: 'tile-jobs' });
+    out.push({ to: o.toReceive.length === 1 && !pendingIncoming(db(), d.id).length ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
     if (can('order.request')) out.push({ to: 'order', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'À l\'entrepôt central', count: reorderList(db(), d.id, { withDraft: true }).length, testid: 'tile-order' });
-    if (can('inventory')) out.push({ to: 'inventory', icon: 'clipboard', fam: 'violet', title: 'Inventaire', sub: 'Comptage guidé', count: 0, testid: 'tile-inventory' });
     else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
   }
   return out;
+}
+
+/** Raccourcis : ce qui sert souvent sans être quotidien, le plus utile d'abord. */
+const SHORT = { count: 'Compter', 'scan/in': 'Entrée', kits: 'Fiches', jobs: 'Réparations', inventory: 'Inventaire', transfers: 'Transferts', plan: 'Plan', labels: 'Étiquettes', articles: 'Articles' };
+function shortcuts(tileRoutes) {
+  const open = new Map(destinations().map((x) => [x.to, x]));
+  return html`<nav class="shortcuts" aria-label="Raccourcis">${Object.entries(SHORT).filter(([to]) => open.has(to) && !tileRoutes.has(to)).map(([to, label]) => {
+    const { icon: ic, badge } = open.get(to);
+    return html`<a class="shortcut fam-${familyOf(to)}" href="#/${to}" data-key="${to}"><span class="disc">${icon(ic)}</span>${badge ? html`<span class="shortcut__count num">${fmtInt(badge)}<span class="sr-only"> à traiter</span></span>` : ''}<span>${label}</span></a>`;
+  })}</nav>`;
 }
 
 /** Trois chiffres sous la plaque : santé du stock, alertes, flux du jour (réception ou préparation). */
@@ -115,7 +128,8 @@ function render() {
   const d = depot();
   const u = state.session.user;
   const now = new Date();
-  const todo = briefing(db(), { depotId: d.id, role: u.role, now });
+  const todo = cached('briefing', () => briefing(db(), { depotId: d.id, role: u.role, now }));
+  const plates = cached('tiles', tiles);
   const multi = can('depot.any') && Object.keys(db().depots).length > 1;
   const hello = now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   const [place, trade] = splitName(d.name);
@@ -133,21 +147,23 @@ function render() {
             ${showKind ? html`<span class="hero__kind">${kind}</span>` : ''}
           </div>` : ''}
         </div>
-        ${heroStats(d, now)}
+        ${cached('hero', () => heroStats(d, now))}
       </header>
 
-      <button type="button" class="lookup" data-action="home.lookup" data-testid="lookup">
-        ${icon('search')}<span class="lookup__text">Scanner ou rechercher une pièce</span><span class="lookup__scan">${icon('scan')}</span>
-      </button>
+      <a class="lookup" href="#/search" data-testid="lookup">
+        ${icon('search')}<span class="lookup__text">Pièce, emplacement, réparation…</span><span class="lookup__scan">${icon('scan')}</span>
+      </a>
 
       ${ligne(d)}
 
       <nav class="tiles" aria-label="Tâches principales">
-        ${tiles().map((t) => html`<a class="tile fam-${t.fam}" href="#/${t.to}" data-testid="${t.testid}">
+        ${plates.map((t) => html`<a class="tile fam-${t.fam}" href="#/${t.to}" data-testid="${t.testid}">
           <span class="tile__icon">${icon(t.icon)}</span>
           ${t.count ? html`<span class="tile__count num">${fmtInt(t.count)}<span class="sr-only"> à traiter</span></span>` : ''}
           <span><span class="tile__title">${t.title}</span><span class="tile__sub">${t.sub}</span></span></a>`)}
       </nav>
+
+      ${shortcuts(new Set(plates.map((t) => t.to)))}
 
       <section class="today" aria-labelledby="today-title">
         <header class="today__head"><h3 id="today-title">Aujourd'hui</h3>
@@ -157,7 +173,7 @@ function render() {
           : html`<p class="today__clear">${icon('check', 'i--sm')} Rien d'urgent : tout est à jour.</p>`}
       </section>
 
-      ${activity(d, now)}
+      ${cached('activity', () => activity(d, now))}
 
       <p class="home__foot"><span class="pill pill--gold" data-testid="version-pill"><span class="pill__dot" aria-hidden="true"></span>${APP_LABEL}</span></p>
     </section>`;
@@ -181,7 +197,6 @@ export const homeRoute = {
 
 export function initHome() {
   actions({
-    'home.lookup': () => navigate('scan/find'),
     'home.briefing': () => openBriefing(),
     'home.depot': (el) => { switchDepot(el.value); updateChrome(); navigate('home', { replace: true }); },
   });

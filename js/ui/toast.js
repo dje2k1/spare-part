@@ -4,6 +4,18 @@ import { animate } from './motion.js';
 
 const MAX = 3;
 
+/**
+ * Une fenêtre modale recouvre la page et la rend inerte : tant qu'elle est ouverte, les messages s'affichent en elle
+ * (« Annuler » reste à portée). Appelé à chaque message, et à l'ouverture comme à la fermeture d'une fenêtre.
+ */
+export function dockToasts({ out = false } = {}) {
+  const host = document.getElementById('toasts');
+  const home = (out ? null : ['modal', 'drawer', 'sheet'].map((id) => document.getElementById(id)).find((d) => d?.open)) ?? document.body;
+  if (!host || host.parentElement === home) return;
+  const foot = home.querySelector(':scope > .drawer__foot'); // menu : au-dessus de « Se déconnecter », jamais dessus
+  if (foot) foot.before(host); else home.append(host);
+}
+
 /** Applique un changement à la pile ; les notifications restantes glissent jusqu'à leur nouvelle place. */
 function reflow(host, change) {
   const before = [...host.children].map((el) => [el, el.getBoundingClientRect().top]);
@@ -22,6 +34,7 @@ function reflow(host, change) {
 export function toast(message, { tone = 'info', ms, action } = {}) {
   const host = document.getElementById('toasts');
   if (!host) return () => {};
+  dockToasts();
   const el = document.createElement('div');
   el.className = `toast${tone === 'error' ? ' toast--error' : tone === 'ok' ? ' toast--ok' : ''}`;
   if (tone === 'error') el.setAttribute('role', 'alert');

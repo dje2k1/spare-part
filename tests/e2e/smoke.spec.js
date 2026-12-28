@@ -34,7 +34,8 @@ test('accueil de l\'entrepôt central : préparer, réceptionner, sortir, comman
   await loginDemo(page, { name: 'Karim Benali', pin: '2468', depot: 'Entrepôt' });
   await expect(page.locator('.tile__title')).toHaveText(['Préparer', 'Réceptionner', 'Sortir', 'Commander']);
   await page.getByTestId('lookup').click();
-  await expect(page.locator('#topbar-title')).toHaveText('Rechercher une pièce');
+  await expect(page.locator('#topbar-title')).toHaveText('Rechercher');
+  await expect(page.locator('#find-q')).toBeFocused();
 });
 
 test('captures (design)', async ({ page }, info) => {

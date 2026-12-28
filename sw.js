@@ -4,7 +4,7 @@
 // l'utilisateur (bandeau « Mettre à jour ») au lieu d'être imposée en pleine saisie.
 //
 // ⚠ La liste PRECACHE est générée : `npm run sw` (vérifiée par tests/unit/pwa.test.js).
-const VERSION = '3.3.0-55308b58';
+const VERSION = '3.3.0-cafdd958';
 const CACHE = `mode-stock-${VERSION}`;
 
 // <PRECACHE>
@@ -27,6 +27,7 @@ const PRECACHE = [
   'js/core/ai.js',
   'js/core/auth.js',
   'js/core/config.js',
+  'js/core/find.js',
   'js/core/ops-kit.js',
   'js/core/ops-orders.js',
   'js/core/ops-work.js',
@@ -36,6 +37,7 @@ const PRECACHE = [
   'js/core/recorder.js',
   'js/core/registry.js',
   'js/core/schema.js',
+  'js/core/search.js',
   'js/core/seed.js',
   'js/core/store.js',
   'js/core/sync-engine.js',
@@ -55,16 +57,21 @@ const PRECACHE = [
   'js/ui/dialogs.js',
   'js/ui/dom.js',
   'js/ui/feedback.js',
+  'js/ui/habits.js',
   'js/ui/idb.js',
   'js/ui/keypad.js',
+  'js/ui/keys.js',
   'js/ui/look.js',
   'js/ui/menu.js',
   'js/ui/more.js',
   'js/ui/morph.js',
   'js/ui/motion.js',
+  'js/ui/nav.js',
   'js/ui/net.js',
   'js/ui/patch.js',
+  'js/ui/picker.js',
   'js/ui/print.js',
+  'js/ui/quick.js',
   'js/ui/router.js',
   'js/ui/routes.js',
   'js/ui/scanner.js',
@@ -75,10 +82,14 @@ const PRECACHE = [
   'js/ui/views/admin.js',
   'js/ui/views/article-sheet.js',
   'js/ui/views/articles.js',
+  'js/ui/views/count.js',
   'js/ui/views/dashboard.js',
+  'js/ui/views/find.js',
   'js/ui/views/home.js',
   'js/ui/views/inventory.js',
+  'js/ui/views/jobs.js',
   'js/ui/views/journal.js',
+  'js/ui/views/kits.js',
   'js/ui/views/labels.js',
   'js/ui/views/levels.js',
   'js/ui/views/login.js',

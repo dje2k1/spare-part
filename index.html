@@ -90,6 +90,9 @@
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12M7 21v-8h10v8M7 17h10"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 21v-6M5 11V3M12 21v-9M12 8V3M19 21v-4M19 13V3M2 15h6M9 8h6M16 17h6"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4.6 4.6 0 0 1 6-3.2l-3 3 .4 2.8 2.8.4 3-3a4.6 4.6 0 0 1-6.2 5.4L8.6 20.9a2.3 2.3 0 0 1-3.3-3.3z" transform="translate(-1.2 .6)"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.3-4.1 5.9-.8z"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 1 1 .9-9.9A6 6 0 0 1 19.4 11 4 4 0 0 1 17.5 19z"/></symbol>
     <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M2 2l20 20M7 7.3A5 5 0 0 0 7 19h10.5M21.2 16.6A4 4 0 0 0 19.4 11 6 6 0 0 0 10.6 6"/></symbol>
     <!-- Surface sous la courbe des graphiques : couleur d'accent de la section (classe g-stop-area, voir components.css) -->
@@ -117,7 +120,7 @@
         <span class="depot-chip" id="depot-chip" hidden></span>
         <span class="net-dot net-dot--off" id="net-dot" role="img" aria-label="Hors ligne" title="Hors ligne" hidden></span>
         <button class="icon-btn sync-btn" id="sync-btn" data-action="sync.status" aria-label="Synchronisation" hidden><svg class="i"><use href="#i-cloud"/></svg><span class="sync-btn__count" id="sync-count" hidden></span></button>
-        <button class="icon-btn" data-action="menu.open" aria-label="Menu" aria-haspopup="dialog"><svg class="i"><use href="#i-menu"/></svg><span class="badge-dot" id="menu-dot" hidden></span></button>
+        <a class="icon-btn topbar__search" href="#/search" aria-label="Rechercher" aria-keyshortcuts="/"><svg class="i"><use href="#i-search"/></svg></a>
       </div>
     </div>
   </header>
@@ -142,7 +145,7 @@
 <dialog id="modal" class="modal" aria-labelledby="modal-title"></dialog>
 <dialog id="drawer" class="drawer" aria-label="Menu"></dialog>
 
-<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite" data-keep></div>
 <div id="route-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div><!-- écran affiché, annoncé aux lecteurs d'écran -->
 <div id="print-root" class="print-root" aria-hidden="true"></div>
 
