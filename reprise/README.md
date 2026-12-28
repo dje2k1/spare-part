@@ -34,9 +34,10 @@ Ensuite, prendre le premier point de « Reste à faire ».
 | `d3115f1` | Journal jour par jour, tableau de bord qui se lit au doigt |
 | `645e775` | Commandes et achats, préparation et réception guidées, seuils déjà cochés, « Annuler » à la place des confirmations |
 
-**Tests le jour de la pause, sur `645e775`** : 254 unitaires, 62 serveur et 120 de bout en bout, aucun échec (parmi ces
-derniers, les captures d'écran de `smoke` ne tournent que si `SHOTS_DIR` est défini). À la racine du site (`PW_PREFIX=/`) :
-`smoke offline security`, aucun échec.
+**Tests le jour de la pause** : 254 unitaires et 62 côté serveur, aucun échec. De bout en bout, lancés depuis une copie neuve du
+dépôt : 117 passés sur 120. Les 3 échecs viennent des tests, pas de l'application. Deux sont corrigés et repassent ;
+reste « captures (design) » dans `smoke.spec.js`, qui ne ferme pas « Votre journée » à la première connexion (il ne tourne que si
+`SHOTS_DIR` est défini, ce que fait `verif.sh`).
 
 ## Reste à faire, dans l'ordre
 
@@ -145,7 +146,7 @@ dégradés décoratifs, verre dépoli, halos, émojis et animations en boucle. M
   `String(…)`, `innerHTML` hors de `js/ui/dom.js`, action `data-action` non enregistrée.
 - La classe `.check` est l'étiquette d'une case à cocher : ne pas la poser sur une section (préparation et réception : `.tour`).
 - Tout style `:hover` va dans `@media (hover: hover)`.
-- Les données de démonstration changent selon le jour (le lundi est le plus pauvre) : un test fixe lui-même les stocks dont il
+- Les données de démonstration changent selon le jour et l'heure (le lundi est le plus pauvre) : un test fixe lui-même les stocks dont il
   dépend. `demo.mjs` montre ce que chaque jour contient.
 - Un test du serveur qui échoue laisse le processus ouvert : toujours `timeout`.
 - Safari avant 17.4 n'a pas `Map.groupBy`.
@@ -163,7 +164,8 @@ Contenu de `outils.tar.gz`. Tous lisent `REPO` ; ceux qui ouvrent un navigateur 
 | `demo.mjs` | contenu des données de démonstration pour les sept prochains jours |
 | `perf/` | `big.mjs` crée une base de 3 000 pièces, `perf.mjs` mesure chaque écran |
 
-Pour les parcours et captures, lancer d'abord `npm run serve` (`http://127.0.0.1:4173/spare-part/`). Le mode serveur se lance
+Les deux scripts de `perf/` n'ont pas été relancés
+depuis leur mise en archive. Pour les parcours et captures, lancer d'abord `npm run serve` (`http://127.0.0.1:4173/spare-part/`). Le mode serveur se lance
 avec `npm run server:demo` (`http://127.0.0.1:8080`, code `DEMO`). Comptes : Sophie Martin 2345 (responsable, Paris), Julie
 Laurent 4567 (opératrice, Paris), Karim Benali 2468 (responsable, entrepôt), Léa Moreau 1357 (entrepôt), Marc Dubois 3456
 (responsable, Lyon), Pierre Blanc 5678 (Nice), Administrateur 1234. Chromium est déjà installé : ne pas lancer

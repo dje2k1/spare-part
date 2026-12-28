@@ -155,9 +155,9 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
 
   test('tableau de bord : changement de période', async ({ page }) => {
     await go(page, '#/dashboard');
-    await expect(page.getByRole('button', { name: '30 jours' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '7 jours' }).click();
-    await expect(page.getByRole('button', { name: '7 jours' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '30 jours', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '7 jours', exact: true }).click();
+    await expect(page.getByRole('button', { name: '7 jours', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#view')).toContainText('Entrées 7 j');
     await expect(page.locator('[data-readout="dash.stock"]')).toHaveAttribute('data-n', '7');
   });

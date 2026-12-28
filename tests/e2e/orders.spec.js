@@ -196,7 +196,12 @@ test('commande fournisseur : suggestions → brouillon → envoi → réception 
 });
 
 test('seuils intelligents : ce qui change est déjà coché, un appui applique, un autre rétablit', async ({ page }) => {
-  await loginDemo(page, SOPHIE);
+  // Deux pièces souvent sorties, au seuil démesuré : il y a toujours quelque chose à revoir, quel que soit le jour de la démonstration
+  await loginDemo(page, { ...SOPHIE, mutate(d) {
+    const paris = depotBy(d, 'DEP-01').id;
+    const weeks = (ean) => Object.keys(d.usage[paris]?.[ean] ?? {}).length;
+    for (const ean of Object.keys(d.articles).sort((a, b) => weeks(b) - weeks(a)).slice(0, 2)) (d.levels[paris] ??= {})[ean] = { min: 500, max: 900 };
+  } });
   const levels = async () => { const d = await db(page); return d.levels[depotBy(d, 'DEP-01').id] ?? {}; };
   const before = await levels();
   await go(page, '#/levels');
