@@ -78,6 +78,12 @@ function draftOf(id) {
   }
   return K.draft;
 }
+/** Quelque chose à perdre ? Sinon la flèche de retour suffit. */
+function touched(d) {
+  const kit = d.id === 'new' ? null : kitOf();
+  const lines = (list) => JSON.stringify([...list].sort(([a], [b]) => (a < b ? -1 : 1)));
+  return d.name.trim() !== (kit?.name ?? '') || d.note.trim() !== (kit?.note ?? '') || lines(d.lines) !== lines((kit?.lines ?? []).map((l) => [l.ean, l.qty]));
+}
 
 function renderEdit(id) {
   if (!can('kit.manage')) return html`<section>${pageHead({ title: 'Fiche de montage' })}${emptyState({ icon: 'lock', title: 'Réservé aux responsables', text: 'Les fiches sont communes à tous les dépôts.' })}</section>`;
@@ -93,8 +99,9 @@ function renderEdit(id) {
         <span class="row__lead">${a ? thumb(a) : ''}</span><span class="row__body"><span class="row__title">${a?.name ?? ean}</span><span class="row__meta">${a?.family ?? 'Retirée du catalogue'}</span></span>
         ${miniQty({ step: 'kit.step', change: 'kit.qty', ean, value: qty, name: a?.name ?? ean })}</li>`; })}</ul>`
       : emptyState({ icon: 'layers', title: 'Aucune pièce', text: 'Ajoutez les pièces d\'un montage, avec leur quantité.' })}
-    <div class="pad flex flex--wrap job__tools"><button type="button" class="btn btn--ghost btn--sm" data-action="kit.drop">Abandonner</button>
-      ${id === 'new' ? '' : html`<button type="button" class="btn btn--ghost btn--sm text-red" data-action="kit.delete">${icon('trash', 'i--sm')}Supprimer la fiche</button>`}</div>
+    ${id === 'new' && !touched(d) ? '' : html`<div class="pad flex flex--wrap job__tools">
+      ${touched(d) ? html`<button type="button" class="btn btn--ghost btn--sm" data-action="kit.drop">Abandonner</button>` : ''}
+      ${id === 'new' ? '' : html`<button type="button" class="btn btn--ghost btn--sm text-red" data-action="kit.delete">${icon('trash', 'i--sm')}Supprimer la fiche</button>`}</div>`}
     <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="kit.save" data-testid="kit-save" ${lines.length ? '' : 'disabled'}>Enregistrer la fiche</button></div>
   </section>`;
 }
@@ -133,8 +140,8 @@ export function initKits() {
     },
     'kit.job': () => jobForm({ kit: kitOf(), times: K.times }),
     'kit.order': () => addToCart(kitMissing(current(), K.times).filter((l) => db().articles[l.ean]).map(({ ean, qty }) => ({ ean, qty }))),
-    'kit.name': (el) => { K.draft.name = el.value; },
-    'kit.note': (el) => { K.draft.note = el.value; },
+    'kit.name': (el) => { K.draft.name = el.value; refresh(); },
+    'kit.note': (el) => { K.draft.note = el.value; refresh(); },
     'kit.step': (el) => setLine(el.dataset.ean, (K.draft.lines.get(el.dataset.ean) ?? 0) + Number(el.dataset.delta)),
     'kit.qty'(el) {
       const n = toInt(el.value);

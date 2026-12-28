@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, html, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, sumOf, typeDigit, typedDigits, fmtRelative, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
+import { esc, html, typo, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, sumOf, typeDigit, typedDigits, fmtRelative, fmtSpan, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
 
 test('esc échappe & < > " \' et `', () => {
   assert.equal(esc(`<img src="x" onerror='a'>&\``), '&lt;img src=&quot;x&quot; onerror=&#39;a&#39;&gt;&amp;&#96;');
@@ -32,6 +32,21 @@ test('html`` échappe toute valeur interpolée', () => {
   const evil = '<script>alert(1)</script>';
   assert.equal(html`<b>${evil}</b>`.value, '<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>');
   assert.equal(html`<a title="${'" onmouseover="x'}">`.value, '<a title="&quot; onmouseover=&quot;x">');
+});
+
+test('typographie : aucun signe ni unité ne peut se retrouver seul en début de ligne', () => {
+  const shown = (s) => String(s).replace(/\u00a0/g, '_');
+  assert.equal(shown(typo('Annuler « Zip » ? Oui : 12 € !')), 'Annuler «_Zip_»_? Oui_: 12_€_!');
+  assert.equal(shown(typo('SAV n° 12 – 5 cm, 3 h, ≈ 2 j, × 3, 5 hommes, 4 joints')), 'SAV n°_12_– 5_cm, 3_h, ≈_2_j, ×_3, 5 hommes, 4 joints');
+  assert.equal(shown(html`<p title="Quoi ?">Total : ${12} € « ${'Fil : or'} » ${3} j ${4} jours ${html`<b>5 cm</b>`} ?</p>`), '<p title="Quoi ?">Total_: 12_€ «_Fil_: or_» 3_j 4 jours <b>5_cm</b>_?</p>');
+});
+
+test('typographie : ce qui est saisi n\'est jamais modifié (champ, attribut, fragment d\'attribut, zone de texte)', () => {
+  const name = 'Fil : noir 5 cm ?';
+  assert.equal(html`<input data-x="a > b : ${name}" value="${name}"> ${''}`.value, `<input data-x="a > b : ${name}" value="${name}"> `);
+  assert.equal(html`value="${name}" data-y="${name}"`.value, `value="${name}" data-y="${name}"`);
+  assert.equal(html`<textarea rows="3">${name} ?</textarea>`.value, `<textarea rows="3">${name} ?</textarea>`);
+  assert.equal(html`<button ${html`data-name="${name}"`}>${'x'}</button>`.value, `<button data-name="${name}">x</button>`);
 });
 
 test('html`` : imbrication sans double échappement, tableaux, valeurs ignorées', () => {
@@ -124,4 +139,11 @@ test('tri naturel français et recherche répétée (cache) cohérents', () => {
   assert.equal(natCompare('A2', 'A10') < 0, true);
   for (let i = 0; i < 3; i++) assert.equal(matches('bandouliere 120', 'Bandoulière cuir 120cm'), true, 'même résultat à chaque appel');
   assert.equal(matches('zip', 'Bandoulière cuir 120cm'), false);
+});
+
+test('fmtSpan : le mois n\'est écrit qu\'une fois quand il est le même', () => {
+  const at = (y, m, d) => new Date(y, m - 1, d, 12);
+  assert.equal(fmtSpan(at(2026, 12, 21), at(2026, 12, 28)), 'du 21 au 28 décembre');
+  assert.equal(fmtSpan(at(2026, 12, 28), at(2027, 1, 4)), 'du 28 décembre au 4 janvier');
+  assert.equal(fmtSpan(at(2026, 12, 1), at(2026, 12, 8)), 'du 1er au 8 décembre');
 });

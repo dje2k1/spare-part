@@ -152,11 +152,12 @@ body > .toasts { left: auto; right: calc(var(--panel-w) + max(0px, (100% - var(-
   .scan > .scan__go, .scan > .recap { grid-area: 3 / 2; }
   .scan > .scan__go { margin-inline: 0; padding-inline: 0; }
   .scan > .recap { margin-top: var(--s4); }
-  .scanner, .scan.is-picked .scanner, .is-lot .scanner[data-state='idle'], .is-lot .scanner[data-state='live'] { height: clamp(15rem, 42dvh, 24rem); border-radius: var(--r-xl); }
-  .scanner[data-state='live'] { height: min(60dvh, 28rem); }
-  .is-lot .scanner[data-state='idle'] .scanner__start { grid-auto-flow: row; gap: var(--s2); padding: 3.25rem var(--s5) var(--s4); }
-  .is-lot .scanner[data-state='idle'] .scanner__start > .i { width: 2rem; height: 2rem; padding: 0.75rem; background: var(--f-on); color: var(--f); }
-  .is-lot .scanner[data-state='idle'] .scanner__hint { display: block; }
+  .scanner, .scan.is-picked .scanner, :is(.is-lot, .is-asked) .scanner[data-state='idle'], .is-lot .scanner[data-state='live'] { height: clamp(15rem, 42dvh, 24rem); border-radius: var(--r-xl); }
+  .scanner { --live: min(60dvh, 28rem); }
+  .scanner[data-state='live'], .is-asked .scanner[data-state='live'] { height: var(--live); }
+  :is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__start { grid-auto-flow: row; gap: var(--s2); padding: 3.25rem var(--s5) var(--s4); }
+  :is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__start > .i { width: 2rem; height: 2rem; padding: 0.75rem; background: var(--f-on); color: var(--f); }
+  :is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__hint { display: block; }
 
   /* Tableau de bord : l'essentiel sur une bande, les graphiques sur deux colonnes */
   .dash__top { column-span: all; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s4); margin-bottom: var(--s4); }

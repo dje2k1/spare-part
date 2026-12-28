@@ -159,24 +159,27 @@ body.no-tabbar .tabbar { display: none; }
 .scan__title { margin: var(--s2) 0; font-size: var(--fs-md); font-weight: 650; color: var(--ink-2); }
 
 /* Viseur : plaque de la section au repos, noir quand la caméra tourne, bande étroite pendant qu'une fiche est ouverte */
-.scanner { position: relative; height: clamp(11rem, 30dvh, 15rem); width: 100%; overflow: hidden; border-radius: var(--r-xl); background: var(--f); color: var(--f-on); }
+.scanner { --live: min(52dvh, 100vw - 2 * var(--s4)); position: relative; height: clamp(11rem, 30dvh, 15rem); width: 100%; overflow: hidden; border-radius: var(--r-xl); background: var(--f); color: var(--f-on); }
 .scanner::before { content: ''; position: absolute; inset: 0.4rem; border: var(--frame) solid currentColor; border-radius: var(--r-lg); pointer-events: none; z-index: 1; }
 .scanner[data-state='live'], .scanner[data-state='paused'] { background: #05070f; color: #fff; }
 .scanner[data-state='live']::before, .scanner[data-state='paused']::before { display: none; }
-.scanner[data-state='live'] { height: min(52dvh, 100vw - 2 * var(--s4)); }
-/* Une liste est commencée : c'est elle qui prend la place */
+.scanner[data-state='live'] { height: var(--live); }
+.is-asked .scanner[data-state='live'] { height: clamp(7.5rem, 26dvh, 14rem); }
+@media (max-height: 43rem) { .is-asked .scanner[data-state='live'] { height: 7.5rem; } .is-asked .reticle { display: none; } }
+/* Une liste est commencée, ou une question posée : c'est elle qui prend la place, et le message « Annuler » ne la couvre pas */
 .is-lot .scanner[data-state='live'] { height: clamp(11rem, 30dvh, 17rem); }
-.is-lot .scanner[data-state='idle'] { height: 7rem; }
-.is-lot .scanner[data-state='idle'] .scanner__start { grid-auto-flow: column; align-items: center; gap: var(--s3); padding: 3.25rem var(--s4) var(--s3); }
-.is-lot .scanner[data-state='idle'] .scanner__start > .i { width: 1.4rem; height: 1.4rem; padding: 0; background: none; color: inherit; }
-.is-lot .scanner[data-state='idle'] .scanner__hint { display: none; }
+:is(.is-lot, .is-asked) .scanner[data-state='idle'] { height: 7rem; }
+:is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__start { grid-auto-flow: column; align-items: center; gap: var(--s3); padding: 3.25rem var(--s4) var(--s3); }
+:is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__start > .i { width: 1.4rem; height: 1.4rem; padding: 0; background: none; color: inherit; }
+:is(.is-lot, .is-asked) .scanner[data-state='idle'] .scanner__hint { display: none; }
 .scan.is-picked .scanner { height: 4.75rem; border-radius: var(--r-lg); }
 .scan.is-picked .scan__aim:not(:has(> .scanner[data-state='paused'])) { display: none; }
 .scan.is-picked .scanner__lot { display: none; }
 .scan.is-picked .scanner__bar { justify-content: flex-end; }
-.scanner__video { position: absolute !important; inset: 0; }
+.scanner__video { position: absolute !important; inset: auto 0; top: 50%; height: var(--live); transform: translateY(-50%); } /* l'image garde sa taille quand le viseur se réduit : la zone lue reste au centre du cadre */
 .scanner__video video { width: 100% !important; height: 100% !important; object-fit: cover; }
 .scanner__video > div { border: 0 !important; }
+.scanner__video > div:not(#qr-shaded-region) { display: none !important; } /* « Scanner paused », écrit par la bibliothèque */
 .scanner__video img, .scanner__video canvas { display: none !important; }
 .scanner__start { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s2); padding: 3.25rem var(--s5) var(--s4); width: 100%; text-align: center; color: inherit; z-index: 2; }
 .scanner__start > .i { width: 2rem; height: 2rem; padding: 0.75rem; box-sizing: content-box; border-radius: 50%; background: var(--f-on); color: var(--f); stroke-width: 2; transition: transform 160ms var(--ease); }
@@ -195,7 +198,7 @@ body.no-tabbar .tabbar { display: none; }
 .scanner__count { min-width: 1.35rem; height: 1.35rem; margin: 0 -0.25rem 0 0.1rem; padding: 0 0.35rem; border-radius: var(--r-pill); background: var(--f); color: var(--f-on); font-size: var(--fs-xs); font-weight: 800; display: grid; place-items: center; }
 .scanner__lot[aria-pressed='false'] .scanner__count { background: var(--f-on); color: var(--f); }
 .scanner[data-state='live'] .scanner__btn, .scanner[data-state='paused'] .scanner__btn, .scanner[data-state='live'] .scanner__lot[aria-pressed='false'] { background-color: rgba(5, 7, 15, 0.6); }
-.reticle { position: absolute; inset: 22% 8% 12%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity var(--dur); }
+.reticle { position: absolute; inset: max(22%, 4rem) 8% 12%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity var(--dur); }
 .scanner[data-state='live'] .reticle { opacity: 1; }
 .reticle__c { position: absolute; width: 1.9rem; height: 1.9rem; border: 4px solid #fff; border-radius: 3px; }
 .reticle__c--tl { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; } .reticle__c--tr { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
@@ -234,6 +237,7 @@ body.no-tabbar .tabbar { display: none; }
 .verify { display: grid; gap: var(--s1); padding: var(--s4); animation: rise 240ms var(--ease-out) both; }
 .verify__ask { font-size: var(--fs-lg); font-weight: 650; line-height: 1.3; }
 .verify__ask strong { font-size: var(--fs-2xl); font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; vertical-align: -0.1em; }
+.verify__what { display: flex; align-items: center; gap: var(--s2); max-width: none; }
 .verify__go { display: grid; grid-template-columns: 1fr 2fr; gap: var(--s2); margin-top: var(--s3); }
 
 /* Liste « en lot » */
@@ -260,8 +264,9 @@ body.no-tabbar .tabbar { display: none; }
 
 /* ── Outils de liste (articles, journal) ── */
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); padding: var(--s1) var(--s4) var(--s3); }
-.toolbar .select--plain { flex: 1 1 9rem; min-width: 0; background-color: var(--surface); }
+.toolbar .select--plain { flex: 1 1 9rem; min-width: 0; padding-right: 2.25rem; background-color: var(--surface); font-stretch: 82%; text-overflow: ellipsis; }
 .pad--tight { padding-top: var(--s2); padding-bottom: var(--s1); }
+.pad--tight + .kpis { margin-top: var(--s3); }
 .pad--x { padding-left: var(--s4); padding-right: var(--s4); }
 .check--inline { min-height: 2.5rem; font-size: var(--fs-sm); color: var(--ink-2); }
 .linklike { color: var(--ink); text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; min-height: 2.25rem; }
@@ -350,7 +355,7 @@ button.cell:active { transform: scale(0.97); }
 
 /* ── Transferts : le trajet se lit comme un tronçon de ligne ── */
 .tr-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: 0 var(--s4); }
-.tr-card { display: grid; gap: var(--s2); padding: var(--s4); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
+.tr-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding: var(--s4); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
 .tr-card__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .tr-card__name { font-size: var(--fs-md); font-weight: 650; overflow-wrap: anywhere; }
 .tr-card__qty { font-size: var(--fs-2xl); font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; color: var(--f-text); }
@@ -361,7 +366,8 @@ button.cell:active { transform: scale(0.97); }
 .tr-card__rail::before { left: -2px; background: var(--surface); box-shadow: inset 0 0 0 3px var(--f-text); }
 .tr-card__rail::after { right: -2px; background: var(--f-text); box-shadow: 0 0 0 2px var(--surface); }
 .tr-card__meta { font-size: var(--fs-sm); }
-.tr-card__actions { display: flex; gap: var(--s2); margin-top: var(--s1); }
+.tr-card__actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+.tr-card__actions > .grow { flex: 1 0 auto; }
 .tr-card__meta .pick-loc { min-width: 0; padding: 0.15rem 0.45rem; }
 
 /* ── Journal : un jour, un tronçon ; son nom reste en tête tant qu'on y est ── */
@@ -371,7 +377,7 @@ button.cell:active { transform: scale(0.97); }
 .day__name::first-letter { text-transform: uppercase; }
 .row > .btn--sm { flex: none; }
 /* Cocardes d'événements */
-.audit-ico { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--bg-sunken); color: var(--ink-2); }
+.audit-ico { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--plate); color: var(--ink-2); }
 .audit-ico--in { background: var(--green-bg); color: var(--green); }
 .audit-ico--out { background: var(--red-bg); color: var(--red); }
 .audit-ico--inv { background: var(--amber-bg); color: var(--amber); }

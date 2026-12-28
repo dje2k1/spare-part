@@ -1,6 +1,6 @@
 // Rapport périodique (hebdomadaire par défaut) : consommation, valeur, commandes (taux de service, délai,
 // écarts), ruptures ; détail par atelier pour l'entrepôt central. Imprimable et exportable.
-import { html, fmtInt, fmtEur, fmtDateTime, plural } from '../../lib/text.js';
+import { html, fmtInt, fmtEur, fmtSpan, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
 import { db, depot } from '../state.js';
 import { weeklyReport } from '../../core/planning.js';
@@ -18,7 +18,7 @@ function render() {
   const r = weeklyReport(db(), depot().id, new Date(), { days: RP.days });
   const period = segmented({ action: 'rp.days', value: String(RP.days), label: 'Période', items: [{ value: '7', label: '7 jours' }, { value: '30', label: '30 jours' }] });
   return html`<section>
-    ${pageHead({ title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: `${depot().name} · du ${fmtDateTime(r.from)} au ${fmtDateTime(r.to)}`,
+    ${pageHead({ title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: html`${depot().name}, <span class="nowrap">${fmtSpan(r.from, r.to)}</span>`,
       actions: html`${isWide() ? period : ''}<button type="button" class="btn btn--secondary btn--sm" data-action="rp.print">${icon('printer', 'i--sm')}Imprimer</button>` })}
     ${isWide() ? '' : html`<div class="pad pad--tight">${period}</div>`}
     <div class="kpis">

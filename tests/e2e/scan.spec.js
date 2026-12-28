@@ -1,4 +1,5 @@
-import { test, expect, loginDemo, login, db, toastText, stockedArticle, wedge } from './helpers.js';
+import { test, expect, loginDemo, login, db, toastText, stockedArticle, wedge, paris } from './helpers.js';
+import { countPlan } from '../../js/core/work.js';
 import { KEYS } from '../../js/core/config.js';
 
 const stockOf = (data, depotName, ean) => {
@@ -158,4 +159,46 @@ test.describe('scan continu', () => {
     await expect(page.locator('#topbar-title')).toHaveText('Sortie de stock');
     await expect(page).toHaveURL(/#\/scan\/out/);
   });
+});
+
+test.describe('question après une sortie : le message « Annuler » ne couvre jamais les réponses', () => {
+  /** Sort une pièce à vérifier ce jour-là, en petite quantité ; chaque réponse doit se trouver sous le doigt, sur toute sa hauteur. */
+  async function askedAfterOut(page, start = async () => {}) {
+    await loginDemo(page, { name: 'Julie Laurent', pin: '4567', depot: 'Paris', mutate(d) { const s = d.stocks[paris(d)]; for (const e of Object.keys(s)) s[e] = 8; } });
+    const data = await db(page), ean = countPlan(data, paris(data)).rows[0].article.ean;
+    await page.goto('./#/scan/out');
+    await start();
+    await wedge(page, ean);
+    await page.locator('.scan-card__go').click();
+    const ask = page.getByTestId('check');
+    await expect(ask).toContainText('Il devrait en rester 7');
+    await expect(page.locator('.toast__action')).toBeVisible();
+    for (const button of await ask.getByRole('button').all()) {
+      const free = await button.evaluate((el) => { const r = el.getBoundingClientRect(); return [0.15, 0.5, 0.85].every((k) => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * k))); });
+      expect(free, await button.innerText()).toBe(true);
+    }
+  }
+
+  for (const [name, height] of [['téléphone', 844], ['petit téléphone', 640]]) {
+    test(`viseur au repos, ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height });
+      await askedAfterOut(page);
+      await page.locator('.toast__action').click(); // annulée : la question disparaît avec elle, et il n'y a plus rien à récapituler
+      await expect(page.getByTestId('check')).toHaveCount(0);
+      await expect(page.locator('.recap')).toHaveCount(0);
+    });
+
+    test(`caméra en marche, ${name}`, async ({ browser, baseURL }, info) => {
+      // Le flux vidéo factice se choisit au lancement du navigateur ; déjà autorisée, la caméra démarre d'elle-même
+      const own = await browser.browserType().launch({ ...info.project.use.launchOptions, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+      try {
+        const page = await (await own.newContext({ ...info.project.use, baseURL, viewport: { width: 390, height } })).newPage();
+        const size = () => page.locator('#scanner-video video').evaluate((v) => [v.clientWidth, v.clientHeight]);
+        let was;
+        await askedAfterOut(page, async () => { await expect(page.locator('#scanner')).toHaveAttribute('data-state', 'live', { timeout: 15_000 }); was = await size(); });
+        expect(await size()).toEqual(was); // la zone lue est calculée sur cette taille : elle ne change pas quand le viseur se réduit
+        await expect(page.getByText('Scanner paused')).toBeHidden(); // écrit en anglais par la bibliothèque
+      } finally { await own.close(); }
+    });
+  }
 });

@@ -25,7 +25,7 @@ const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 
 // [premier plan, arrière-plan, minimum] : 4,5 pour le texte, 3 pour les éléments d'interface
 const TEXT = 4.5, UI = 3;
-const SURFACES = ['bg', 'bg-soft', 'bg-sunken', 'surface'];
+const SURFACES = ['bg', 'bg-soft', 'bg-sunken', 'surface', 'plate'];
 const PAIRS = [
   ...['ink', 'ink-2', 'ink-3'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, TEXT])),
   ['on-ink', 'ink', TEXT],
@@ -40,6 +40,10 @@ for (const [name, tokens] of [['clair', light], ['sombre', darkAuto]]) {
     assert.deepEqual(fails, []);
   });
 }
+
+test('plaque neutre : une date ou une touche se voit sur une carte dans les deux thèmes', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) assert.ok(ratio(t.plate, t.surface) >= 1.25, `${name} : ${ratio(t.plate, t.surface).toFixed(2)}`);
+});
 
 test('sélecteur : la case choisie se détache de son creux dans les deux thèmes', () => {
   for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) assert.ok(ratio(t.tab, t['bg-sunken']) >= 1.25, `${name} : ${ratio(t.tab, t['bg-sunken']).toFixed(2)}`);

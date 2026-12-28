@@ -1,5 +1,6 @@
 // Notifications. Construites avec textContent (jamais innerHTML) : sûres par construction.
 // Une notification arrive par le bas, pousse les précédentes, et s'écarte d'un glissement du doigt.
+import { typo } from '../lib/text.js';
 import { animate } from './motion.js';
 
 const MAX = 3;
@@ -46,7 +47,7 @@ export function toast(message, { tone = 'info', ms, key = '', action } = {}) {
   if (tone === 'error') el.setAttribute('role', 'alert');
   const text = document.createElement('span');
   text.className = 'toast__text';
-  text.textContent = message;
+  text.textContent = typo(message);
   el.append(text);
 
   let timer;

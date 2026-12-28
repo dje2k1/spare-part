@@ -14,12 +14,45 @@ export class SafeHtml {
 /** Marque une chaîne comme sûre. À réserver à du contenu construit par le code (jamais saisi). */
 export const raw = (s) => new SafeHtml(String(s));
 
-const render = (v) => {
+const NB = '\u00a0', UNIT = '(?:j|h|min|cm|mm|kg)(?![\\p{L}\\d])';
+const BEFORE = / (?=[:;!?»%€–])/g, AFTER = new RegExp(`([«≈×]|n°) |(\\d) (?=${UNIT})`, 'gu'), LEADING = new RegExp(`^ (?=${UNIT})`, 'u');
+/** Espaces insécables du français : ni « ? », ni « € », ni « cm » seuls en début de ligne, ni « « » seul à la fin. */
+export const typo = (s) => s.replace(BEFORE, NB).replace(AFTER, `$1$2${NB}`);
+
+const render = (v, text) => {
   if (v == null || v === false || v === true) return '';
   if (v instanceof SafeHtml) return v.value;
-  if (Array.isArray(v)) return v.map(render).join('');
-  return esc(v);
+  if (Array.isArray(v)) return v.map((x) => render(x, text)).join('');
+  return esc(text && typeof v === 'string' ? typo(v) : v);
 };
+
+/**
+ * Lecture d'un gabarit, une fois pour toutes : ses textes fixes avec leurs espaces insécables et, pour chaque valeur,
+ * si elle est affichée. Ce qui est dans une balise (attribut, valeur d'un champ) ou dans un <textarea> n'est jamais touché.
+ */
+const read = new WeakMap();
+function readTemplate(strings) {
+  let tag = false, quote = '', area = false;
+  const text = [];
+  const fixed = strings.map((s, n) => {
+    let out = '', from = 0;
+    const flush = (to, shown) => { const part = s.slice(from, to); out += shown ? typo(n && !from ? part.replace(LEADING, NB) : part) : part; from = to; };
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) { if (c === quote) quote = ''; }
+      else if (tag) { if (c === '"') quote = c; else if (c === '>') { flush(i + 1, false); tag = false; } }
+      else if (c === '<') { flush(i, !area); tag = true; area = s.startsWith('<textarea', i); }
+      else if (c === '"' && s[i - 1] === '=') { flush(i, !area); quote = c; } // fragment d'attribut : html`max="${n}"`
+    }
+    const shown = !tag && !quote && !area;
+    flush(s.length, shown);
+    text.push(shown);
+    return out;
+  });
+  const t = { fixed, text };
+  read.set(strings, t);
+  return t;
+}
 
 /**
  * Gabarit HTML auto-échappant : toute valeur interpolée est échappée, sauf `SafeHtml`
@@ -27,8 +60,9 @@ const render = (v) => {
  * Règle d'équipe : attributs TOUJOURS entre guillemets (`class="${x}"`).
  */
 export function html(strings, ...values) {
-  let out = strings[0];
-  for (let i = 0; i < values.length; i++) out += render(values[i]) + strings[i + 1];
+  const { fixed, text } = read.get(strings) ?? readTemplate(strings);
+  let out = fixed[0];
+  for (let i = 0; i < values.length; i++) out += render(values[i], text[i]) + fixed[i + 1];
   return new SafeHtml(out);
 }
 
@@ -128,6 +162,11 @@ export const fmtDateTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : `
 export const fmtLongDate = (v) => longDate(asDate(v));
 /** « 4 janvier » : jour proche, sans l'année. */
 export const fmtDayMonth = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : first(dayFmt.format(asDate(v))));
+/** « du 21 au 28 décembre », « du 28 décembre au 4 janvier ». */
+export function fmtSpan(from, to) {
+  const [a, b] = [fmtDayMonth(from), fmtDayMonth(to)], [day, month] = a.split(' ');
+  return `du ${b.endsWith(` ${month}`) ? day : a} au ${b}`;
+}
 export const fmtTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : tFmt.format(asDate(v)));
 /** Jour AAAA-MM-JJ en clair : « Aujourd'hui », « Hier », « lundi 21 décembre » (avec l'année si ce n'est pas celle-ci). */
 export function fmtDay(day, now = new Date()) {

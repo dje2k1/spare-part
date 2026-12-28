@@ -96,7 +96,7 @@ test('scan : historique de la session, annulation après la disparition du toast
   await expect(sheet).toContainText('annulée');
   expect(stockAt(await db(page), art.ean)).toBe(was);
   await sheet.locator('[data-action="sheet.close"]').first().click();
-  await expect(page.locator('.recap')).toContainText('0 opération');
+  await expect(page.locator('.recap')).toHaveCount(0); // plus rien à récapituler
 });
 
 test('sortie au-delà du stock : signalée tout de suite, « Tout » remplit la quantité disponible', async ({ page }) => {

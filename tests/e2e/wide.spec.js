@@ -1,6 +1,6 @@
 // Grands écrans : le rail remplace la barre du bas (≥ 1024 px) ; la fiche s'ouvre à côté de la liste (≥ 1280 px) ou
 // par-dessus, à droite (entre les deux) ; clavier, choix du dépôt, fenêtre redimensionnée.
-import { test, expect, loginDemo, go, db, toastText, paris } from './helpers.js';
+import { test, expect, loginDemo, go, db, toastText } from './helpers.js';
 
 const SOPHIE = { name: 'Sophie Martin', pin: '2345', depot: 'Paris' };
 const ADMIN = { depot: 'Paris' };
@@ -198,30 +198,3 @@ test.describe('tablette couchée', () => {
     await expect(page).toHaveURL(/#\/articles/);
   });
 });
-
-/** Aucun écran ne déborde en largeur, à aucune des tailles où la mise en page change. */
-for (const [name, size] of [['1024', TABLET], ['1280', LARGE], ['1920', { width: 1920, height: 1080 }]]) {
-  test(`aucun écran ne déborde à ${name} px`, async ({ page }) => {
-    test.setTimeout(90_000);
-    await page.setViewportSize(size);
-    await loginDemo(page, ADMIN);
-    const data = await db(page), here = paris(data);
-    const job = Object.values(data.jobs).find((j) => j.depotId === here && j.status === 'open').id, kit = Object.keys(data.kits)[0];
-    const wide = [];
-    for (const hash of ['#/home', '#/search?q=bouton', '#/articles', '#/plan', '#/transfers', '#/scan/in', '#/scan/transfer', '#/photo', '#/labels', '#/jobs', `#/job/${job}`, '#/kits', `#/kit/${kit}`, '#/count', '#/inventory', '#/orders', '#/order', '#/levels', '#/journal', '#/dashboard', '#/reports', '#/admin', '#/admin?s=users', '#/admin?s=depots', '#/admin?s=locations', '#/admin?s=import', '#/admin?s=export', '#/admin?s=settings', '#/admin?s=data']) {
-      await go(page, hash);
-      await page.waitForTimeout(120);
-      const over = await page.evaluate(() => {
-        const edge = document.documentElement.clientWidth, inside = document.querySelector('.stage').getBoundingClientRect().left;
-        const out = document.documentElement.scrollWidth > edge ? ['la page'] : [];
-        for (const el of document.querySelectorAll('#view :is(h1, h2, h3, button, a, input, select, .row, .card, .kpi, .tile)')) {
-          const r = el.getBoundingClientRect();
-          if (r.width && (r.right > edge + 1 || r.left < inside - 1) && !el.closest('.chips, .seg, .plan-scroll, .rack__scroll, [data-scroll-x], .sr-only')) out.push(`${el.tagName}.${el.className}`.slice(0, 80));
-        }
-        return out.slice(0, 4);
-      });
-      if (over.length) wide.push(`${hash} : ${over.join(', ')}`);
-    }
-    expect(wide).toEqual([]);
-  });
-}

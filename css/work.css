@@ -168,7 +168,7 @@ a.ligne:active { transform: scale(0.995); }
 .station__gap:empty { display: none; }
 .check-row .row__qty { font-size: var(--fs-xl); }
 .check-row.is-done .row__title { color: var(--ink-2); font-weight: 550; }
-.check-row.is-done .pick-loc { background: var(--bg-sunken); color: var(--ink-2); box-shadow: none; }
+.check-row.is-done .pick-loc { background: var(--plate); color: var(--ink-2); box-shadow: none; }
 /* Emplacement à prélever : plaque de rue */
 .pick-loc { flex: none; min-width: 4.5rem; padding: 0.35rem 0.55rem; border-radius: var(--r-xs); background: var(--brand-fill); color: #fff; box-shadow: inset 0 0 0 1.5px var(--brand-fill), inset 0 0 0 2.5px rgba(255, 255, 255, 0.82); font-size: var(--fs-sm); font-weight: 750; font-stretch: 82%; letter-spacing: 0.05em; text-align: center; font-variant-numeric: tabular-nums; }
 
@@ -313,10 +313,10 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .job__tools { gap: var(--s2); padding-top: var(--s2); padding-bottom: 0; }
 .sticky-action.job__go { display: flex; gap: var(--s2); }
 .job__go .btn { flex: 1; }
-.job__go .btn--secondary { flex: 0 1 auto; padding: 0 var(--s4); }
+.job__go .btn--secondary:not(:only-child) { flex: 0 1 auto; padding: 0 var(--s4); }
 .builds { display: grid; place-items: center; min-width: 3rem; height: 3rem; padding: 0 var(--s1); border-radius: var(--r-sm); background: var(--f); color: var(--f-on); }
 .builds b { font-size: 1.375rem; font-weight: 800; font-stretch: var(--narrow-num); }
-.builds--none { background: var(--bg-sunken); color: var(--ink-3); }
+.builds--none { background: var(--plate); color: var(--ink-3); }
 .kit__ask { display: grid; gap: var(--s3); padding-top: 0; }
 .kit__can { font-size: var(--fs-md); }
 
@@ -331,6 +331,7 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .count-card__go { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .count-card__go .btn { min-height: 3.5rem; padding: 0 var(--s2); }
 .count-card__foot { max-width: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); }
+.count-card__foot > .btn { flex: none; white-space: nowrap; }
 .gap { flex-wrap: wrap; }
 .gap > .row__body { flex: 1 1 14rem; }
 .gap__go { display: flex; gap: var(--s1); margin-left: auto; }
@@ -352,13 +353,16 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .counter__what .loc { flex: none; white-space: nowrap; }
 .counter__sys { margin: var(--s1) 0 var(--s3); font-size: var(--fs-md); }
 .modal .numpad { margin-top: var(--s1); }
-.pick-loc--none { background: var(--bg-sunken); color: var(--ink-3); box-shadow: none; }
+.pick-loc--none { background: var(--plate); color: var(--ink-3); box-shadow: none; }
 .numpad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); touch-action: manipulation; }
-.numpad__key { display: grid; place-items: center; height: 3.25rem; border-radius: var(--r-md); background: var(--bg-soft); color: var(--ink); font-size: 1.75rem; font-weight: 750; font-stretch: var(--narrow-num); }
+.numpad__key { display: grid; place-items: center; height: 3.25rem; border-radius: var(--r-md); background: var(--plate); color: var(--ink); font-size: 1.75rem; font-weight: 750; font-stretch: var(--narrow-num); }
 .numpad__key--fn { background: transparent; color: var(--f-text); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 .numpad__key:active { background: var(--f); color: var(--f-on); } /* sans transition : cent appuis par inventaire */
 @media (hover: hover) and (pointer: fine) { .numpad { display: none; } }
-@media (pointer: coarse) { .qty__input[inputmode='none'] { caret-color: transparent; } } /* le pavé écrit toujours à la fin */
+@media (pointer: coarse) {
+  .select--plain, .home__depot .select--plain, .po-price .input { font-size: 1rem; } /* sous 16 px, un iPhone agrandit la page dès qu'on touche le champ */
+  .qty__input[inputmode='none'] { caret-color: transparent; }
+} /* le pavé écrit toujours à la fin */
 /* Écran court : la pièce, la quantité et tout le pavé restent visibles ensemble */
 @media (max-height: 46rem) {
   .inv .count-card { gap: var(--s2); padding: var(--s3) var(--s3) var(--s3); }
@@ -392,6 +396,7 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 }
 
 /* ── Administration ── */
+.tools { flex-wrap: wrap; }
 .tools .btn { flex: 1 1 auto; padding-inline: var(--s3); }
 .pad > .tools { margin-top: var(--s3); }
 /* Série d'emplacements : un niveau par ligne (premier code, combien), puis les plaques qui vont être posées */

@@ -49,3 +49,23 @@ test.describe('vues', () => {
     await noSideScroll(page, 'fiche article');
   });
 });
+
+test('icône de l\'application installée : le même nombre que « Commandes », effacé à la déconnexion', async ({ page }) => {
+  await page.addInitScript(() => {
+    globalThis.badges = [];
+    navigator.setAppBadge = async (n) => { globalThis.badges.push(n); };
+    navigator.clearAppBadge = async () => { globalThis.badges.push(0); };
+  });
+  await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
+  const shown = Number(await page.locator('#orders-count').textContent()), badges = () => page.evaluate(() => globalThis.badges);
+  expect(shown).toBeGreaterThan(0);
+  expect(await badges()).toEqual([shown]);
+  await go(page, '#/articles');
+  expect(await badges()).toEqual([shown]); // rien n'a changé : le système n'est pas rappelé
+  await go(page, '#/home');
+  await page.locator('.tabbar [data-action="menu.open"]').click();
+  await page.locator('#drawer').getByRole('button', { name: 'Se déconnecter' }).click();
+  await page.locator('#modal [data-r="yes"]').click();
+  await expect(page.locator('#login')).toBeVisible();
+  expect(await badges()).toEqual([shown, 0]);
+});

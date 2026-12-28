@@ -84,7 +84,7 @@ function paintChrome(def, r) {
   const title = typeof def.title === 'function' ? def.title(r) : def.title;
   const top = $('#topbar-title');
   if (def.brand) { top.textContent = 'MODE'; top.className = 'topbar__title topbar__brand'; }
-  else { top.textContent = title; top.className = 'topbar__title'; }
+  else { top.textContent = title; top.className = `topbar__title${title.length > 17 ? ' topbar__title--long' : ''}`; }
   document.title = def.brand ? 'MODE — Gestion de Stock' : `${title} · MODE Stock`;
   $('#btn-back').hidden = !(typeof def.back === 'function' ? def.back() : def.back);
   const was = $('.tabbar__btn[aria-current]');

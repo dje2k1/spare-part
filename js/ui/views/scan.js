@@ -62,7 +62,7 @@ function render(r) {
   }
   const lot = inLot() && !S.ean ? lotOf(S.mode) : null;
   const a = S.ean ? db().articles[S.ean] : null;
-  return html`<section class="scan ${S.ean ? 'is-picked' : ''} ${lot?.lines.length ? 'is-lot' : ''}" data-mode="${S.mode}">
+  return html`<section class="scan ${S.ean ? 'is-picked' : ''} ${lot?.lines.length ? 'is-lot' : ''} ${S.check && !S.ean ? 'is-asked' : ''}" data-mode="${S.mode}">
     <div class="scan__mode">${segmented({ action: 'scan.mode', value: S.mode, label: 'Type d\'opération', items: [
       { value: 'in', label: 'Entrée', tone: 'in', icon: 'in' }, { value: 'out', label: 'Sortie', tone: 'out', icon: 'out' },
       ...(otherDepots().length ? [{ value: 'transfer', label: 'Transfert', tone: 'transfer', icon: 'swap' }] : [])] })}</div>
@@ -133,8 +133,8 @@ function foot(a, lot) {
     if (over) return html`<div class="sticky-action scan__go"><button type="button" class="btn btn--secondary btn--block" data-action="scan.lot.fix" data-testid="lot-fix">${icon('alert', 'i--sm')}${plural(over, 'quantité dépasse', 'quantités dépassent')} le stock</button></div>`;
     return html`<div class="sticky-action scan__go"><button type="button" class="btn btn--${S.mode} btn--block" data-action="scan.lot.go" data-testid="lot-go">${{ in: 'Entrer', out: 'Sortir', transfer: 'Envoyer' }[S.mode]} ${plural(units, 'pièce')}${S.mode === 'transfer' ? ` à ${to.code || to.name}` : ''}</button></div>`;
   }
-  if (!S.done.length) return '';
   const live = S.done.filter((e) => !e.undone);
+  if (!live.length) return '';
   const sum = (sign) => live.filter((e) => e.sign === sign).reduce((n, e) => n + e.units, 0);
   const [came, left] = [sum(1), sum(-1)];
   return html`<div class="recap"><button type="button" class="recap__sum" data-action="scan.history" aria-label="Voir les opérations de la session">${icon('check', 'i--sm')} <strong>${live.length}</strong> opération${live.length > 1 ? 's' : ''}${came ? html` <span class="recap__in">+${fmtInt(came)}</span>` : ''}${left ? html` <span class="recap__out">−${fmtInt(left)}</span>` : ''}</button>
@@ -225,7 +225,7 @@ function checkCard() {
   const loc = articleLocations(db(), ean, depot().id)[0];
   return html`<aside class="card verify" data-key="check" data-testid="check">
     <p class="verify__ask">${left ? html`Il devrait en rester <strong class="num">${fmtInt(left)}</strong>` : 'Il ne devrait plus en rester'}. C'est juste ?</p>
-    <p class="muted">${db().articles[ean]?.name ?? ean}${loc ? ` · ${locCode(loc)}` : ''}</p>
+    <p class="verify__what muted">${loc ? html`<span class="pick-loc num">${locCode(loc)}</span>` : ''}<span>${db().articles[ean]?.name ?? ean}</span></p>
     <div class="verify__go"><button type="button" class="btn btn--secondary" data-action="scan.check" data-value="no">Non</button><button type="button" class="btn btn--primary fam-green" data-action="scan.check" data-value="yes">${icon('check')}C'est juste</button></div></aside>`;
 }
 
