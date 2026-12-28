@@ -9,16 +9,18 @@ import { printDocument } from '../print.js';
 import { exportTable, exportLabel, depotTag } from '../export.js';
 import { refresh } from '../router.js';
 import { alone } from '../buying.js';
+import { isWide } from '../wide.js';
 
 const RP = { days: 7 };
 const pct = (v) => (v === null ? '—' : `${v} %`);
 
 function render() {
   const r = weeklyReport(db(), depot().id, new Date(), { days: RP.days });
+  const period = segmented({ action: 'rp.days', value: String(RP.days), label: 'Période', items: [{ value: '7', label: '7 jours' }, { value: '30', label: '30 jours' }] });
   return html`<section>
     ${pageHead({ title: RP.days === 7 ? 'Rapport hebdomadaire' : `Rapport ${RP.days} jours`, sub: `${depot().name} · du ${fmtDateTime(r.from)} au ${fmtDateTime(r.to)}`,
-      actions: html`<button type="button" class="btn btn--secondary btn--sm" data-action="rp.print">${icon('printer', 'i--sm')}Imprimer</button>` })}
-    <div class="pad pad--tight">${segmented({ action: 'rp.days', value: String(RP.days), label: 'Période', items: [{ value: '7', label: '7 jours' }, { value: '30', label: '30 jours' }] })}</div>
+      actions: html`${isWide() ? period : ''}<button type="button" class="btn btn--secondary btn--sm" data-action="rp.print">${icon('printer', 'i--sm')}Imprimer</button>` })}
+    ${isWide() ? '' : html`<div class="pad pad--tight">${period}</div>`}
     <div class="kpis">
       ${kpi({ label: 'Pièces sorties', value: fmtInt(r.outUnits), sub: fmtEur(r.outValue) })}
       ${kpi({ label: 'Pièces entrées', value: fmtInt(r.inUnits) })}

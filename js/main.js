@@ -2,7 +2,7 @@
 import { applyTheme, store, state, db, syncEngine } from './ui/state.js';
 import { initDelegation, actions, $ } from './ui/dom.js';
 import { initDialogs, refreshSheet } from './ui/dialogs.js';
-import { defineRoutes, back, refresh } from './ui/router.js';
+import { defineRoutes, back, refresh, onScreen } from './ui/router.js';
 import { initLogin, showLogin } from './ui/views/login.js';
 import { setLogoutHandler, setBanner, clearBanner, runBanner, updateChrome, endSession } from './ui/session.js';
 import { initMenu, setInstallPrompt } from './ui/menu.js';
@@ -15,6 +15,8 @@ import { initChecklist } from './ui/checklist.js';
 import { initCounter } from './ui/counter.js';
 import { initKeys } from './ui/keys.js';
 import { initReadout } from './ui/readout.js';
+import { paintRail } from './ui/rail.js';
+import { onWidth } from './ui/wide.js';
 import { upgradeLegacyPins } from './core/auth.js';
 import { KEYS } from './core/config.js';
 import { toast } from './ui/toast.js';
@@ -83,6 +85,8 @@ function wireGlobal() {
     if (state.session) toast('Une erreur inattendue est survenue.', { tone: 'error' });
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
+  onScreen(paintRail);
+  onWidth(() => { if (state.session) { paintRail(); refresh(); } });
 }
 
 async function registerWorker() {

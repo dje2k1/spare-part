@@ -147,6 +147,23 @@ for (const scheme of ['light', 'dark']) {
       await audit(page, 'résultat d\'inventaire');
     });
 
+    test('grand écran : rail, fiche à côté, préparation, menu', async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await loginDemo(page, { depot: 'Paris' });
+      for (const hash of ['#/home', '#/search?q=bouton', '#/scan/out', '#/count', '#/dashboard', '#/plan', '#/journal', '#/admin?s=users']) { await go(page, hash); await page.waitForTimeout(250); await audit(page, `${hash} (1280)`); }
+      await go(page, '#/articles');
+      await page.locator('#articles-list .row').nth(1).click();
+      await audit(page, 'fiche à côté');
+      await page.keyboard.press('Escape');
+      await page.locator('.rail__me').click();
+      await audit(page, 'menu sur le rail');
+      await page.keyboard.press('Escape');
+      await go(page, '#/inventory');
+      await page.locator('[data-action="inv.start"]').click();
+      await audit(page, 'inventaire en deux colonnes');
+    });
+
     test('connexion d\'un grand site : filtre des profils', async ({ page }) => {
       await seedDemo(page, (d) => {
         const paris = Object.values(d.depots).find((x) => x.name.includes('Paris'));

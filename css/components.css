@@ -238,7 +238,7 @@ span.row__meta { display: flex; }
 @media (hover: hover) { .seg__btn:hover { color: var(--ink); } }
 .seg__btn:active { transform: scale(0.98); }
 /* La plaque du choix actif est un pseudo-élément sous le libellé : elle glisse d'un choix à l'autre (js/ui/motion.js) */
-.seg__btn[aria-pressed='true'] { --plate: var(--surface); z-index: 0; color: var(--ink); }
+.seg__btn[aria-pressed='true'] { --plate: var(--tab); z-index: 0; color: var(--ink); }
 .seg__btn[aria-pressed='true']::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--plate); box-shadow: var(--shadow-1); transform-origin: left; }
 .seg__btn--in[aria-pressed='true'] { --plate: var(--green-fill); color: #fff; }
 .seg__btn--out[aria-pressed='true'] { --plate: var(--red-fill); color: #fff; }
@@ -271,6 +271,8 @@ span.row__meta { display: flex; }
 .topbar__title { min-width: 0; text-align: center; font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
 .topbar.has-hero:not(.is-scrolled) .topbar__title:not(.topbar__brand) { opacity: 0; transform: translateY(6px); }
 .topbar__brand { font-size: var(--fs-xl); letter-spacing: 0.22em; text-indent: 0.22em; }
+.topbar__find { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* téléphone : la loupe suffit, le libellé est lu */
+.topbar__key { display: none; }
 .topbar__side { display: flex; align-items: center; gap: var(--s1); justify-content: flex-end; }
 .topbar__side--left { justify-content: flex-start; }
 .topbar .icon-btn { color: inherit; }

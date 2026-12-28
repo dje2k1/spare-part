@@ -4,7 +4,7 @@
 // l'utilisateur (bandeau « Mettre à jour ») au lieu d'être imposée en pleine saisie.
 //
 // ⚠ La liste PRECACHE est générée : `npm run sw` (vérifiée par tests/unit/pwa.test.js).
-const VERSION = '3.3.0-4ef6b064';
+const VERSION = '3.3.0-c8c93833';
 const CACHE = `mode-stock-${VERSION}`;
 
 // <PRECACHE>
@@ -17,6 +17,7 @@ const PRECACHE = [
   'css/print.css',
   'css/tokens.css',
   'css/views.css',
+  'css/wide.css',
   'css/work.css',
   'fonts/archivo-variable.woff2',
   'icons/apple-touch-icon.png',
@@ -85,6 +86,7 @@ const PRECACHE = [
   'js/ui/picker.js',
   'js/ui/print.js',
   'js/ui/quick.js',
+  'js/ui/rail.js',
   'js/ui/readout.js',
   'js/ui/router.js',
   'js/ui/routes.js',
@@ -122,6 +124,7 @@ const PRECACHE = [
   'js/ui/views/reports.js',
   'js/ui/views/scan.js',
   'js/ui/views/transfers.js',
+  'js/ui/wide.js',
   'vendor/html5-qrcode.min.js',
   'vendor/qrcode.js',
 ];

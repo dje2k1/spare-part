@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/views.css">
 <link rel="stylesheet" href="css/work.css">
+<link rel="stylesheet" href="css/wide.css" media="(min-width: 64rem)">
 <link rel="stylesheet" href="css/print.css" media="print">
 <script src="vendor/html5-qrcode.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
@@ -109,6 +110,9 @@
 
 <!-- Application -->
 <div id="app" class="app" hidden>
+  <nav class="rail" id="rail" aria-label="Navigation principale" hidden></nav><!-- grands écrans (js/ui/rail.js) -->
+
+  <div class="stage">
   <header class="topbar">
     <div class="topbar__in">
       <div class="topbar__side topbar__side--left">
@@ -119,7 +123,7 @@
         <span class="depot-chip" id="depot-chip" hidden></span>
         <span class="net-dot net-dot--off" id="net-dot" role="img" aria-label="Hors ligne" title="Hors ligne" hidden></span>
         <button class="icon-btn sync-btn" id="sync-btn" data-action="sync.status" aria-label="Synchronisation" hidden><svg class="i"><use href="#i-cloud"/></svg><span class="sync-btn__count" id="sync-count" hidden></span></button>
-        <a class="icon-btn topbar__search" href="#/search" aria-label="Rechercher" aria-keyshortcuts="/"><svg class="i"><use href="#i-search"/></svg></a>
+        <a class="icon-btn topbar__search" href="#/search" aria-keyshortcuts="/"><svg class="i"><use href="#i-search"/></svg><span class="topbar__find">Rechercher une pièce, un emplacement, une réparation</span><kbd class="topbar__key" aria-hidden="true">/</kbd></a>
       </div>
     </div>
   </header>
@@ -137,6 +141,7 @@
       <button class="tabbar__btn" data-action="menu.open" aria-haspopup="dialog"><svg class="i"><use href="#i-menu"/></svg><span>Plus</span></button>
     </div>
   </nav>
+  </div>
 </div>
 
 <!-- Fenêtres : feuille (détails), modale (confirmation, PIN), tiroir (menu) -->

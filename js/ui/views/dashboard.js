@@ -14,6 +14,7 @@ import { openSheet } from '../dialogs.js';
 import { readouts } from '../readout.js';
 import { addToCart, inCart, canOrder, cartName } from '../buying.js';
 import { switchDepot, updateChrome } from '../session.js';
+import { isWide } from '../wide.js';
 import { refresh, navigate } from '../router.js';
 
 const D = { days: 30, figures: new Set() }; // `figures` : cartes affichées en tableau
@@ -158,17 +159,18 @@ function depotsCard(now) {
 function render() {
   const s = data(), k = s.kpis;
   const multi = can('depot.any') && Object.keys(db().depots).length > 1;
+  const period = segmented({ action: 'dash.days', value: String(D.days), label: 'Période', items: [7, 30, 90].map((n) => ({ value: String(n), label: `${n} jours` })) });
   return html`<section class="dash">
-    ${pageHead({ title: 'Tableau de bord', sub: depot().name })}
-    <div class="pad pad--tight dash__period">${segmented({ action: 'dash.days', value: String(D.days), label: 'Période', items: [7, 30, 90].map((n) => ({ value: String(n), label: `${n} jours` })) })}</div>
+    ${pageHead({ title: 'Tableau de bord', sub: depot().name, actions: isWide() ? period : '' })}
+    ${isWide() ? '' : html`<div class="pad pad--tight dash__period">${period}</div>`}
     <div class="dash__grid">
-      ${health(k)}
+      <div class="dash__top">${health(k)}
       <div class="kpis" data-key="kpis">
         ${kpi({ label: `Sorties ${D.days} j`, value: fmtInt(s.period.outs), sub: versus(s.period.outs, s.period.before?.outs) })}
         ${kpi({ label: `Entrées ${D.days} j`, value: fmtInt(s.period.ins), sub: versus(s.period.ins, s.period.before?.ins) })}
         ${kpi({ label: 'Valeur du stock', value: k.value ? fmtEur(k.value) : '—', sub: plural(k.refs, 'référence') })}
         ${kpi({ label: 'Comptages justes', value: s.trust.rate === null ? '—' : `${s.trust.rate} %`, sub: s.trust.counted ? `${plural(s.trust.counted, 'pièce comptée', 'pièces comptées')} en 90 j` : 'rien compté en 90 j', action: can('count') ? 'dash.count' : '' })}
-      </div>
+      </div></div>
       ${stockCard(s)}
       ${flowCard(s)}
       ${soonCard(s)}

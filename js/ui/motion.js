@@ -156,23 +156,27 @@ function fly(from, target) {
 }
 
 /**
- * Repère actif d'une barre (onglet, segment) : il glisse depuis l'ancien élément.
+ * Repère actif d'une barre (onglet, segment, station du rail) : il glisse depuis l'ancien élément.
  * @param {Element} el élément désormais actif @param {DOMRect} was rectangle de l'ancien
+ * @param {{pseudo?:string, scale?:boolean, down?:boolean}} opt `down` : barre verticale
  */
-export function slideFrom(el, was, { pseudo, scale = true } = {}) {
+export function slideFrom(el, was, { pseudo, scale = true, down = false } = {}) {
   if (still() || !el.animate) return;
   const r = el.getBoundingClientRect();
-  if (!r.width || !was.width || Math.abs(r.top - was.top) > 4) return;
-  const dx = scale ? was.left - r.left : was.left + was.width / 2 - r.left - r.width / 2;
-  if (Math.abs(dx) < 1) return;
+  if (!r.width || !was.width || (!down && Math.abs(r.top - was.top) > 4)) return;
+  const by = down ? was.top - r.top : scale ? was.left - r.left : was.left + was.width / 2 - r.left - r.width / 2;
+  if (Math.abs(by) < 1) return;
   try {
-    el.animate([{ transform: `translateX(${dx}px)${scale ? ` scaleX(${was.width / r.width})` : ''}` }, { transform: 'none' }],
+    el.animate([{ transform: `translate${down ? 'Y' : 'X'}(${by}px)${scale ? ` scaleX(${was.width / r.width})` : ''}` }, { transform: 'none' }],
       { duration: 220, easing: EASE, pseudoElement: pseudo });
   } catch { /* pseudo-élément non animable : le repère change de place sans glisser */ }
 }
 
-/** Image d'une fenêtre qu'on vient de fermer : elle finit son geste pendant que l'application est déjà passée à la suite. */
-export function ghostOut(dlg, to, { ms = 200 } = {}) {
+/**
+ * Image d'une fenêtre qu'on vient de fermer : elle finit son geste pendant que l'application est déjà passée à la suite.
+ * `veil` : le fond assombri s'éclaircit en même temps (fenêtre qui recouvrait l'écran).
+ */
+export function ghostOut(dlg, to, { ms = 200, veil = true } = {}) {
   if (still() || !dlg.open || !dlg.animate) return;
   const r = dlg.getBoundingClientRect();
   if (!r.width) return;
@@ -188,6 +192,6 @@ export function ghostOut(dlg, to, { ms = 200 } = {}) {
   document.body.append(layer);
   const scroller = dlg.querySelector('.sheet__body, .drawer__body');
   if (scroller) el.querySelector('.sheet__body, .drawer__body').scrollTop = scroller.scrollTop;
-  animate(layer, [{ backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim() || 'rgba(0,0,0,.5)' }, { backgroundColor: 'transparent' }], { ms, fill: 'both' });
+  if (veil) animate(layer, [{ backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--overlay').trim() || 'rgba(0,0,0,.5)' }, { backgroundColor: 'transparent' }], { ms, fill: 'both' });
   animate(el, [{ transform: 'none', opacity: 1 }, to], { ms, fill: 'both' })?.finished.catch(() => {}).finally(() => layer.remove());
 }

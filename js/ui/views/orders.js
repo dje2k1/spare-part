@@ -11,6 +11,7 @@ import { cancelOrder, recallOrder } from '../../core/ops-orders.js';
 import { ORDER_STATUS } from '../../core/config.js';
 import { pageHead, segmented, chips, emptyState, voie } from '../components.js';
 import { alone } from '../buying.js';
+import { isWide } from '../wide.js';
 import { PAGE, moreButton } from '../more.js';
 import { openSheet, closeSheet, promptDialog, confirmDialog } from '../dialogs.js';
 import { printDocument } from '../print.js';
@@ -62,9 +63,11 @@ function renderAtelier(d) {
     pending: emptyState({ icon: 'truck', title: 'Aucune commande en cours', text: 'Créez une commande à partir des pièces à réapprovisionner.' }),
     past: emptyState({ icon: 'clock', title: 'Aucun historique' }),
   }[O.tab];
+  const wide = isWide(); // le bouton principal est dans la plaque, comme sur les autres écrans
+  const start = !can('order.request') ? '' : html`<a class="btn btn--primary ${wide ? 'btn--sm' : 'btn--block'}" href="#/order" data-testid="new-order">${icon('cart')}${draft ? `Panier en cours · ${plural(draft.lines.length, 'ligne')}` : 'Nouvelle commande'}</a>`;
   return html`<section>
-    ${pageHead({ title: 'Commandes', sub: d.name })}
-    ${can('order.request') ? html`<div class="pad pad--tight"><a class="btn btn--primary btn--block" href="#/order" data-testid="new-order">${icon('cart')}${draft ? `Panier en cours · ${plural(draft.lines.length, 'ligne')}` : 'Nouvelle commande'}</a></div>` : ''}
+    ${pageHead({ title: 'Commandes', sub: d.name, actions: wide ? start : '' })}
+    ${start && !wide ? html`<div class="pad pad--tight">${start}</div>` : ''}
     ${transfers ? html`<a class="banner banner--info banner--link" href="#/transfers">${icon('swap', 'i--sm')}<span class="banner__text">${plural(transfers, 'transfert')} d'un autre atelier à réceptionner</span>${icon('chevron', 'i--sm')}</a>` : ''}
     ${bought ? html`<a class="banner banner--info banner--link" href="#/purchases?tab=open">${icon('truck', 'i--sm')}<span class="banner__text">${plural(bought, 'livraison fournisseur attendue', 'livraisons fournisseurs attendues')}</span>${icon('chevron', 'i--sm')}</a>` : ''}
     <div class="pad">${segmented({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}</div>

@@ -1,5 +1,5 @@
 // Menu « Plus » : toutes les destinations (nav.js), regroupées par usage, et les réglages de cet appareil. L'accueil reste
-// réservé aux gestes quotidiens.
+// réservé aux gestes quotidiens. Grand écran : les destinations sont dans le rail, le menu ne garde que les réglages.
 import { html } from '../lib/text.js';
 import { icon, actions, val } from './dom.js';
 import { state, db, depot, prefs, applyTheme, run, lockout, syncEngine } from './state.js';
@@ -14,7 +14,8 @@ import { changeOwnPin } from '../core/ops.js';
 import { printerSheet, printerLabel } from './views/labels.js';
 import { avatar } from './components.js';
 import { familyOf } from './look.js';
-import { destinations } from './nav.js';
+import { destinationGroups } from './nav.js';
+import { isWide } from './wide.js';
 
 let installPrompt = null;
 export const setInstallPrompt = (e) => { installPrompt = e; };
@@ -26,8 +27,6 @@ const item = ({ to, icon: ic, label, badge }) => html`<button type="button" clas
 function menu() {
   const u = state.session.user;
   const d = depot();
-  const groups = new Map();
-  for (const x of destinations()) groups.set(x.group, [...(groups.get(x.group) ?? []), x]);
   const theme = prefs.get('theme', 'auto');
   const sound = prefs.get('sound', true);
   const sync = syncEngine()?.status();
@@ -38,7 +37,7 @@ function menu() {
       <button type="button" class="icon-btn" data-action="drawer.close" aria-label="Fermer le menu">${icon('x')}</button>
     </div>
     <div class="drawer__body">
-      ${[...groups].map(([title, list]) => html`<p class="menu-group eyebrow">${title}</p>${list.map(item)}`)}
+      ${isWide() ? '' : destinationGroups().map(([title, list]) => html`<p class="menu-group eyebrow">${title}</p>${list.map(item)}`)}
       <p class="menu-group eyebrow">Cet appareil</p>
       <button type="button" class="menu-item fam-teal" data-action="menu.printer">${icon('printer')}<span>Imprimante : ${printerLabel()}</span></button>
       <button type="button" class="menu-item fam-violet" data-action="menu.theme">${icon(THEMES[theme][1])}<span>${THEMES[theme][0]}</span></button>

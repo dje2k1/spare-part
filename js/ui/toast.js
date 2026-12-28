@@ -10,7 +10,7 @@ const MAX = 3;
  */
 export function dockToasts({ out = false } = {}) {
   const host = document.getElementById('toasts');
-  const home = (out ? null : ['modal', 'drawer', 'sheet'].map((id) => document.getElementById(id)).find((d) => d?.open)) ?? document.body;
+  const home = (out ? null : ['modal', 'drawer', 'sheet'].map((id) => document.getElementById(id)).find((d) => d?.matches(':modal'))) ?? document.body;
   if (!host || host.parentElement === home) return;
   const foot = home.querySelector(':scope > .drawer__foot'); // menu : au-dessus de « Se déconnecter », jamais dessus
   if (foot) foot.before(host); else home.append(host);

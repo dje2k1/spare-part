@@ -10,7 +10,7 @@ import { COLUMNS, guessColumns, rowsFor, catalogueColumns } from '../../core/ops
 import { locCode } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { segmented, terminus } from '../components.js';
-import { manySites, siteSelect } from '../site.js';
+import { manySites, asksSite, siteSelect } from '../site.js';
 import { exportTable, exportFormat, depotTag } from '../export.js';
 import { printStockReport } from '../print.js';
 import { presetLabels } from './labels.js';
@@ -140,7 +140,7 @@ const exportRow = (what, title, text) => html`<li><button type="button" class="r
 
 export function exportSection() {
   const d = depot();
-  return html`${manySites() ? html`<div class="pad pad--tight">${siteSelect()}</div>` : ''}
+  return html`${asksSite() ? html`<div class="pad pad--tight">${siteSelect()}</div>` : ''}
     <section><header class="section-head"><h3 class="eyebrow">Fichiers</h3></header>
       <div class="pad pad--tight">${segmented({ action: 'adm.export.format', value: exportFormat(), label: 'Format des exports', items: [{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }] })}</div>
       <ul class="list">${exportRow('stock', 'Stock du dépôt', `${d.name} : emplacements, quantités, seuils et valeur`)}

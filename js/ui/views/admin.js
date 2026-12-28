@@ -22,9 +22,9 @@ const size = (o) => Object.keys(o).length;
 // ── Sommaire ──
 /** Rubriques : `now` dit où l'on en est, `warn` ce qui demande une action ; `alone` : l'écran a son propre en-tête. */
 const SECTIONS = [
-  { key: 'users', group: 'Équipe et lieux', perm: 'user.manage', icon: 'users', title: 'Comptes', body: () => usersSection(),
+  { key: 'users', group: 'Équipe et lieux', perm: 'user.manage', icon: 'users', title: 'Comptes', body: () => usersSection(), actions: () => create('adm.user', 'Compte', 'Nouveau compte'),
     now: () => `${plural(size(db().users), 'personne')}, ${plural(Object.values(db().users).filter((u) => u.role === 'admin').length, 'administrateur')}` },
-  { key: 'depots', group: 'Équipe et lieux', perm: 'depot.manage', icon: 'store', title: 'Dépôts', body: () => depotsSection(),
+  { key: 'depots', group: 'Équipe et lieux', perm: 'depot.manage', icon: 'store', title: 'Dépôts', body: () => depotsSection(), actions: () => create('adm.depot', 'Dépôt', 'Nouveau dépôt'),
     now: () => Object.values(db().depots).map((d) => d.code || d.name).join(', ') },
   { key: 'locations', group: 'Équipe et lieux', perm: 'location.edit', icon: 'pin', title: 'Emplacements', body: placesSection, actions: placesActions,
     now: () => `${depot().name} : ${depotPlaces(db(), depot().id).length || 'aucun'}` },
@@ -36,6 +36,7 @@ const SECTIONS = [
     now: () => (state.serverMode ? 'Enregistrées sur le serveur' : db().meta.lastBackupAt ? `Sauvegarde ${fmtRelative(db().meta.lastBackupAt)}` : 'Aucune sauvegarde exportée'),
     warn: () => (db().meta.demo ? 'Données de démonstration' : !state.serverMode && backupState(db()).due ? 'Sauvegarde à refaire' : '') },
 ];
+const create = (action, label, title) => html`<button type="button" class="btn btn--primary btn--sm" data-action="${action}" data-id="" aria-label="${title}">${icon('plus', 'i--sm')}${label}</button>`;
 const allowed = () => SECTIONS.filter((s) => can(s.perm));
 const current = (r) => allowed().find((s) => s.key === r.params.get('s'));
 
@@ -77,8 +78,7 @@ function usersSection() {
   const list = all.filter((u) => !q || fold(`${u.name} ${ROLES[u.role].label}`).includes(q));
   const seen = lastSeen();
   const me = state.session.user.id;
-  return html`<div class="pad flex flex--wrap"><button type="button" class="btn btn--primary btn--sm" data-action="adm.user" data-id="">${icon('plus', 'i--sm')}Nouveau compte</button></div>
-    ${all.length >= FILTER_FROM ? html`<div class="searchbar">${icon('search')}<input class="input" type="search" placeholder="Nom ou rôle" aria-label="Rechercher un compte" value="${U.q}" data-input="adm.user.search"></div>` : ''}
+  return html`${all.length >= FILTER_FROM ? html`<div class="searchbar">${icon('search')}<input class="input" type="search" placeholder="Nom ou rôle" aria-label="Rechercher un compte" value="${U.q}" data-input="adm.user.search"></div>` : ''}
     ${list.length ? Object.values(db().depots).map((d) => {
       const here = list.filter((u) => u.depotId === d.id);
       return here.length ? html`<section data-key="${d.id}"><header class="section-head"><h3 class="eyebrow">${d.name}</h3></header><ul class="list">${here.map((u) => html`<li data-key="${u.id}"><button type="button" class="row" data-action="adm.user" data-id="${u.id}">${avatar(u.name)}
@@ -118,8 +118,7 @@ function randomPin(length) {
 function depotsSection() {
   const people = new Map();
   for (const u of Object.values(db().users)) people.set(u.depotId, (people.get(u.depotId) ?? 0) + 1);
-  return html`<div class="pad"><button type="button" class="btn btn--primary btn--sm" data-action="adm.depot" data-id="">${icon('plus', 'i--sm')}Nouveau dépôt</button></div>
-    <ul class="list">${Object.values(db().depots).map((d) => html`<li data-key="${d.id}"><button type="button" class="row" data-action="adm.depot" data-id="${d.id}"><span class="avatar ${depotHue(d)}">${icon(d.kind === 'central' ? 'store' : 'wrench')}</span>
+  return html`<ul class="list">${Object.values(db().depots).map((d) => html`<li data-key="${d.id}"><button type="button" class="row" data-action="adm.depot" data-id="${d.id}"><span class="avatar ${depotHue(d)}">${icon(d.kind === 'central' ? 'store' : 'wrench')}</span>
       <span class="row__body"><span class="row__title">${d.name}</span><span class="row__meta">${[d.location, d.code, plural(people.get(d.id) ?? 0, 'personne')].filter(Boolean).map((x) => html`<span class="nowrap">${x}</span>`)}</span></span>
       <span class="row__trail"><span class="row__qty num">${fmtInt(Object.values(db().stocks[d.id] ?? {}).reduce((s, v) => s + v, 0))}</span><span class="row__sub">unités</span></span></button></li>`)}</ul>`;
 }

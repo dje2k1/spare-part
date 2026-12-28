@@ -34,7 +34,7 @@ function render(r) {
       ${pageHead({ title: 'Articles', sub: `${plural(c.all, 'référence')} · ${depot().name}`,
         actions: can('article.create') ? html`<button type="button" class="btn btn--primary btn--sm" data-action="articles.new">${icon('plus', 'i--sm')}Pièce</button>` : '' })}
       <div class="sticky-tools">
-        <div class="searchbar">${icon('search')}<input class="input" type="search" id="articles-q" placeholder="Nom, code, famille, emplacement…" value="${A.q}" autocomplete="off" aria-label="Rechercher une pièce" data-input="articles.search"></div>
+        <div class="searchbar">${icon('search')}<input class="input" type="search" id="articles-q" placeholder="Nom, code, emplacement…" value="${A.q}" autocomplete="off" aria-label="Rechercher une pièce" data-input="articles.search"></div>
         ${chips({ action: 'articles.filter', value: A.filter, label: 'Filtrer', items: [{ value: 'all', label: 'Tous', count: c.all }, { value: 'alert', label: 'Alertes', count: c.alert }, { value: 'zero', label: 'Épuisés', count: c.zero }] })}
         <div class="toolbar">
           <select class="select select--plain" data-change="articles.family" aria-label="Famille"><option value="">Toutes les familles</option>${fams.map((x) => html`<option ${x === A.family ? 'selected' : ''}>${x}</option>`)}</select>

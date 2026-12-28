@@ -28,6 +28,10 @@ export function parseHash(hash = location.hash) {
 
 export const route = () => current ?? parseHash();
 
+let shownTo = () => {};
+/** Prévenu à chaque changement d'écran ou d'adresse (le rail des grands écrans y déplace son repère). */
+export const onScreen = (fn) => { shownTo = fn; };
+
 let lastHash = null;
 const depth = () => (Number.isInteger(history.state?.i) ? history.state.i : 0);
 /** Défilement de chaque écran quitté, par profondeur : « Retour » ramène là où l'on était. */
@@ -48,7 +52,10 @@ function go(hash, { replace = false } = {}) {
   render();
 }
 
-/** Lien touché : sa plaque voyage jusqu'à l'en-tête de l'écran suivant ; un onglet du bas ne donne pas de direction. */
+/** Navigation principale : barre du bas, ou rail des grands écrans. */
+const TABS = '.tabbar, .rail';
+
+/** Lien touché : sa plaque voyage jusqu'à l'en-tête de l'écran suivant ; un onglet ne donne pas de direction. */
 let origin = null;
 function onLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !state.session) return;
@@ -56,7 +63,7 @@ function onLink(e) {
   if (!a) return;
   e.preventDefault();
   const hash = a.getAttribute('href');
-  if (a.closest('.tabbar') && (hash === location.hash || (currentDef?.again && routes[parseHash(hash).name] === currentDef))) {
+  if (a.closest(TABS) && (hash === location.hash || (currentDef?.again && routes[parseHash(hash).name] === currentDef))) {
     window.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' });
     currentDef?.again?.();
     return;
@@ -152,10 +159,11 @@ function renderNow({ keepScroll }) {
   if (!update) {
     window.scrollTo(0, dir < 0 ? scrolls.get(shown) ?? 0 : 0);
     ((dir < 0 ? null : root.querySelector('[data-autofocus]')) ?? root).focus({ preventScroll: true });
-    const tab = origin?.closest('.tabbar') || !from;
+    const tab = origin?.closest(TABS) || !from;
     markEntering(root, land(root) ? 'fly' : tab ? 'tab' : dir < 0 ? 'back' : dir > 0 ? 'forward' : 'tab');
     watchMore(root);
     showPressed(root);
+    shownTo();
   }
   syncTopbar();
 }
@@ -183,6 +191,7 @@ function syncTopbar() {
   const hero = $('#view')?.querySelector('.page-head, .hero');
   const limit = bar.getBoundingClientRect().bottom + 4;
   bar.classList.toggle('is-scrolled', hero ? hero.getBoundingClientRect().bottom < limit + 24 : window.scrollY > 4);
+  bar.classList.toggle('is-over', window.scrollY > 4); // grand écran : barre neutre, un filet dès que la page passe dessous
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(syncTopbar); } }, { passive: true });
@@ -196,6 +205,7 @@ export function replaceHash(path) {
   history.replaceState(history.state, '', `#/${path}`);
   lastHash = location.hash;
   if (current) current = parseHash();
+  shownTo();
 }
 
 /** Retour d'un écran ; à défaut d'historique interne, retour à l'accueil. */

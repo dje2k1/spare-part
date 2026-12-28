@@ -27,7 +27,7 @@ body {
 h1, h2, h3, h4 { font-weight: 750; font-stretch: 92%; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 p { max-width: 68ch; text-wrap: pretty; }
 a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1.5px; }
-a:where(.tabbar__btn, .tabbar__fab, .btn, .icon-btn, .row, .kpi, .login__choice, .tile, .hstat, .today__item, .ligne, .lookup, .shortcut) { text-decoration: none; }
+a:where(.tabbar__btn, .tabbar__fab, .btn, .icon-btn, .row, .kpi, .login__choice, .tile, .hstat, .today__item, .ligne, .lookup, .shortcut, .topbar__search, .rail__sign, .rail__stop) { text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 img, svg, canvas { display: block; max-width: 100%; }
@@ -43,7 +43,7 @@ table { border-collapse: collapse; width: 100%; }
 :where(.tile, .scanner__start):focus-visible { outline-color: var(--f-on, #fff); }
 
 /* Mots recherchés, repérés dans les résultats */
-mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: color-mix(in srgb, var(--amber-fill) 45%, transparent); color: inherit; }
+mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: color-mix(in srgb, var(--amber-fill) 45%, transparent); color: var(--ink); }
 
 ::selection { background: var(--f, var(--brand-fill)); color: var(--f-on, #fff); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -96,5 +96,5 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
 .is-entering .enter, .is-entering .dash-card { animation: rise 260ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after, *::backdrop { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

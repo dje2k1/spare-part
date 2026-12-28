@@ -112,7 +112,7 @@ a.ligne:active { transform: scale(0.995); }
 .setup .today__item.is-done { min-height: 3.25rem; box-shadow: none; background: transparent; }
 .setup .today__item.is-done > .i:first-child { background: var(--green-fill); box-shadow: 0 0 0 3px var(--bg); }
 .setup .today__item.is-done strong { color: var(--ink-3); font-weight: 600; }
-.today__clear { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg); background: var(--green-bg); color: var(--green); font-size: var(--fs-md); font-weight: 600; }
+.today__clear { max-width: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg); background: var(--green-bg); color: var(--green); font-size: var(--fs-md); font-weight: 600; }
 .today__clear .i { box-sizing: content-box; padding: 0.4rem; border-radius: 50%; background: var(--green-fill); color: #fff; }
 .briefing__date { margin-bottom: var(--s3); }
 .briefing__date::first-letter { text-transform: uppercase; }
@@ -224,6 +224,9 @@ body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + 
 .levels__row.is-selected { background: var(--f-soft); }
 .levels__pick { display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; flex: none; }
 .levels__pick input { width: 1.375rem; height: 1.375rem; accent-color: var(--f); }
+/* La case qui les coche toutes, dans l'alignement des autres : une liste de seize cases se règle d'un appui */
+.levels__all { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) var(--s4) 0; padding-inline: var(--s4); font-weight: 650; cursor: pointer; }
+.levels__all > .num { margin-left: auto; font-weight: 400; }
 .row__body > .levels__vals { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); font-size: var(--fs-md); }
 .levels__src { font-size: var(--fs-xs); }
 .level-card { display: grid; gap: var(--s2); margin-top: var(--s3); font-size: var(--fs-sm); }
@@ -327,13 +330,14 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .count-card__ask strong { font-size: 2.5rem; font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; }
 .count-card__go { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .count-card__go .btn { min-height: 3.5rem; padding: 0 var(--s2); }
-.count-card__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); }
+.count-card__foot { max-width: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); }
 .gap { flex-wrap: wrap; }
 .gap > .row__body { flex: 1 1 14rem; }
 .gap__go { display: flex; gap: var(--s1); margin-left: auto; }
 
 /* ── Inventaire guidé : une pièce à la fois, les chiffres toujours au même endroit ── */
 .inv__progress { padding-top: var(--s4); }
+.inv__line > p { max-width: none; }
 .inv__line .btn { flex: none; margin: calc(var(--s2) * -1) calc(var(--s2) * -1) calc(var(--s2) * -1) 0; }
 .inv__draft { padding: 0; }
 .inv__hint { padding-top: var(--s2); font-size: var(--fs-sm); }
@@ -382,6 +386,7 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 @media (min-width: 40rem) {
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tile { min-height: 8.5rem; }
+  .tile__title { font-size: 1.25rem; } /* « Réceptionner » tient dans un quart de l'écran */
   .hero { padding-left: var(--s6); padding-right: var(--s6); }
   .hero__place { font-size: 3.5rem; }
 }

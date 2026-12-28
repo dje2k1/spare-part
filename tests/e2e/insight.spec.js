@@ -35,7 +35,9 @@ test('journal : les réparations ont leur filtre, un magasinier ne peut pas annu
   const others = page.locator('#journal-list .list > *', { hasText: 'Sophie Martin' });
   expect(await others.count()).toBeGreaterThan(0);
   await expect(others.getByRole('button', { name: 'Annuler' })).toHaveCount(0);
-  await page.locator('[data-action="journal.type"][data-value="job"]').click();
+  const jobs = page.locator('[data-action="journal.type"][data-value="job"]');
+  await jobs.click();
+  await expect(jobs).toHaveAttribute('aria-pressed', 'true'); // l'écran se met à jour juste après l'appui
   const metas = await page.locator('#journal-list .row__meta').allTextContents();
   expect(metas.length).toBeGreaterThan(0);
   for (const m of metas) expect(m).toMatch(/SAV-|VITRINE|n° \d/);

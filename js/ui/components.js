@@ -2,6 +2,7 @@
 import { html, fmtInt, fmtRelative, initials } from '../lib/text.js';
 import { isImageDataUrl } from '../lib/image.js';
 import { icon, cssVars } from './dom.js';
+import { state } from './state.js';
 import { hueClass, sectionIcon } from './look.js';
 import { MOVES } from '../core/config.js';
 import { locCode } from '../core/queries.js';
@@ -18,6 +19,12 @@ export function thumb(article, cls = '') {
 
 /** Pastille d'initiales d'une personne (teinte stable par nom). */
 export const avatar = (name, cls = '') => html`<span class="avatar ${hueClass(name)} ${cls}">${initials(name)}</span>`;
+
+/** « Atelier Paris – Maroquinerie » → ['Atelier Paris', 'Maroquinerie'] : une plaque porte le lieu, puis le métier. */
+export function splitName(name) {
+  const m = /^(.+?)\s+[–—-]\s+(.+)$/.exec(name);
+  return m ? [m[1], m[2]] : [name, ''];
+}
 
 const STATUS = { zero: ['pill--zero', 'Épuisé'], low: ['pill--low', 'Alerte'] };
 export const statusPill = (status) => (STATUS[status] ? html`<span class="pill ${STATUS[status][0]}">${STATUS[status][1]}</span>` : '');
@@ -36,7 +43,7 @@ export function hit(text, q) {
 export function articleRow({ article, qty, status, locs, min = article.threshold }, { action = 'article.open', extra = '', q = '' } = {}) {
   const qtyCls = status === 'zero' ? 'row__qty--zero' : status === 'low' ? 'row__qty--low' : '';
   return html`
-    <button type="button" class="row" data-key="${article.ean}" data-action="${action}" data-ean="${article.ean}">
+    <button type="button" class="row" data-key="${article.ean}" data-action="${action}" data-ean="${article.ean}" ${article.ean === state.shown ? html`aria-current="true"` : ''}>
       <span class="row__lead">${thumb(article)}</span>
       <span class="row__body">
         <span class="row__title">${hit(article.name, q)} ${statusPill(status)}</span>

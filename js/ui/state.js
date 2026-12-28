@@ -25,7 +25,8 @@ export const lockout = createLockout({ storage, key: KEYS.lock });
  *         online:boolean, serverMode:boolean}}
  * `serverMode` : l'application est servie par le serveur de synchronisation (sinon : autonome, données locales).
  */
-export const state = { session: null, online: typeof navigator === 'undefined' ? true : navigator.onLine, serverMode: false };
+/** `shown` : pièce dont la fiche est ouverte à côté de l'écran (repérée dans les listes). */
+export const state = { session: null, shown: null, online: typeof navigator === 'undefined' ? true : navigator.onLine, serverMode: false };
 
 export const db = () => store.db;
 export const depot = () => store.db.depots[state.session.depotId];

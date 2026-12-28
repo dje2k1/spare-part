@@ -9,7 +9,7 @@ import { placeStats, locCode } from '../../core/queries.js';
 import { LIMITS } from '../../core/config.js';
 import { chips, emptyState } from '../components.js';
 import { PAGE, moreButton } from '../more.js';
-import { manySites, siteSelect } from '../site.js';
+import { asksSite, siteSelect } from '../site.js';
 import { openSheet, closeSheet, refreshSheet, confirmDialog } from '../dialogs.js';
 import { printLabels } from '../print.js';
 import { doneWithUndo } from '../quick.js';
@@ -43,7 +43,7 @@ export function placesSection() {
   const racks = new Map();
   for (const p of rows.slice(0, P.limit)) racks.set(p.loc.rack, [...(racks.get(p.loc.rack) ?? []), p]);
   return html`
-    <div class="pad stack stack--sm">${manySites() ? siteSelect() : ''}
+    <div class="pad stack stack--sm">${asksSite() ? siteSelect() : ''}
       <div class="flex tools"><button type="button" class="btn btn--primary btn--sm" data-action="adm.loc.series">${icon('layers', 'i--sm')}Créer une série</button>
         <button type="button" class="btn btn--secondary btn--sm" data-action="adm.loc" data-id="">${icon('plus', 'i--sm')}Un emplacement</button></div></div>
     ${all.length > 8 ? html`<div class="searchbar">${icon('search')}<input class="input" type="search" placeholder="Code ou description" aria-label="Rechercher un emplacement" value="${P.q}" data-input="adm.loc.search"></div>` : ''}
@@ -134,7 +134,7 @@ export function initPlaces() {
     },
     'adm.loc.labels': () => { const d = depot(); printLabels(shown().map(({ loc }) => ({ kind: 'location', loc, depot: d }))); },
     // Série
-    'adm.loc.series'() { S = nextSeries(); openSheet({ view: seriesView, onClose: () => { S = null; } }); },
+    'adm.loc.series': () => openSheet({ view: seriesView, enter: () => { S = nextSeries(); }, onClose: () => { S = null; } }),
     'adm.serie.first': (el) => setLevel(el, () => ({ first: el.value.toUpperCase() })),
     'adm.serie.count': (el) => setLevel(el, () => ({ count: clamp(Math.floor(Number(el.value)) || 1, 1, 100) })),
     'adm.serie.step': (el) => setLevel(el, (l) => ({ count: clamp(l.count + Number(el.dataset.delta), 1, 100) })),

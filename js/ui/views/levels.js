@@ -3,7 +3,7 @@
 // de service. Ce qui mérite d'être changé est déjà coché : un appui l'applique, un autre l'annule.
 // Calcul détaillé dans core/planning.js (proposeLevel).
 import { html, fmtInt, plural } from '../../lib/text.js';
-import { icon, actions } from '../dom.js';
+import { $, icon, actions } from '../dom.js';
 import { PAGE, moreButton } from '../more.js';
 import { db, depot, run, cached } from '../state.js';
 import { levelProposals, measuredLeadDays } from '../../core/planning.js';
@@ -26,6 +26,7 @@ const same = (r) => r.current.min === r.proposed.min && r.current.max === r.prop
 
 function list() {
   const r = rows();
+  if (!r.length && V.q) return emptyState({ icon: 'search', title: 'Aucune pièce trouvée', text: V.filter === 'changed' ? 'Aucun seuil à revoir à ce nom. Cherchez aussi dans « Toutes les pièces ».' : 'Seules les pièces déjà sorties du stock ont une proposition.' });
   if (!r.length) return emptyState({ icon: 'check', title: V.filter === 'changed' ? 'Aucun seuil à revoir' : 'Aucune consommation observée', text: V.filter === 'changed' ? 'Les seuils actuels correspondent à la consommation réelle.' : 'Les propositions apparaissent dès que des pièces sortent du stock.' });
   return html`<ul class="list levels list--long" data-flip>${r.slice(0, V.limit).map((x) => {
     const sel = picked(x);
@@ -47,6 +48,7 @@ function render() {
   const s = db().meta.settings;
   const lead = direct() ? `délai fournisseur (fiche fournisseur, sinon ${s.leadDaysSupplier} j)` : `délai de livraison de l'entrepôt (${measuredLeadDays(db(), d.id) ?? s.leadDaysInternal} j${measuredLeadDays(db(), d.id) ? ', mesuré' : ', réglage'})`;
   const changed = proposals({ changedOnly: true, q: '' }).length, n = chosen().length;
+  const shown = rows();
   return html`<section>
     ${pageHead({ title: 'Seuils intelligents', sub: d.name })}
     <div class="pad stack">
@@ -56,14 +58,17 @@ function render() {
         <p class="muted">Réglages modifiables par un administrateur (Administration → Réglages).</p></details>
       ${segmented({ action: 'lv.filter', value: V.filter, label: 'Filtre', items: [{ value: 'changed', label: 'À revoir', badge: changed || '' }, { value: 'all', label: 'Toutes les pièces' }] })}
       <div class="searchbar searchbar--flat">${icon('search')}<input class="input" type="search" placeholder="Rechercher une pièce" value="${V.q}" aria-label="Rechercher une pièce" data-input="lv.search"></div>
-      <div class="flex flex--between"><button type="button" class="btn btn--text" data-action="lv.all" data-on="1">Tout cocher</button><button type="button" class="btn btn--text" data-action="lv.all" data-on="">Tout décocher</button></div>
     </div>
+    ${shown.length > 1 ? html`<label class="levels__all"><span class="levels__pick"><input type="checkbox" id="levels-all" data-change="lv.all" ${shown.every(picked) ? 'checked' : ''}></span><span>Tout cocher</span><span class="muted num">${plural(shown.length, 'pièce')}</span></label>` : ''}
     ${list()}
     ${n ? html`<div class="sticky-action"><button type="button" class="btn btn--primary btn--block" id="levels-apply" data-action="lv.apply">${icon('check')}<span>Appliquer ${plural(n, 'seuil')}</span></button></div>` : ''}
   </section>`;
 }
 
-export const levelsRoute = { title: 'Seuils intelligents', back: true, perm: 'levels.manage', render };
+/** La case du haut a trois états : tout, rien, ou une partie (un trait), que seul le script peut poser. */
+const mount = () => { const all = $('#levels-all'); if (all) all.indeterminate = !all.checked && rows().some(picked); };
+
+export const levelsRoute = { title: 'Seuils intelligents', back: true, perm: 'levels.manage', render, mount };
 
 export function initLevels() {
   let timer = null;
@@ -72,7 +77,7 @@ export function initLevels() {
     'lv.more': () => { V.limit += PAGE; refresh(); },
     'lv.search': (el) => { clearTimeout(timer); timer = setTimeout(() => { V.q = el.value.trim(); V.limit = PAGE; refresh(); }, 150); },
     'lv.toggle': (el) => { V.picks.set(el.dataset.ean, el.checked); refresh(); },
-    'lv.all': (el) => { for (const r of rows()) V.picks.set(r.article.ean, el.dataset.on === '1'); refresh(); },
+    'lv.all': (el) => { for (const r of rows()) V.picks.set(r.article.ean, el.checked); refresh(); },
     'lv.apply'() {
       const list = chosen(), depotId = depot().id;
       if (!list.length) return;

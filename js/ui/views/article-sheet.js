@@ -5,7 +5,7 @@ import { columnChart } from '../../lib/charts.js';
 import { nextInternalEan } from '../../lib/ean.js';
 import { shrink, isImageDataUrl } from '../../lib/image.js';
 import { icon, actions, val } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
+import { state, db, depot, can, run, cached } from '../state.js';
 import { setLevels } from '../../core/ops-orders.js';
 import { linkEquivalent, unlinkEquivalent } from '../../core/ops-work.js';
 import { alternatives, jobsWaitingFor, jobName, kitsWith } from '../../core/work.js';
@@ -14,8 +14,10 @@ import { proposeLevel, daysLeft, usageStats } from '../../core/planning.js';
 import { upsertArticle, deleteArticle, adjustStock, setArticleLocation, removeArticleLocation } from '../../core/ops.js';
 import { stockOf, articleLocations, locCode, families, depotLocationCodes, statusIn, levelOf, incomingQty, movements } from '../../core/queries.js';
 import { thumb, statusPill, movementRow, locBadge, segmented, emptyState } from '../components.js';
-import { openSheet, closeSheet, refreshSheet, confirmDialog } from '../dialogs.js';
-import { navigate } from '../router.js';
+import { openSheet, closeSheet, refreshSheet, isBeside, confirmDialog } from '../dialogs.js';
+import { navigate, refresh } from '../router.js';
+import { hasRoom } from '../wide.js';
+import { typing } from '../keys.js';
 import { printLabels } from '../print.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
@@ -195,15 +197,34 @@ const view = () => ({ title: SH.isNew ? 'Nouvelle pièce' : db().articles[SH.ean
  * Ouvre la fiche d'une pièce, ou le formulaire de création si `ean` est null.
  * @param {string|null} ean @param {'stock'|'form'|'locs'|'history'} [tab] @param {{ean?:string, name?:string}} [draft] valeurs proposées à la création
  */
-export function openArticle(ean, tab = 'stock', draft = {}) {
-  Object.assign(SH, { isNew: !ean, ean, tab, photo: undefined, draft, linking: false });
+export function openArticle(ean, tab = isBeside() && SH.ean && ean ? SH.tab : 'stock', draft = {}) { // d'une pièce à l'autre, l'onglet reste
   if (ean) remember(ean);
-  openSheet({ view, onClose: () => { resetPicker('alt'); Object.assign(SH, { ean: null, photo: undefined, isNew: false, linking: false }); } });
+  openSheet({
+    view,
+    enter() { Object.assign(SH, { isNew: !ean, ean, tab, photo: undefined, draft, linking: false }); state.shown = hasRoom() ? ean : null; },
+    onClose() { resetPicker('alt'); Object.assign(SH, { ean: null, photo: undefined, isNew: false, linking: false }); state.shown = null; if (hasRoom()) refresh(); },
+  });
+  if (hasRoom()) refresh(); // la ligne ouverte est repérée dans la liste
+}
+
+/** Fiche ouverte à côté d'une liste : les flèches passent à la pièce précédente ou suivante. */
+function onArrow(e) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !SH.ean || !isBeside() || typing(e.target)) return;
+  const rows = [...document.querySelectorAll('#view [data-action="article.open"][data-ean]')];
+  const at = rows.indexOf(document.activeElement);
+  const next = rows[(at < 0 ? rows.findIndex((el) => el.dataset.ean === SH.ean) : at) + step];
+  if (!next) return;
+  e.preventDefault();
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: 'nearest' });
+  openArticle(next.dataset.ean);
 }
 
 const reopen = () => refreshSheet();
 
 export function initArticleSheet() {
+  document.addEventListener('keydown', onArrow);
   readouts({ 'art.usage'(i) {
     const { series } = usageStats(db(), depot().id, SH.ean);
     return i < series.length ? { title: `Semaine du ${fmtDate(monday(i, series.length))}`, rows: [[fmtInt(series[i]), series[i] > 1 ? 'sorties' : 'sortie']] } : null;

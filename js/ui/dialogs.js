@@ -3,12 +3,16 @@
 //
 // Historique : l'ouverture d'une feuille ajoute une entrée d'historique ; le bouton « Retour » du
 // téléphone la ferme au lieu de quitter l'écran en cours.
+//
+// Grands écrans : la feuille arrive par la droite. S'il y a la place (wide.js), elle s'ouvre à côté de l'écran, sans le
+// bloquer ni toucher à l'historique : la ligne suivante de la liste s'y affiche d'un clic.
 import { html } from '../lib/text.js';
 import { $, setHtml, icon, actions, whenReleased } from './dom.js';
 import { patchHtml } from './patch.js';
 import { animate, ghostOut } from './motion.js';
 import { dockToasts } from './toast.js';
 import { keypadHtml, dotsHtml, bindKeypad } from './keypad.js';
+import { isWide, hasRoom, onWidth } from './wide.js';
 
 const sheet = () => $('#sheet');
 const modal = () => $('#modal');
@@ -19,6 +23,7 @@ let sheetOnClose = null;
 let sheetClosing = [];
 let sheetGen = 0; // incrémenté à chaque ouverture : un délai de fermeture ne vise que SA feuille
 let sheetView = null; // feuille « vivante » : la fonction qui décrit son contenu
+let turning = false; // la feuille passe de « à côté » à « par-dessus » (ou l'inverse) sans se fermer pour l'application
 
 // ── Feuille ──
 /** Remplace le contenu d'une fenêtre ; un message qui s'y trouvait survit au changement. */
@@ -41,10 +46,13 @@ const sheetHtml = ({ title, body, foot }) => html`
  * alors les données pendant qu'elle est ouverte (refreshSheet), sans perdre ni défilement ni saisie.
  * @param {{title?:string, body?:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml,
  *          view?:() => {title:string, body:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml},
- *          mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void}} opt
+ *          enter?:()=>void, mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void}} opt
+ *   `enter` prépare l'état de la feuille, une fois la précédente rangée (elle peut être remplacée sans être refermée).
  */
-export function openSheet({ view = null, mount, onClose, ...content }) {
+export function openSheet({ view = null, enter, mount, onClose, ...content }) {
   const dlg = sheet();
+  if (dlg.open) { const left = sheetOnClose; sheetOnClose = null; left?.(); }
+  enter?.();
   fill(dlg, sheetHtml(view ? view() : content));
   sheetView = view;
   sheetOnClose = onClose ?? null;
@@ -52,13 +60,42 @@ export function openSheet({ view = null, mount, onClose, ...content }) {
   dlg.style.removeProperty('--drag');
   if (!dlg.open) {
     dlg.classList.remove('is-full');
-    dlg.showModal();
-    history.pushState({ sheet: true, i: history.state?.i ?? 0 }, ''); // même profondeur que l'écran qui la porte
-    sheetPushed = true;
-  }
+    show(dlg);
+  } else if (isBeside()) $('#route-announcer').textContent = dlg.querySelector('.sheet__title').textContent; // le contenu change, le focus reste dans la liste
   dlg.querySelector('.sheet__body')?.scrollTo?.(0, 0);
   dockToasts();
   mount?.(dlg);
+}
+
+/** La fiche est ouverte à côté de l'écran, qui reste utilisable. */
+export const isBeside = () => sheet().open && !sheet().matches(':modal');
+
+function show(dlg) {
+  const view = $('#view'), was = view.getBoundingClientRect();
+  const beside = hasRoom();
+  if (beside) dlg.show(); else dlg.showModal();
+  document.body.classList.toggle('has-panel', beside);
+  if (beside) follow(view, was);
+  else if (!sheetPushed) {
+    history.pushState({ sheet: true, i: history.state?.i ?? 0 }, ''); // même profondeur que l'écran qui la porte
+    sheetPushed = true;
+  }
+}
+
+/** L'écran fait place au panneau (ou reprend la sienne) : il glisse au lieu de sauter. */
+function follow(view, was) {
+  const dx = was.left - view.getBoundingClientRect().left;
+  if (Math.abs(dx) > 1) animate(view, [{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { ms: 220 });
+}
+
+/** Fenêtre redimensionnée, tablette tournée : la fiche ouverte change de place, son contenu et la saisie en cours restent. */
+function turn() {
+  const dlg = sheet();
+  if (!dlg.open || isBeside() === hasRoom()) return;
+  turning = true;
+  dlg.close();
+  show(dlg);
+  dockToasts();
 }
 
 /** Met à jour la feuille ouverte si elle sait se décrire (`view`). */
@@ -86,6 +123,7 @@ export function closeSheet() {
 export const isSheetOpen = () => sheet().open;
 
 function afterSheetClosed() {
+  if (turning) { turning = false; return; }
   sheet().style.removeProperty('--drag');
   sheet().style.removeProperty('height');
   if (sheetPushed) { sheetPushed = false; if (history.state?.sheet) history.back(); }
@@ -96,16 +134,16 @@ function afterSheetClosed() {
 }
 
 /** Ferme une fenêtre : elle l'est tout de suite pour l'application ; à l'écran, son image finit de sortir. */
-const EXIT = {
-  sheet: { transform: 'translateY(100%)', opacity: 1 },
-  drawer: { transform: 'translateX(100%)', opacity: 1 },
-  modal: { transform: 'scale(0.97)', opacity: 0 },
-};
+const DOWN = { transform: 'translateY(100%)', opacity: 1 }, RIGHT = { transform: 'translateX(100%)', opacity: 1 }, FADE = { transform: 'scale(0.97)', opacity: 0 };
+const exit = (id) => (id === 'modal' ? FADE : id === 'sheet' ? (isWide() ? RIGHT : DOWN) : isWide() ? FADE : RIGHT); // le menu d'un grand écran est une plaque posée sur le rail
 function shut(dlg, value) {
   if (!dlg.open) return;
   dockToasts({ out: true });
-  ghostOut(dlg, EXIT[dlg.id], { ms: dlg.id === 'modal' ? 140 : 200 });
+  const beside = dlg.id === 'sheet' && isBeside(), to = exit(dlg.id);
+  ghostOut(dlg, to, { ms: to === FADE ? 140 : 200, veil: !beside });
+  const view = $('#view'), was = view.getBoundingClientRect();
   dlg.close(value);
+  if (beside) { document.body.classList.remove('has-panel'); follow(view, was); }
   dockToasts();
 }
 
@@ -128,7 +166,7 @@ function bindSheetDrag(dlg) {
     if (from !== to) animate(dlg, [{ height: `${from}px` }, { height: `${to}px` }], { ms: 240 });
   };
   dlg.addEventListener('pointerdown', (e) => {
-    if (!dlg.open || e.button > 0 || !zone(e.target)) return;
+    if (!dlg.open || isWide() || e.button > 0 || !zone(e.target)) return;
     const el = e.target.closest('.sheet__grab, .sheet__head');
     g = { id: e.pointerId, y: e.clientY, t: e.timeStamp, dy: 0, h: dlg.offsetHeight, max: window.innerHeight - 8, full: dlg.classList.contains('is-full'), grab: el.classList.contains('sheet__grab') };
     el.setPointerCapture?.(e.pointerId); // capture sur la zone, pas sur la feuille : un simple appui n'est pas un clic d'arrière-plan
@@ -291,8 +329,15 @@ export function initDialogs() {
   bindSheetDrag(sheet());
   // Clic sur l'arrière-plan = fermeture
   for (const dlg of [sheet(), drawer()]) {
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) (dlg === sheet() ? closeSheet() : closeDrawer()); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg && !isBeside()) (dlg === sheet() ? closeSheet() : closeDrawer()); });
   }
+  // Fiche à côté de l'écran : le navigateur ne la ferme pas lui-même avec Échap
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !isBeside() || document.querySelector('dialog:modal')) return;
+    e.preventDefault(); // la recherche en cours reste écrite
+    closeSheet();
+  });
+  onWidth(turn);
   modal().addEventListener('click', (e) => { if (e.target === modal()) shut(modal()); });
   for (const dlg of [sheet(), modal(), drawer()]) dlg.addEventListener('close', () => dockToasts()); // fermée par Échap
   // Retour système : ferme la feuille ouverte

@@ -12,9 +12,10 @@ import { atelierOrders, centralQueue, purchaseOverview, elapsed, orderLabel } fr
 import { setupSteps } from '../../core/setup.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
 import { navigate, refresh } from '../router.js';
-import { manySites, siteSelect } from '../site.js';
+import { asksSite, siteSelect } from '../site.js';
 import { direct, alone } from '../buying.js';
-import { ligne } from '../components.js';
+import { ligne, splitName } from '../components.js';
+import { isWide } from '../wide.js';
 import { listenWedge } from '../codebar.js';
 import { openArticle } from './article-sheet.js';
 import { openBriefing, todo } from '../briefing.js';
@@ -68,12 +69,6 @@ function heroStats(d, now) {
     <a class="hstat ${k.alerts ? 'is-alert' : ''}" href="#/articles?f=alert"><strong class="hstat__value num">${fmtInt(k.alerts)}</strong><span class="hstat__label">${k.alerts > 1 ? 'Alertes' : 'Alerte'}</span></a>
     <a class="hstat" href="#/${third.to}"><strong class="hstat__value num">${fmtInt(third.value)}</strong><span class="hstat__label">${third.label}</span></a>
   </div>`;
-}
-
-/** « Atelier Paris – Maroquinerie » → ['Atelier Paris', 'Maroquinerie'] : la plaque porte le lieu, puis le métier. */
-function splitName(name) {
-  const m = /^(.+?)\s+[–—-]\s+(.+)$/.exec(name);
-  return m ? [m[1], m[2]] : [name, ''];
 }
 
 /**
@@ -131,8 +126,8 @@ function render() {
   const u = state.session.user;
   const now = new Date();
   const jobs = todo();
-  const plates = cached('tiles', tiles);
-  const multi = manySites();
+  const plates = cached('tiles', tiles), room = isWide() ? 7 : 3; // tâches du jour affichées d'emblée
+  const multi = asksSite();
   const hello = now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   const [place, trade] = splitName(d.name);
   const kind = DEPOT_KINDS[d.kind]?.label ?? 'Atelier';
@@ -171,8 +166,8 @@ function render() {
 
       <section class="today" aria-labelledby="today-title">
         <header class="today__head"><h3 id="today-title">Aujourd'hui</h3>
-          ${jobs.length > 3 ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${jobs.length})</button>` : ''}</header>
-        ${jobs.length ? html`<ul class="today__list">${jobs.slice(0, 3).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
+          ${jobs.length > room ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${jobs.length})</button>` : ''}</header>
+        ${jobs.length ? html`<ul class="today__list">${jobs.slice(0, room).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
             ${icon(t.icon, 'i--sm')}<span class="grow"><strong>${t.title}</strong>${t.text ? html`<span class="today__text">${t.text}</span>` : ''}</span>${icon('chevron', 'i--sm')}</a></li>`)}</ul>`
           : html`<p class="today__clear">${icon('check', 'i--sm')} Rien d'urgent : tout est à jour.</p>`}
       </section>

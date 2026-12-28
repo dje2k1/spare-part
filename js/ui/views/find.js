@@ -74,7 +74,7 @@ const ROWS = {
   job({ doc }) {
     const view = cached('open-jobs', () => openJobs(db(), depot().id)).find((v) => v.job.id === doc.id) ?? { job: doc.item, state: doc.item.status };
     return html`<a class="row row--compact" data-key="${doc.id}" href="#/job/${doc.id}">${disc('wrench', 'rose')}
-      <span class="row__body"><span class="row__title">${hit(doc.title, F.q)} ${jobPill(view)}</span><span class="row__meta">${doc.item.title ? hit(doc.item.title, F.q) : plural(doc.item.lines.length, 'pièce prévue', 'pièces prévues')}</span></span>${go()}</a>`;
+      <span class="row__body"><span class="row__title">${hit(doc.title, F.q)} ${jobPill(view)}</span><span class="row__meta">${doc.item.title ? html`<span>${hit(doc.item.title, F.q)}</span>` : plural(doc.item.lines.length, 'pièce prévue', 'pièces prévues')}</span></span>${go()}</a>`;
   },
   kit({ doc }) {
     const s = kitState(db(), depot().id, doc.item);
@@ -198,7 +198,7 @@ function openCode(code) {
 
 /** Flèches : d'un résultat à l'autre ; Échap : efface, puis quitte. */
 function onKey(e) {
-  if (e.isComposing || document.querySelector('dialog[open]')) return;
+  if (e.isComposing || e.defaultPrevented || document.querySelector('dialog:modal')) return;
   if (e.key === 'Escape') { e.preventDefault(); if (F.q) fill(''); else back(); return; }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   const stops = [$('#find-q'), ...$$('#find-results .row:not([disabled]), #find-results .try')].filter(Boolean);

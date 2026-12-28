@@ -17,7 +17,7 @@ const ALL = [
   ['Stock', 'articles', 'box', 'Articles et stock', always, 'catalogue pièce liste'],
   ['Stock', 'scan/in', 'in', 'Entrée de stock', () => can('move'), 'ranger recevoir ajouter'],
   ['Stock', 'scan/out', 'out', 'Sortie de stock', () => can('move'), 'prélever consommer casse'],
-  ['Stock', 'transfers', 'swap', 'Transferts entre dépôts', always, 'envoyer recevoir atelier', () => incomingParcels(db(), depot().id)],
+  ['Stock', 'transfers', 'swap', 'Transferts', always, 'envoyer recevoir entre dépôts atelier colis', () => incomingParcels(db(), depot().id)],
   ['Stock', 'plan', 'map', 'Plan des emplacements', always, 'rack rayonnage étagère case'],
   ['Stock', 'inventory', 'clipboard', 'Inventaire guidé', () => can('inventory'), 'comptage complet signature'],
   ['Stock', 'labels', 'tag', 'Étiquettes', () => can('labels'), 'imprimer code-barres imprimante'],
@@ -29,13 +29,20 @@ const ALL = [
   ['Pilotage', 'dashboard', 'chart', 'Tableau de bord', always, 'statistiques indicateurs valeur graphique'],
   ['Pilotage', 'reports', 'file', 'Rapport hebdomadaire', () => can('reports'), 'semaine imprimer bilan'],
   ['Pilotage', 'journal', 'clock', () => (can('audit.view') ? 'Journal et audit' : 'Historique'), always, 'mouvements passé qui quand'],
-  ['Pilotage', 'photo', 'sparkles', 'Analyser un produit (photo)', () => can('article.edit'), 'pièces identifier reconnaître image'],
+  ['Pilotage', 'photo', 'sparkles', 'Analyser un produit', () => can('article.edit'), 'photo pièces identifier reconnaître image'],
   ['Gestion', 'admin', 'settings', 'Administration', () => can('import'), 'paramètres comptes sauvegarde import export dépôts'],
 ];
 
 /** Destinations ouvertes à la personne : [{ group, to, icon, label, words, badge }] */
 export const destinations = () => cached('nav', () => ALL.filter(([, , , , visible]) => visible())
   .map(([group, to, icon, label, , words, badge]) => ({ group, to, icon, label: typeof label === 'function' ? label() : label, words, badge: badge?.() ?? 0 })));
+
+/** Les mêmes, par groupe : [[groupe, [destination…]]…] (menu « Plus », rail). */
+export const destinationGroups = () => cached('nav-groups', () => {
+  const groups = new Map();
+  for (const x of destinations()) groups.set(x.group, [...(groups.get(x.group) ?? []), x]);
+  return [...groups];
+});
 
 /** Index des écrans pour la recherche. */
 export const screenIndex = () => cached('nav-index', () => buildIndex(destinations().map((d) => ({ id: d.to, kind: 'screen', title: d.label, item: d, fields: [[d.label, 0.9], [d.words, 0.55]] }))));

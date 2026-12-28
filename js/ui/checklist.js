@@ -86,9 +86,10 @@ export function checkView({ rows, done, left, units }) {
   return html`<div class="job__progress">${voie(done, rows.length, `${done} lignes sur ${rows.length}`)}<p><strong class="num"><span data-flap>${fmtInt(done)}</span> / ${fmtInt(rows.length)}</strong> ${rows.length > 1 ? 'lignes' : 'ligne'}</p></div>
     <div class="pad stack station__now">${codeBar({ id: 'check-q', placeholder: words.scan, submit: 'check.find', camera: 'check.camera' })}
       ${cur ? card(cur, left) : html`<p class="today__clear" data-testid="check-all">${icon('check')}<span>${words.all} · ${plural(units, 'pièce')}</span></p>`}</div>
+    ${next.length || past.length ? html`<div class="tour__lists">
     ${next.length ? html`<section data-key="next"><header class="section-head"><h3 class="eyebrow">${words.next}</h3>${C.conf.stay && left > 1 ? html`<button type="button" class="btn btn--text" data-action="check.all">Tout est conforme</button>` : ''}</header>
       <ul class="list list--long" data-flip>${next.map(row)}</ul></section>` : ''}
-    ${past.length ? html`<section data-key="past"><header class="section-head"><h3 class="eyebrow">${words.past}</h3></header><ul class="list list--long" data-flip>${past.map(row)}</ul></section>` : ''}`;
+    ${past.length ? html`<section data-key="past"><header class="section-head"><h3 class="eyebrow">${words.past}</h3></header><ul class="list list--long" data-flip>${past.map(row)}</ul></section>` : ''}</div>` : ''}`;
 }
 
 const lineOf = (ean) => checkStatus().rows.find((l) => l.ean === ean);

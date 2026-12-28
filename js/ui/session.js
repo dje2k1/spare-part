@@ -14,6 +14,7 @@ import { alone } from './buying.js';
 import { maybeShowBriefing } from './briefing.js';
 import { toast } from './toast.js';
 import { serverLogout, paint as paintSync } from './sync-ui.js';
+import { paintRail } from './rail.js';
 
 let lastActivity = Date.now();
 let idleTimer = null;
@@ -78,6 +79,7 @@ export function endSession(message = '', { replaceDb = null, userId = null, forg
   stopRouter();
   closeTransient();
   disarmIdle();
+  badge(0);
   $('#app').hidden = true;
   history.replaceState(null, '', location.pathname + location.search);
   onLogout(message, { userId });
@@ -105,10 +107,20 @@ export function updateChrome() {
   const count = $('#orders-count');
   count.hidden = n === 0;
   count.textContent = String(n);
+  badge(n);
   count.setAttribute('aria-label', central ? `${plural(n, 'commande')} à préparer` : solo ? `${plural(n, 'livraison')} en retard ou à réceptionner` : `${plural(n, 'livraison')} à réceptionner`);
   $('#net-dot').hidden = state.online || state.serverMode; // mode serveur : le bouton de synchronisation indique l'état
   if (state.serverMode) paintSync();
+  paintRail();
   updateBanners();
+}
+
+let badged = null;
+/** Même nombre sur l'icône de l'application installée (ordinateur ; iPhone et iPad si les notifications sont permises). */
+function badge(n) {
+  if (n === badged || !navigator.setAppBadge) return;
+  badged = n;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => { /* application non installée, ou refus */ });
 }
 
 const banners = new Map();

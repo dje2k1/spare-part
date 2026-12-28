@@ -220,7 +220,13 @@ test('seuils intelligents : ce qui change est déjà coché, un appui applique, 
   await expect(toastText(page).last()).toContainText('rétablis');
   expect(await levels()).toEqual(before);
   await page.getByRole('button', { name: 'Toutes les pièces' }).click();
-  await page.getByRole('button', { name: 'Tout décocher' }).click();
+  const every = page.getByRole('checkbox', { name: /^Tout cocher/ });
+  await expect(every).toBeVisible();
+  expect(await every.evaluate((el) => [el.checked, el.indeterminate])).toEqual([false, true]); // une partie seulement
+  await every.check();
+  await expect(page.locator('.levels__row input:not(:checked)')).toHaveCount(0);
+  await every.uncheck();
+  await expect(page.locator('.levels__row input:checked')).toHaveCount(0);
   await expect(page.locator('#levels-apply')).toHaveCount(0); // rien de coché : pas de bouton inutile
 });
 

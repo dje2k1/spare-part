@@ -94,7 +94,7 @@ function renderList(r) {
   return html`<section>
     ${pageHead({ title: 'Commandes fournisseurs', sub: d.name, actions: can('supplier.manage') ? html`<a class="btn btn--secondary btn--sm" href="#/suppliers">${icon('store', 'i--sm')}Fournisseurs</a>` : '' })}
     ${chips({ action: 'pu.tab', value: PU.tab, items, label: 'Commandes fournisseurs' })}
-    ${PU.tab === 'buy' && n ? html`<div class="pad stack" data-flip>${sugg.map(supplierCard)}
+    ${PU.tab === 'buy' && n ? html`<div class="pad stack buys" data-flip>${sugg.map(supplierCard)}
         <button type="button" class="btn btn--ghost btn--sm" data-key="export" data-action="pu.shortlist">${icon('download', 'i--sm')}Toute la liste (${exportLabel()})</button></div>`
       : list.length ? html`<ul class="list ${PU.tab === 'past' ? 'list--long' : ''}" data-key="${PU.tab}">${list.map(orderRow)}</ul>${PU.tab === 'past' ? moreButton('pu.more', list.length, ov.past.length) : ''}`
         : emptyState(empty)}</section>`;

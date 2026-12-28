@@ -30,7 +30,7 @@ const PAIRS = [
   ...['ink', 'ink-2', 'ink-3'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, TEXT])),
   ['on-ink', 'ink', TEXT],
   ...['red', 'green', 'amber', 'blue'].flatMap((s) => [[s, 'bg', TEXT], [s, 'surface', TEXT], [s, `${s}-bg`, TEXT]]),
-  ['control', 'bg', UI], ['control', 'surface', UI],
+  ['control', 'bg', UI], ['control', 'surface', UI], ['ink', 'tab', TEXT],
 ];
 
 for (const [name, tokens] of [['clair', light], ['sombre', darkAuto]]) {
@@ -40,6 +40,10 @@ for (const [name, tokens] of [['clair', light], ['sombre', darkAuto]]) {
     assert.deepEqual(fails, []);
   });
 }
+
+test('sélecteur : la case choisie se détache de son creux dans les deux thèmes', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) assert.ok(ratio(t.tab, t['bg-sunken']) >= 1.25, `${name} : ${ratio(t.tab, t['bg-sunken']).toFixed(2)}`);
+});
 
 test('thème sombre : le mode automatique et le mode forcé portent exactement les mêmes valeurs', () => {
   assert.ok(Object.keys(darkAuto).length >= 18, 'jetons sombres introuvables');

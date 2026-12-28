@@ -13,7 +13,7 @@ import { verifyPin, can as roleCan } from '../../core/auth.js';
 import { KEYS, LIMITS, ROLES } from '../../core/config.js';
 import { pageHead, emptyState, thumb, voie, kpi, terminus } from '../components.js';
 import { pinDialog, confirmDialog } from '../dialogs.js';
-import { manySites, siteSelect } from '../site.js';
+import { asksSite, siteSelect } from '../site.js';
 import { navigate, refresh } from '../router.js';
 import { feedback, haptic } from '../feedback.js';
 import { toast } from '../toast.js';
@@ -76,7 +76,7 @@ function setupView() {
   ];
   return html`<section>${pageHead({ title: 'Inventaire guidé', sub: depot().name })}
     <div class="pad stack">
-      ${manySites() ? html`<label class="field"><span class="field__label">Dépôt à compter</span>${siteSelect()}</label>` : ''}
+      ${asksSite() ? html`<label class="field"><span class="field__label">Dépôt à compter</span>${siteSelect()}</label>` : ''}
       ${all.length ? html`<div class="field"><span class="field__label">Que comptez-vous ?</span>
         <div class="list choices" role="radiogroup" aria-label="Que comptez-vous ?">${scopes.map(([v, title, hint, count]) => html`<label class="row row--check" data-key="${v}"><input type="radio" name="scope" value="${v}" data-change="inv.scope" ${v === I.scope ? 'checked' : ''}><span class="row__body"><span class="row__title">${title}</span><span class="row__meta">${hint}</span></span><span class="row__qty num">${count === null ? '' : fmtInt(count)}</span></label>`)}</div>
         ${I.scope === 'rack' ? html`<div class="chips chips--wrap" role="group" aria-label="Racks à compter">${racks.map((r) => html`<button type="button" class="chip" data-key="${r}" data-action="inv.rack" data-value="${r}" aria-pressed="${String(I.racks.has(r))}">${r}<span class="chip__count">${fmtInt(all.filter((x) => x.locs.some((l) => l.rack === r)).length)}</span></button>`)}</div>` : ''}</div>
@@ -136,8 +136,8 @@ function countView() {
       <div class="flex inv__line"><p class="grow"><strong class="num" data-testid="inv-progress"><span data-flap>${fmtInt(done)}</span> / ${fmtInt(total)}</strong> ${total > 1 ? 'comptées' : 'comptée'}${I.scope === 'rack' ? html`<span class="inv__zone"> · ${zone('rack', I.racks)}</span>` : ''}</p>
         <button type="button" class="btn btn--text" data-action="inv.prev" ${I.at ? '' : 'disabled'}>${icon('back', 'i--sm')}Précédente</button></div></div>
     <div class="pad station__now" id="inv-card">${card()}</div>
-    ${lines('ahead', 'Ensuite', todo, I.ahead)}${lines('behind', 'Comptées', past, I.behind)}
-    ${done && todo.length && !I.review ? html`<div class="pad center" data-key="stop"><button type="button" class="btn btn--secondary" data-action="inv.stop">M'arrêter là et voir le résultat</button></div>` : ''}
+    <div class="inv__lists">${lines('ahead', 'Ensuite', todo, I.ahead)}${lines('behind', 'Comptées', past, I.behind)}
+      ${done && todo.length && !I.review ? html`<div class="pad center" data-key="stop"><button type="button" class="btn btn--secondary" data-action="inv.stop">M'arrêter là et voir le résultat</button></div>` : ''}</div>
     <div class="sticky-action job__go"><button type="button" class="btn btn--secondary" data-action="inv.skip">Passer</button><button type="button" class="btn btn--primary" data-action="inv.next" id="inv-go">${goLabel()}</button></div></section>`;
 }
 
