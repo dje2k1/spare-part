@@ -11,7 +11,7 @@ test('première visite : accueil d\'installation, démo, connexion en 3 temps', 
   await page.locator('[data-action="login.user"]', { hasText: 'Administrateur' }).click();
   for (const d of '1234') await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
-  await expect(page.getByTestId('version-pill')).toHaveText(/Version 3/);
+  await expect(page.getByTestId('version-pill')).toHaveText('Version 4.0');
 });
 
 test('accueil magasinier : recherche, 4 tuiles avec compteurs, « Aujourd\'hui », briefing du jour', async ({ page }) => {

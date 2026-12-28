@@ -321,6 +321,44 @@ for (const scheme of ['light', 'dark']) {
 test.describe('application rouverte sans réseau', () => {
   test.use({ serviceWorkers: 'allow' });
 
+  /** Copie locale telle qu'elle est dans le navigateur : version de l'instantané, événements qui le suivent. */
+  const localCopy = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('mode-stock', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const s = req.result.transaction('replica', 'readonly').objectStore('replica'), main = s.get('main'), keys = s.getAllKeys();
+      keys.onsuccess = () => { req.result.close(); resolve({ id: main.result?.id, v: main.result?.v, events: keys.result.filter(Array.isArray) }); };
+    };
+  }));
+
+  test('mouvement d\'un collègue gardé sur l\'appareil sans réécrire toute la base ; visible après réouverture hors ligne', async ({ page, context, srv }) => {
+    await connect(page, srv, JULIE);
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 15_000 }).toBe('activated');
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await connect(page, srv, JULIE);
+    await expect(page.locator('#sync-btn')).toHaveAttribute('data-state', 'ok');
+    const part = stockedArticle(srv.app.store.db, 'Paris', 3), was = serverStock(srv, 'DEP-01', part.ean);
+    await expect.poll(async () => (await localCopy(page)).id).toBeTruthy();
+    const before = await localCopy(page);
+    // Sophie, sur un autre appareil du même atelier
+    const sophie = srv.client(), me = await sophie.login('Sophie Martin', '2345');
+    const r = await sophie.post('/api/ops', { userId: me.user.id, since: 0, ops: [{ opId: 'collegue000001', name: 'moveStock', params: { ean: part.ean, type: 'out', qty: 1 }, depotId: me.depotId, at: new Date().toISOString() }] });
+    expect(r.json.results[0].status).toBe('ok');
+    const last = srv.app.store.version;
+    await expect.poll(async () => (await localCopy(page)).events.at(-1)?.[1]).toBe(last);
+    const after = await localCopy(page);
+    expect([after.id, after.v]).toEqual([before.id, before.v]); // l'instantané n'a pas bougé
+    expect(after.events.every(([id]) => id === before.id)).toBe(true);
+
+    await context.setOffline(true);
+    await cutServer(srv);
+    await page.reload();
+    await connect(page, srv, JULIE);
+    await expect(page.locator('#sync-btn')).toHaveAttribute('data-state', 'offline');
+    expect(await shownStock(page, part.ean)).toBe(was - 1);
+  });
+
   test('déverrouillage sur l\'appareil, saisie conservée après rechargement, envoyée au retour du réseau', async ({ page, context, srv }) => {
     await connect(page, srv, JULIE);
     await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 15_000 }).toBe('activated');

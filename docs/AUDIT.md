@@ -258,6 +258,10 @@ Causes : chaque saisie réécrivait toute la base (✅ instantané et journal de
 l'écran (✅ seules les différences sont appliquées, le curseur et le défilement restent) ; les mêmes calculs étaient refaits
 par l'accueil, le menu et les écrans (✅ partagés tant que rien ne change).
 
+En mode serveur, l'écran se figeait en plus 160 à 280 ms, une à deux secondes après **chaque mouvement d'un collègue** :
+l'appareil recopiait toute sa base locale. ✅ Il n'écrit plus que l'événement reçu ; aucun figement de plus de 50 ms ne reste
+sur le même essai.
+
 ### Nouvelles surfaces, et comment elles sont bornées
 
 * **Reconnaissance par photo** : partent la photo et, pour chaque pièce, sa désignation, sa famille et sa référence — ni
@@ -290,7 +294,8 @@ version 4.0 refusera une base faite par une version plus récente. Retour en arr
 ### Vérifications
 
 * Tests contrôlés en remettant le défaut : les 14 tests de sécurité de la passe 5, la recherche, la reconnaissance par photo,
-  Face ID, les fichiers glissés ou collés, l'ordre des quantités saisies au scan, la mise à jour à la première visite.
+  Face ID, les fichiers glissés ou collés, l'ordre des quantités saisies au scan, la mise à jour à la première visite, la
+  copie locale du mode serveur, la conversion et le refus d'une base d'une autre version.
 * Mise en page contrôlée sur tous les écrans, de 320 à 1 920 px, pour un atelier et pour un entrepôt ; accessibilité
   axe-core en clair et en sombre.
 * ⚠️ Non vérifié sur matériel réel : Face ID et empreinte (authentificateur virtuel de Chromium), Safari sur iPhone, douchettes,

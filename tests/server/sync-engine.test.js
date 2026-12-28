@@ -2,7 +2,7 @@
 // redémarrage de l'application, conflit entre sites, réponse perdue, session expirée, contrôle d'intégrité.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSyncEngine } from '../../js/core/sync-engine.js';
+import { createSyncEngine, KEPT_EVENTS } from '../../js/core/sync-engine.js';
 import { KEYS } from '../../js/core/config.js';
 import { stateHash } from '../../js/core/recorder.js';
 import { startApp, depotByCode } from './helpers.js';
@@ -12,9 +12,18 @@ let srv;
 before(async () => { srv = await startApp(); });
 after(async () => { await srv?.stop(); });
 
+/** Comme IndexedDB (js/ui/idb.js) : un instantané et les événements qui le suivent, refusés s'il a été remplacé. */
 function memoryReplica() {
-  let data = null;
-  return { load: async () => (data ? structuredClone(data) : null), save: (s) => { data = structuredClone(s); }, get data() { return data; } };
+  let data = null, events = [];
+  const calls = { save: 0, append: 0 };
+  return {
+    load: async () => (data ? structuredClone({ ...data, events }) : null),
+    save: (s) => { calls.save++; data = structuredClone(s); events = []; },
+    append: async (id, list) => { calls.append++; if (data?.id !== id) return false; events.push(...structuredClone(list)); return true; },
+    calls,
+    get data() { return data; },
+    get events() { return events; },
+  };
 }
 
 /** Un « appareil » : stockage local, copie locale, client HTTP avec cookie, réseau coupable. */
@@ -173,6 +182,81 @@ test('réponse perdue puis instantané : l\'opération déjà intégrée n\'est 
   a.engine.loadSnapshot((await a.c.get('/api/snapshot')).json);
   assert.equal(a.engine.status().pending, 0, 'retirée de la file grâce à la liste des opérations intégrées');
   assert.equal(stockOf(a.engine.db, a.me.depotId, ean), was + 2);
+});
+
+// ── Copie locale : un instantané, puis les seuls événements reçus ──
+const someStock = (d, min = 4) => Object.keys(d.engine.db.stocks[d.me.depotId]).find((k) => d.engine.db.stocks[d.me.depotId][k] >= min);
+
+test('copie locale : seuls les événements reçus sont écrits ; rouverte hors ligne, elle est à jour, saisie en attente comprise', async () => {
+  const a = await device('Sophie Martin', '2345'), b = await device('Marc Dubois', '3456');
+  await a.engine.resync();
+  await b.engine.resync();
+  assert.deepEqual(a.replica.calls, { save: 1, append: 0 }, 'première connexion : un instantané');
+  const ean = someStock(a), was = stockOf(a.engine.db, a.me.depotId, ean), lyon = stockOf(a.engine.db, b.me.depotId, ean);
+  a.run('moveStock', { type: 'out', ean, qty: 1 });
+  await a.engine.flush(); // confirmée par le serveur
+  b.run('moveStock', { type: 'in', ean, qty: 7 });
+  await b.engine.flush();
+  a.net.offline = true;
+  a.run('moveStock', { type: 'out', ean, qty: 2 }); // en attente
+  a.net.offline = false;
+  await a.engine.resync(); // le mouvement de Marc arrive, celui de Sophie n'est pas encore parti
+  a.engine.persist();
+  a.engine.persist();
+  assert.deepEqual(a.replica.calls, { save: 1, append: 1 }, 'toute la base n\'est pas réécrite, et rien l\'est deux fois');
+  assert.deepEqual(a.replica.events.map((ev) => ev.v), [a.engine.version - 1, a.engine.version]);
+  // Rouverte sans réseau
+  const again = await device(null, null, { storage: a.storage, replica: a.replica, http: a.c });
+  again.net.offline = true;
+  assert.equal(again.engine.version, a.engine.version);
+  assert.equal(stockOf(again.engine.db, b.me.depotId, ean), lyon + 7, 'mouvement d\'un collègue');
+  assert.equal(stockOf(again.engine.db, a.me.depotId, ean), was - 3, 'le sien, confirmé, et celui qui attend');
+  // Le réseau revient : la suite se prolonge, sans nouvel instantané, et l'état est exactement celui du serveur
+  again.net.offline = false;
+  again.engine.setSession(a.me.user.id);
+  await again.engine.flush();
+  again.engine.persist();
+  assert.deepEqual(a.replica.calls, { save: 1, append: 2 });
+  assert.equal(await again.engine.verify(), true);
+  const third = await device(null, null, { storage: a.storage, replica: a.replica, http: a.c });
+  assert.equal(stateHash(third.engine.db), confirmedHash());
+});
+
+test('copie locale remplacée par un autre onglet : le premier refait la sienne, aucun événement n\'est rattaché à la mauvaise base', async () => {
+  const a = await device('Sophie Martin', '2345');
+  await a.engine.resync();
+  const b = await device(null, null, { storage: a.storage, replica: a.replica, http: a.c }); // second onglet du même appareil
+  b.engine.loadSnapshot((await a.c.get('/api/snapshot')).json);
+  const ean = someStock(a);
+  a.run('moveStock', { type: 'out', ean, qty: 1 });
+  await a.engine.flush();
+  a.engine.persist();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(a.replica.events, [], 'refusés : ils ne prolongent pas cette copie');
+  a.engine.persist();
+  assert.equal(a.replica.calls.save, 3, 'nouvel instantané');
+  const again = await device(null, null, { storage: a.storage, replica: a.replica, http: a.c });
+  assert.equal(stateHash(again.engine.db), confirmedHash());
+});
+
+test('copie locale : nouvel instantané quand la suite est longue et que l\'écran est caché, ou quand il y manque un événement', async () => {
+  const a = await device('Sophie Martin', '2345');
+  await a.engine.resync();
+  const empty = (n) => Array.from({ length: n }, (_, i) => ({ v: a.engine.version + 1 + i, patch: {} }));
+  a.engine.applyEvents(empty(KEPT_EVENTS.quiet));
+  a.engine.persist();
+  assert.deepEqual(a.replica.calls, { save: 1, append: 1 });
+  a.engine.applyEvents(empty(1));
+  a.engine.persist();
+  assert.deepEqual([a.replica.calls.save, a.replica.events.length, a.replica.data.v], [2, 0, a.engine.version]);
+  // Un événement manque (stockage abîmé) : la suite n'est pas appliquée, et n'est plus prolongée
+  a.engine.applyEvents(empty(3));
+  a.engine.persist();
+  a.replica.events.splice(1, 1);
+  const again = await device(null, null, { storage: a.storage, replica: a.replica, http: a.c });
+  assert.equal(again.engine.version, a.engine.version - 2);
+  again.engine.persist();
+  assert.deepEqual([a.replica.calls.save, a.replica.data.v], [3, again.engine.version]);
 });
 
 test('file partagée entre comptes : seules les opérations du compte connecté partent', async () => {

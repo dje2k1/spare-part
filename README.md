@@ -144,14 +144,14 @@ serveur).
   WCAG, cohérence PWA (empreinte du cache), règles statiques (syntaxe, imports manquants ou inutiles, `innerHTML`, styles et
   gestionnaires en ligne, ARIA), **montée en charge** (3 000 pièces, 1 200 commandes : chaque écran sous budget),
   bibliothèques embarquées identiques aux paquets npm, durcissement du déploiement (Compose, Caddy, image).
-* **Serveur** (84, contre le vrai serveur) : journal (doublons, refus sans effet, identité imposée, reprise après arrêt
+* **Serveur** (87, contre le vrai serveur) : journal (doublons, refus sans effet, identité imposée, reprise après arrêt
   brutal et ligne tronquée, journal corrompu refusé, archivage, base d'une autre version convertie ou refusée), API (code d'accès, verrouillage, cookie, CSRF, jetons forgés,
   révocation, sauvegarde et restauration, fichiers non servis), temps réel (SSE, `Last-Event-ID`), **moteur de
   synchronisation** (deux appareils, hors ligne avec redémarrage, conflit entre sites, réponse perdue, session expirée,
   divergence détectée et corrigée, envois découpés selon leur poids), inventaire validé par un autre compte, Face ID et
   empreinte (défi à usage unique, clé retirée, PIN changé), relais IA (API Anthropic simulée, quota, erreurs), **sécurité**
   (les 14 tests de la version 3.3, chacun vérifié en réintroduisant la faille qu'il vise).
-* **Bout en bout** (224, Chromium) : tous les écrans et parcours, sur téléphone (390 px), tablette et ordinateur ; douchette
+* **Bout en bout** (225, Chromium) : tous les écrans et parcours, sur téléphone (390 px), tablette et ordinateur ; douchette
   (y compris dans un champ), scan en lot, réparations, inventaire, commandes, fichiers glissés et collés, clavier, sécurité,
   hors-ligne, mise à jour du service worker, accessibilité axe-core (WCAG 2.1 A/AA, clair et sombre) ; **mode serveur** avec un
   vrai serveur par test : temps réel entre deux navigateurs, saisie hors ligne puis envoi, conflit signalé, compte supprimé,

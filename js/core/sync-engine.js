@@ -24,6 +24,10 @@ const BATCH = 100;
 const MAX_BYTES = SYNC_BYTES - 4096; // le reste de la requête (compte, version) doit tenir aussi
 const MAX_CONFIRMED = 5000;
 const MAX_REJECTED = 50;
+/** Événements gardés à la suite de l'instantané local. Au-delà de `quiet`, un nouveau est fait quand personne ne regarde l'écran ; au-delà de `max`, tout de suite. */
+export const KEPT_EVENTS = { quiet: 200, max: 3000 };
+/** Délai avant d'enregistrer des événements ; et avant de refaire un instantané perdu (place insuffisante) ou remplacé par un autre onglet, qui s'en charge peut-être. */
+const SAVE_MS = 250, REDO_MS = 60_000;
 
 /** Une opération telle qu'elle part au serveur, et son poids en octets. */
 const wire = (e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at });
@@ -67,8 +71,9 @@ export function describeOp(entry, db) {
  * @param {{get:(path:string)=>Promise<{status:number,json:any}>, post:(path:string, body:any)=>Promise<{status:number,json:any}>}} deps.api
  *        rejette (Error) en cas d'erreur réseau
  * @param {Storage} deps.storage   file d'attente et refus (synchrone)
- * @param {{load:()=>Promise<any>, save:(state:object)=>Promise<void>|void}} deps.replica  copie locale de l'état confirmé
- *        (`save` doit copier l'objet de façon synchrone, comme IndexedDB)
+ * @param {{load:()=>Promise<any>, save:(state:object)=>Promise<void>|void, append:(id:string, events:object[])=>Promise<boolean>}} deps.replica
+ *        copie locale de l'état confirmé : un instantané (`save` doit copier l'objet de façon synchrone, comme IndexedDB) et
+ *        les événements qui le suivent (`append` ; false : cet instantané n'est plus là)
  */
 export function createSyncEngine({ api, storage, replica, now = () => new Date(), log = console, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let db = null; // base affichée (objet unique, modifié sur place)
@@ -87,6 +92,9 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   let retryDelay = 0;
   let maxBytes = MAX_BYTES; // réduit si un intermédiaire (proxy) refuse des requêtes de cette taille
   let persistTimer = null;
+  let base = ''; // instantané local que prolongent les événements ('' : le prochain enregistrement en refait un)
+  let unsaved = []; // événements appliqués, pas encore enregistrés
+  let kept = 0; // événements enregistrés à la suite de cet instantané
   let chain = Promise.resolve(); // rattrapages sérialisés
   const subs = new Set();
   const emit = (type, detail) => subs.forEach((fn) => { try { fn(type, detail); } catch (e) { log.error?.(e); } });
@@ -132,16 +140,32 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   }
 
   // ── Copie locale de l'état confirmé (IndexedDB) ──
-  function persistNow() {
+  // Recopier toute la base à chaque mouvement d'un collègue figerait l'écran (0,16 s sur un téléphone, pour 3 000 pièces) :
+  // seuls les événements reçus sont écrits, à la suite d'un instantané refait de loin en loin.
+  const lost = (e) => { base = ''; log.warn?.('copie locale non enregistrée', e); };
+  function saveAll() {
+    const id = uid();
+    undoAll();
+    try {
+      Promise.resolve(replica.save({ id, v, db, ops: [...confirmed].slice(-2000), savedAt: now().toISOString() })).catch((e) => { if (base === id) lost(e); });
+    } finally { redoAll(); }
+    base = id;
+    unsaved = [];
+    kept = 0;
+  }
+  /** `quiet` : l'application passe en arrière-plan, le bon moment pour un travail plus long. */
+  function persistNow({ quiet = false } = {}) {
     clearTimer(persistTimer);
     persistTimer = null;
     if (!db || v < 0) return;
-    undoAll();
-    try {
-      Promise.resolve(replica.save({ v, db, ops: [...confirmed].slice(-2000), savedAt: now().toISOString() })).catch((e) => log.warn?.('copie locale non enregistrée', e));
-    } finally { redoAll(); }
+    if (!base || kept + unsaved.length > (quiet ? KEPT_EVENTS.quiet : KEPT_EVENTS.max)) { saveAll(); return; }
+    if (!unsaved.length) return;
+    const id = base, events = unsaved;
+    unsaved = [];
+    kept += events.length;
+    Promise.resolve(replica.append(id, events)).then((ok) => { if (!ok && base === id) { base = ''; persistSoon(); } }, (e) => { if (base === id) { lost(e); persistSoon(); } });
   }
-  const persistSoon = () => { if (!persistTimer) persistTimer = setTimer(persistNow, 1500); };
+  const persistSoon = () => { if (!persistTimer) persistTimer = setTimer(persistNow, base ? SAVE_MS : REDO_MS); };
 
   // ── Réception de l'état du serveur ──
   function loadSnapshot(snap) {
@@ -154,8 +178,15 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     prune();
     redoAll();
     lastSync = now();
+    base = '';
     persistNow();
     emit('changed', { reset: true });
+  }
+
+  function integrate(ev) {
+    applyPatch(db, ev.patch ?? {}, { keepLog: REPLICA_LOGS });
+    v = ev.v;
+    if (ev.opId) confirm(ev.opId);
   }
 
   /** Applique des événements consécutifs. @returns false s'il manque des événements (rattrapage nécessaire). */
@@ -167,9 +198,8 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     rebase(() => {
       for (const ev of fresh) {
         if (ev.v !== v + 1) { complete = false; break; }
-        applyPatch(db, ev.patch ?? {}, { keepLog: REPLICA_LOGS });
-        v = ev.v;
-        if (ev.opId) confirm(ev.opId);
+        integrate(ev);
+        if (base) unsaved.push({ v, opId: ev.opId, patch: ev.patch });
       }
     });
     lastSync = now();
@@ -319,6 +349,9 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
         db = saved.db;
         v = completeDb(db) ? -1 : saved.v; // copie d'une version antérieure : utilisable hors ligne, relue en entier au premier contact
         for (const id of saved.ops ?? []) confirm(id);
+        const events = v < 0 ? [] : saved.events ?? [];
+        for (const ev of events) { if (ev.v !== v + 1) break; integrate(ev); kept++; }
+        base = v >= 0 && kept === events.length ? saved.id ?? '' : ''; // une suite interrompue ne se prolonge pas
         prune();
         redoAll();
       }
@@ -376,7 +409,8 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     describe: (e) => describeOp(e, db),
     /** Refus vus par l'utilisateur. */
     acknowledgeRejected() { try { storage.removeItem(KEYS.syncRejected); } catch { /* ignoré */ } status(); },
-    persist: persistNow,
+    /** L'application passe en arrière-plan ou se ferme : ce qui n'est pas encore enregistré l'est maintenant. */
+    persist: () => persistNow({ quiet: true }),
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     /** Arrêt (tests) : minuteries annulées. */
     stop() { clearTimer(retryTimer); clearTimer(persistTimer); clearTimer(kickTimer); retryTimer = persistTimer = kickTimer = null; },

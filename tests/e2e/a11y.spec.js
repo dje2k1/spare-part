@@ -74,7 +74,11 @@ for (const scheme of ['light', 'dark']) {
         late.sentAt = new Date(Date.now() - 60 * 86_400_000).toISOString();
         Object.assign(part, { status: 'partial' });
         part.lines[0].received = part.lines[0].qty;
-        for (const a of Object.values(d.articles).slice(0, 4)) { a.supplierId = ''; for (const id of Object.keys(d.depots)) if (a.ean in (d.stocks[id] ?? {})) d.stocks[id][a.ean] = 0; }
+        // Quatre ruptures chez un fournisseur connu, quatre sans fournisseur : la démonstration seule n'en a pas à toute heure
+        for (const [i, a] of Object.values(d.articles).slice(0, 8).entries()) {
+          if (i < 4) a.supplierId = '';
+          for (const stock of Object.values(d.stocks)) if (a.ean in stock) stock[a.ean] = 0;
+        }
       }) });
       for (const hash of ['#/home', '#/purchases?tab=open', '#/purchases?tab=buy', '#/suppliers', '#/reports']) { await go(page, hash); await page.waitForTimeout(250); await audit(page, hash); }
       await page.goBack(); // fournisseurs
