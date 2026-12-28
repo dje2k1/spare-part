@@ -5,6 +5,7 @@
 // téléphone la ferme au lieu de quitter l'écran en cours.
 import { html } from '../lib/text.js';
 import { $, setHtml, icon, actions } from './dom.js';
+import { animate, ghostOut } from './motion.js';
 import { keypadHtml, dotsHtml, bindKeypad } from './keypad.js';
 
 const sheet = () => $('#sheet');
@@ -35,8 +36,9 @@ export function openSheet({ title, body, foot, mount, onClose }) {
   sheetGen++;
   dlg.style.removeProperty('--drag');
   if (!dlg.open) {
+    dlg.classList.remove('is-full');
     dlg.showModal();
-    history.pushState({ sheet: true }, '');
+    history.pushState({ sheet: true, i: history.state?.i ?? 0 }, ''); // même profondeur que l'écran qui la porte
     sheetPushed = true;
   }
   dlg.querySelector('.sheet__body')?.scrollTo?.(0, 0);
@@ -50,15 +52,16 @@ export function closeSheet() {
   const gen = sheetGen;
   return new Promise((resolve) => {
     sheetClosing.push(resolve);
-    if (sheetPushed && history.state?.sheet) history.back(); else dlg.close();
+    if (sheetPushed && history.state?.sheet) history.back(); else shut(dlg);
     // Filet de sécurité si l'événement « popstate » n'arrive pas — sans jamais fermer une feuille rouverte entre-temps
-    setTimeout(() => { if (dlg.open && gen === sheetGen) dlg.close(); }, 400);
+    setTimeout(() => { if (dlg.open && gen === sheetGen) shut(dlg); }, 400);
   });
 }
 export const isSheetOpen = () => sheet().open;
 
 function afterSheetClosed() {
   sheet().style.removeProperty('--drag');
+  sheet().style.removeProperty('height');
   if (sheetPushed) { sheetPushed = false; if (history.state?.sheet) history.back(); }
   const cb = sheetOnClose; sheetOnClose = null;
   cb?.();
@@ -66,36 +69,60 @@ function afterSheetClosed() {
   waiting.forEach((r) => r());
 }
 
+/** Ferme une fenêtre : elle l'est tout de suite pour l'application ; à l'écran, son image finit de sortir. */
+const EXIT = {
+  sheet: { transform: 'translateY(100%)', opacity: 1 },
+  drawer: { transform: 'translateX(100%)', opacity: 1 },
+  modal: { transform: 'scale(0.97)', opacity: 0 },
+};
+function shut(dlg, value) {
+  if (!dlg.open) return;
+  ghostOut(dlg, EXIT[dlg.id], { ms: dlg.id === 'modal' ? 140 : 200 });
+  dlg.close(value);
+}
+
 /**
- * Geste sur la feuille : la poignée ou l'en-tête (hors boutons) suivent le doigt vers le bas. Relâchée au-delà du
- * seuil (30 % de la hauteur, 160 px au plus) ou d'un mouvement vif, la feuille glisse hors de l'écran et se ferme ;
- * sinon elle revient en place. Le corps, lui, reste libre de défiler.
+ * Geste sur la feuille, par la poignée ou l'en-tête (hors boutons) — le corps, lui, reste libre de défiler.
+ *   vers le haut : la feuille grandit sous le doigt, jusqu'à tout l'écran ;
+ *   vers le bas  : elle suit le doigt ; relâchée assez bas ou d'un geste vif, une feuille agrandie reprend sa taille,
+ *                  une feuille à sa taille se ferme ;
+ *   simple appui sur la poignée : agrandit ou réduit.
  */
 function bindSheetDrag(dlg) {
   let g = null;
   const zone = (t) => t instanceof Element && t.closest('.sheet__grab, .sheet__head') && !t.closest('button, a, input, select, textarea, label');
+  /** Pleine hauteur ou hauteur du contenu, depuis la hauteur laissée par le doigt. */
+  const snap = (full) => {
+    const from = dlg.offsetHeight;
+    dlg.style.removeProperty('height');
+    dlg.classList.toggle('is-full', full);
+    const to = dlg.offsetHeight;
+    if (from !== to) animate(dlg, [{ height: `${from}px` }, { height: `${to}px` }], { ms: 240 });
+  };
   dlg.addEventListener('pointerdown', (e) => {
     if (!dlg.open || e.button > 0 || !zone(e.target)) return;
     const el = e.target.closest('.sheet__grab, .sheet__head');
-    g = { id: e.pointerId, y: e.clientY, t: e.timeStamp, dy: 0, h: dlg.offsetHeight };
+    g = { id: e.pointerId, y: e.clientY, t: e.timeStamp, dy: 0, h: dlg.offsetHeight, max: window.innerHeight - 8, full: dlg.classList.contains('is-full'), grab: el.classList.contains('sheet__grab') };
     el.setPointerCapture?.(e.pointerId); // capture sur la zone, pas sur la feuille : un simple appui n'est pas un clic d'arrière-plan
     dlg.classList.add('is-dragging');
   });
   dlg.addEventListener('pointermove', (e) => {
     if (!g || e.pointerId !== g.id) return;
-    g.dy = Math.max(0, e.clientY - g.y);
-    dlg.style.setProperty('--drag', `${g.dy}px`);
+    g.dy = e.clientY - g.y;
+    if (g.dy < 0 && !g.full) { dlg.style.height = `${Math.min(g.max, g.h - g.dy)}px`; dlg.style.removeProperty('--drag'); } // grandit
+    else { dlg.style.removeProperty('height'); dlg.style.setProperty('--drag', `${Math.max(0, g.dy)}px`); }
   });
   const end = (e) => {
     if (!g || e.pointerId !== g.id) return;
-    const { dy, h, t } = g;
+    const { dy, h, t, full, grab } = g;
     g = null;
     dlg.classList.remove('is-dragging');
-    const flick = dy > 40 && dy / Math.max(1, e.timeStamp - t) > 0.6; // > 0,6 px/ms
-    if (e.type === 'pointerup' && (dy > Math.min(160, h * 0.3) || flick)) {
-      const gen = sheetGen;
-      dlg.style.setProperty('--drag', `${h + 24}px`); // sort de l'écran, puis se ferme
-      setTimeout(() => { if (gen === sheetGen) closeSheet(); }, 200);
+    const speed = Math.abs(dy) / Math.max(1, e.timeStamp - t); // px/ms
+    const done = e.type === 'pointerup';
+    if (dy < 0 && !full) { snap(done && (dy < -48 || (dy < -16 && speed > 0.4))); return; }
+    if (done && Math.abs(dy) < 4 && grab) { dlg.style.removeProperty('--drag'); snap(!full); return; }
+    if (done && (dy > Math.min(160, h * 0.3) || (dy > 40 && speed > 0.6))) {
+      if (full) { dlg.style.removeProperty('--drag'); snap(false); } else closeSheet();
     } else dlg.style.removeProperty('--drag');
   };
   dlg.addEventListener('pointerup', end);
@@ -108,13 +135,13 @@ export function openDrawer(body) {
   setHtml(dlg, body);
   if (!dlg.open) dlg.showModal();
 }
-export const closeDrawer = () => { if (drawer().open) drawer().close(); };
+export const closeDrawer = () => shut(drawer());
 
 /** Ferme tout ce qui est transitoire (changement de route, déconnexion). */
 export function closeTransient() {
   closeDrawer();
-  if (modal().open) modal().close('cancel');
-  if (sheet().open) { sheetPushed = false; sheet().close(); }
+  shut(modal(), 'cancel');
+  if (sheet().open) { sheetPushed = false; shut(sheet()); }
 }
 
 // ── Modale générique ──
@@ -137,8 +164,8 @@ export function confirmDialog({ title, message = '', confirmLabel = 'Confirmer',
         <button type="button" class="btn ${danger ? 'btn--danger' : 'btn--primary'}" data-r="yes">${confirmLabel}</button>
       </div>`);
     let result = false;
-    dlg.querySelector('[data-r="yes"]').addEventListener('click', () => { result = true; dlg.close(); });
-    dlg.querySelector('[data-r="no"]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('[data-r="yes"]').addEventListener('click', () => { result = true; shut(dlg); });
+    dlg.querySelector('[data-r="no"]').addEventListener('click', () => shut(dlg));
     dlg.addEventListener('close', () => resolve(result), { once: true });
     dlg.querySelector(danger ? '[data-r="no"]' : '[data-r="yes"]').focus();
   });
@@ -162,12 +189,12 @@ export function pinDialog({ title, message = '', verify, expected = 0 }) {
       expected,
       async onSubmit(pin) {
         const r = await verify(pin);
-        if (r && !r.error) { result = r; dlg.close(); return; }
+        if (r && !r.error) { result = r; shut(dlg); return; }
         err.textContent = r?.error || 'PIN incorrect.';
         pad.fail();
       },
     });
-    dlg.querySelector('[data-r="no"]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('[data-r="no"]').addEventListener('click', () => shut(dlg));
     dlg.addEventListener('close', () => { pad.destroy(); resolve(result); }, { once: true });
   });
 }
@@ -194,9 +221,9 @@ export function promptDialog({ title, label, value = '', type = 'text', hint = '
       const v = form.elements.v.value.trim();
       const problem = validate?.(v);
       if (problem) { dlg.querySelector('[data-err]').textContent = problem; return; }
-      result = v; dlg.close();
+      result = v; shut(dlg);
     });
-    dlg.querySelector('[data-r="no"]').addEventListener('click', () => dlg.close());
+    dlg.querySelector('[data-r="no"]').addEventListener('click', () => shut(dlg));
     dlg.addEventListener('close', () => resolve(result), { once: true });
     form.elements.v.focus();
   });
@@ -210,10 +237,10 @@ export function initDialogs() {
   for (const dlg of [sheet(), drawer()]) {
     dlg.addEventListener('click', (e) => { if (e.target === dlg) (dlg === sheet() ? closeSheet() : closeDrawer()); });
   }
-  modal().addEventListener('click', (e) => { if (e.target === modal()) modal().close(); });
+  modal().addEventListener('click', (e) => { if (e.target === modal()) shut(modal()); });
   // Retour système : ferme la feuille ouverte
   window.addEventListener('popstate', () => {
-    if (sheet().open && !history.state?.sheet) { sheetPushed = false; sheet().close(); }
+    if (sheet().open && !history.state?.sheet) { sheetPushed = false; shut(sheet()); }
   });
   actions({
     'sheet.close': () => closeSheet(),

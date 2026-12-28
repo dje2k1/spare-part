@@ -4,7 +4,8 @@
 import { html, fmtInt, fmtEur, fmtDateTime, fmtRelative, plural } from '../../lib/text.js';
 import { stringify } from '../../lib/csv.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, setHtml, val, download } from '../dom.js';
+import { icon, actions, $, val, download } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
 import { stockOf, searchArticles, resolveEan } from '../../core/queries.js';
 import { purchaseOverview, purchaseSuggestions, orderLabel, orderUnits } from '../../core/planning.js';
@@ -39,7 +40,7 @@ function renderList(r) {
   ];
   if (!items.some((i) => i.value === PU.tab)) PU.tab = 'open';
   const lateIds = new Set(ov.late.map((o) => o.id));
-  const row = (o) => html`<li><button type="button" class="row order-row" data-action="pu.open" data-id="${o.id}">
+  const row = (o) => html`<li data-key="${o.id}"><button type="button" class="row order-row" data-action="pu.open" data-id="${o.id}">
     <span class="row__lead order-row__no num">${o.no || '—'}</span>
     <span class="row__body"><span class="row__title">${supplierOf(o)?.name ?? '—'}</span>
       <span class="row__meta">${plural(o.lines.length, 'ligne')} · ${fmtEur(total(o))} · ${fmtRelative(o.sentAt ?? o.createdAt)}</span>
@@ -66,7 +67,7 @@ export const purchasesRoute = { title: 'Commandes fournisseurs', back: true, per
 
 // ── Une commande ──
 function editLine(o, l) {
-  return html`<li class="row row--compact">
+  return html`<li class="row row--compact" data-key="${l.ean}">
     <span class="row__body"><span class="row__title">${l.name}</span><span class="row__meta">Stock ${fmtInt(stockOf(db(), o.depotId, l.ean))} · ${db().articles[l.ean]?.supplierRef || l.ean}</span></span>
     <label class="po-price"><span class="sr-only">Prix unitaire</span><input class="input input--mono" inputmode="decimal" value="${String(l.price ?? 0).replace('.', ',')}" data-change="pu.price" data-ean="${l.ean}" aria-label="Prix unitaire de ${l.name}"></label>
     <span class="mini-qty"><button type="button" class="mini-qty__btn" data-action="pu.step" data-ean="${l.ean}" data-delta="-1" aria-label="Diminuer">${icon('minus', 'i--sm')}</button>
@@ -84,7 +85,7 @@ function renderOne(r) {
     ${pageHead({ eyebrow: o.no ? orderLabel(o) : 'Brouillon', title: s?.name ?? '—', sub: `${plural(o.lines.length, 'ligne')} · ${fmtEur(total(o))}${o.sentAt ? ` · envoyée le ${fmtDateTime(o.sentAt)}` : ''}` })}
     <div class="pad pad--tight">${statusPill(o)}</div>
     ${draft ? html`<div class="pad stack">${codeBar({ id: 'po-q', placeholder: 'Ajouter une pièce (scan ou nom)', submit: 'pu.find', input: 'pu.search' })}<div id="po-results"></div></div>
-      <ul class="list">${o.lines.map((l) => editLine(o, l))}</ul>
+      <ul class="list" data-flip>${o.lines.map((l) => editLine(o, l))}</ul>
       <div class="pad stack"><label class="field"><span class="field__label">Note pour le fournisseur</span><input class="input" maxlength="200" value="${o.note ?? ''}" data-change="pu.note"></label>
         <button type="button" class="btn btn--ghost btn--sm" data-action="pu.delete">${icon('trash', 'i--sm')}Supprimer le brouillon</button></div>
       <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="pu.send">${icon('send')}Envoyer au fournisseur</button></div>`
@@ -199,7 +200,7 @@ export function initPurchases() {
       toast('Brouillon créé : vérifiez puis envoyez.', { tone: 'ok' });
       navigate(`purchase/${r.orderId}`);
     },
-    'pu.search': (el) => { PU.q = el.value.trim(); const host = $('#po-results'); const o = current(); if (host && o) setHtml(host, results(o)); },
+    'pu.search': (el) => { PU.q = el.value.trim(); const host = $('#po-results'); const o = current(); if (host && o) patchHtml(host, results(o)); },
     'pu.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) return addToPo(q);

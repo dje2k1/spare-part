@@ -16,22 +16,12 @@ import { toast } from './ui/toast.js';
 window.__errors = [];
 
 /**
- * Modifications venues d'autres appareils : écran mis à jour au plus une fois par seconde, et jamais pendant
- * une saisie (champ actif) — le texte en cours de frappe n'est pas effacé par un rafraîchissement.
+ * Modifications venues d'autres appareils : écran mis à jour au plus une fois par seconde. La mise à jour ne touche
+ * que les différences (patch.js) : elle peut avoir lieu pendant une saisie sans effacer le texte en cours de frappe.
  */
 let remoteTimer = null;
 function remoteRefresh() {
-  if (remoteTimer) return;
-  remoteTimer = setTimeout(() => {
-    remoteTimer = null;
-    if (!state.session) return;
-    const a = document.activeElement;
-    if (a && a.closest?.('#view') && a.matches('input, textarea, select')) {
-      a.addEventListener('blur', () => setTimeout(remoteRefresh, 50), { once: true });
-      return;
-    }
-    refresh();
-  }, 1000);
+  remoteTimer ??= setTimeout(() => { remoteTimer = null; if (state.session) refresh(); }, 1000);
 }
 
 /** Journal local → instantané, à un moment calme : 15 s sans opération, puis un temps mort du navigateur. */

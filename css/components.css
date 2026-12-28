@@ -112,6 +112,10 @@
 /* Listes : groupes posés sur le fond de page, séparés par des filets */
 .list { margin: 0 var(--s4); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); overflow: hidden; }
 .sheet .list, .card .list, .camsheet .list { margin: 0; box-shadow: none; }
+.list--long { position: relative; }
+.list--long > * { content-visibility: auto; contain-intrinsic-size: auto 4.75rem; }
+[data-flip] { position: relative; }
+[data-flip] > [data-ghost] { position: absolute; left: 0; right: 0; z-index: 0; pointer-events: none; }
 .sheet .list { box-shadow: inset 0 0 0 1px var(--line); }
 .row {
   position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 4.25rem; padding: var(--s3) var(--s4);
@@ -170,16 +174,26 @@ a.kpi:hover, button.kpi:hover { transform: translateY(-2px); box-shadow: var(--s
 .kpi__label { margin-top: var(--s2); font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); }
 .kpi__sub { margin-top: 0.15rem; font-size: var(--fs-sm); color: var(--ink-3); }
 
+/* Chiffres à palettes (tableau de gare) : seul le chiffre qui change bascule. L'ancien n'est qu'un attribut affiché
+   en CSS ; le texte réel est juste dès la première image. Construit par js/ui/motion.js. */
+.flap { position: relative; display: inline-block; perspective: 12em; }
+.flap > span { display: inline-block; transform-origin: 50% 60%; animation: flap-in 150ms calc(var(--d, 0ms) + 110ms) var(--ease-out) both; }
+.flap::before { content: attr(data-was); position: absolute; inset: 0; transform-origin: 50% 60%; animation: flap-out 110ms var(--d, 0ms) ease-in both; }
+@keyframes flap-out { to { transform: rotateX(-90deg); opacity: 0; } }
+@keyframes flap-in { from { transform: rotateX(90deg); opacity: 0; } }
+
 /* Segmenté / onglets */
 .seg { display: flex; gap: 3px; padding: 4px; background: var(--bg-sunken); border-radius: var(--r-md); overflow-x: auto; scrollbar-width: none; }
 .seg::-webkit-scrollbar { display: none; }
-.seg__btn { flex: 1 0 auto; white-space: nowrap; min-height: 2.75rem; padding: 0 var(--s3); border-radius: 9px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); transition: background-color var(--dur), color var(--dur), box-shadow var(--dur), transform 120ms; }
+.seg__btn { position: relative; z-index: 1; flex: 1 0 auto; white-space: nowrap; min-height: 2.75rem; padding: 0 var(--s3); border-radius: 9px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); transition: background-color var(--dur), color var(--dur), box-shadow var(--dur), transform 120ms; }
 .seg__btn:hover { color: var(--ink); }
 .seg__btn:active { transform: scale(0.98); }
-.seg__btn[aria-pressed='true'], .seg__btn[aria-selected='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); }
-.seg__btn--in[aria-pressed='true'] { background: var(--green-fill); color: #fff; }
-.seg__btn--out[aria-pressed='true'] { background: var(--red-fill); color: #fff; }
-.seg__btn--transfer[aria-pressed='true'] { background: var(--blue-fill); color: #fff; }
+/* La plaque du choix actif est un pseudo-élément sous le libellé : elle glisse d'un choix à l'autre (js/ui/motion.js) */
+.seg__btn[aria-pressed='true'] { --plate: var(--surface); z-index: 0; color: var(--ink); }
+.seg__btn[aria-pressed='true']::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--plate); box-shadow: var(--shadow-1); transform-origin: left; }
+.seg__btn--in[aria-pressed='true'] { --plate: var(--green-fill); color: #fff; }
+.seg__btn--out[aria-pressed='true'] { --plate: var(--red-fill); color: #fff; }
+.seg__btn--transfer[aria-pressed='true'] { --plate: var(--blue-fill); color: #fff; }
 .seg__badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; border-radius: var(--r-pill); background: var(--red-fill); color: #fff; font-size: var(--fs-xs); font-weight: 800; display: inline-grid; place-items: center; }
 
 /* Bandeaux : teinte de l'état, pictogramme en tête (aucune bordure latérale) */
@@ -240,8 +254,12 @@ dialog::backdrop { background: var(--overlay); }
 /* La feuille prend la hauteur de son contenu (jusqu'à 92 % de l'écran) et glisse avec le doigt : --drag est posé
    par js/ui/dialogs.js pendant le geste (poignée ou en-tête tirés vers le bas → fermeture). */
 .sheet { --drag: 0px; margin: auto auto 0; width: 100%; max-width: var(--content-w); max-height: 92dvh; padding: 0; border: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface); box-shadow: var(--shadow-3); overscroll-behavior: contain; transform: translateY(var(--drag)); transition: transform 220ms var(--ease-out); }
-.sheet.is-dragging { transition: none; user-select: none; -webkit-user-select: none; }
-.sheet[open] { display: flex; flex-direction: column; animation: sheet-in var(--dur-slow) var(--ease-out); }
+.sheet.is-dragging { max-height: 100dvh; transition: none; user-select: none; -webkit-user-select: none; }
+.sheet.is-dragging .sheet__grab { background: var(--f-text); }
+/* Agrandie d'un geste vers le haut : tout l'écran, sous la barre d'état du téléphone */
+.sheet.is-full { height: calc(100dvh - var(--safe-t) - var(--s2)); max-height: none; }
+.sheet[open] { display: flex; flex-direction: column; animation: sheet-in 280ms var(--ease-sheet); }
+.sheet::backdrop, .drawer::backdrop, .modal::backdrop { animation: fade 200ms ease-out; }
 .sheet__grab { position: relative; width: 2.75rem; height: 5px; margin: var(--s2) auto 0; border-radius: var(--r-pill); background: var(--line-strong); flex: none; cursor: grab; touch-action: none; }
 .sheet__grab::before { content: ''; position: absolute; inset: -0.75rem -3rem; } /* zone de prise à la taille du pouce */
 .sheet__head { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s5); border-bottom: 1px solid var(--line); flex: none; touch-action: none; }
@@ -262,7 +280,7 @@ dialog::backdrop { background: var(--overlay); }
 .modal__actions .btn { flex: 1; }
 
 .drawer { margin: 0 0 0 auto; width: min(22rem, 88vw); max-width: none; height: 100dvh; max-height: 100dvh; padding: 0; border: 0; border-radius: var(--r-xl) 0 0 var(--r-xl); background: var(--surface); box-shadow: var(--shadow-3); overflow: hidden; }
-.drawer[open] { display: flex; flex-direction: column; animation: drawer-in 280ms var(--ease-out); }
+.drawer[open] { display: flex; flex-direction: column; animation: drawer-in 260ms var(--ease-sheet); }
 /* En-tête du menu : plaque bleu émail au nom de la personne */
 .drawer__head { position: relative; display: flex; align-items: center; gap: var(--s3); margin: calc(var(--s3) + var(--safe-t)) var(--s3) var(--s2); padding: var(--s4) var(--s2) var(--s4) var(--s4); border-radius: var(--r-lg); background: var(--brand-fill); color: #fff; --f-on: #fff; }
 .drawer__head::before { content: ''; position: absolute; inset: 5px; border: var(--frame) solid rgba(255, 255, 255, 0.9); border-radius: 10px; pointer-events: none; }
@@ -281,9 +299,13 @@ dialog::backdrop { background: var(--overlay); }
 .menu-item > .i { box-sizing: content-box; padding: 0.45rem; border-radius: 50%; background: var(--f); color: var(--f-on); }
 .menu-item__badge { margin-left: auto; min-width: 1.4rem; height: 1.4rem; padding: 0 0.4rem; border-radius: var(--r-pill); background: var(--red-fill); color: #fff; font-size: var(--fs-xs); font-weight: 800; display: grid; place-items: center; }
 
-@keyframes sheet-in { from { transform: translateY(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
 @keyframes pop-in { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes drawer-in { from { transform: translateX(100%); } }
+/* Image d'une fenêtre fermée : elle finit de sortir pendant que l'application est déjà passée à la suite */
+.ghost-layer { position: fixed; inset: 0; z-index: 900; overflow: hidden; pointer-events: none; }
+.is-ghost.is-ghost { position: fixed; display: flex; flex-direction: column; margin: 0; max-width: none; max-height: none; animation: none; transition: none; }
+.is-ghost.modal { display: block; }
 @keyframes toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-up { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
@@ -293,7 +315,7 @@ dialog::backdrop { background: var(--overlay); }
 /* ── Notifications : plaque d'encre, cocarde d'état en tête ── */
 .toasts { position: fixed; left: 50%; bottom: calc(var(--dock) + var(--s4)); transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; gap: var(--s2); width: min(30rem, calc(100% - 2rem)); pointer-events: none; }
 body.no-tabbar .toasts { bottom: calc(var(--safe-b) + var(--s4)); }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r-lg); background: #0f1631; color: #fff; box-shadow: var(--shadow-3), inset 0 0 0 1px rgba(255, 255, 255, 0.08); font-size: var(--fs-md); font-weight: 500; animation: toast-in 220ms var(--ease-out); }
+.toast { pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r-lg); background: #0f1631; color: #fff; box-shadow: var(--shadow-3), inset 0 0 0 1px rgba(255, 255, 255, 0.08); font-size: var(--fs-md); font-weight: 500; animation: toast-in 220ms var(--ease-out); }
 .toast::before { content: ''; flex: none; width: 0.8rem; height: 0.8rem; border-radius: 50%; background: #0f1631; box-shadow: inset 0 0 0 3px var(--brand-glow); }
 .toast--error::before { box-shadow: inset 0 0 0 3px var(--red-glow); }
 .toast--ok::before { box-shadow: inset 0 0 0 3px var(--green-glow); }

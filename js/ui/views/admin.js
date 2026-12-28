@@ -164,7 +164,7 @@ function backupCard() {
       <label class="btn btn--secondary btn--block" for="restore-file">${icon('upload')}Restaurer une sauvegarde sur le serveur…</label>
       <input type="file" id="restore-file" class="sr-only" accept="application/json,.json" data-change="adm.restore">
       <h4 class="eyebrow">Sauvegardes automatiques (une par jour)</h4>
-      <div id="auto-backups"><p class="muted">Chargement…</p></div></section>`;
+      <div id="auto-backups" data-keep><p class="muted">Chargement…</p></div></section>`;
   }
   const m = db().meta;
   const age = daysSince(m.lastBackupAt);
@@ -179,7 +179,7 @@ function data() {
   const m = db().meta;
   return html`<div class="pad stack">
     ${backupCard()}
-    <section class="card stack"><h3 class="card__title">${icon('database', 'i--sm')} Stockage</h3><p class="muted" id="storage-info">Calcul en cours…</p></section>
+    <section class="card stack"><h3 class="card__title">${icon('database', 'i--sm')} Stockage</h3><p class="muted" id="storage-info" data-keep>Calcul en cours…</p></section>
     <section class="card stack"><h3 class="card__title">${icon('lock', 'i--sm')} Verrouillage automatique</h3>
       <label class="field"><span class="field__label">Se verrouiller après inactivité</span><select class="select" data-change="adm.lock">${[[0, 'Jamais'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 heure']].map(([v, l]) => html`<option value="${v}" ${v === m.settings.sessionMinutes ? 'selected' : ''}>${l}</option>`)}</select></label></section>
     <form class="card stack" data-submit="adm.planning" novalidate><h3 class="card__title">${icon('sliders', 'i--sm')} Seuils intelligents et briefing</h3>

@@ -1,6 +1,18 @@
 // Notifications. Construites avec textContent (jamais innerHTML) : sûres par construction.
+// Une notification arrive par le bas, pousse les précédentes, et s'écarte d'un glissement du doigt.
+import { animate } from './motion.js';
 
 const MAX = 3;
+
+/** Applique un changement à la pile ; les notifications restantes glissent jusqu'à leur nouvelle place. */
+function reflow(host, change) {
+  const before = [...host.children].map((el) => [el, el.getBoundingClientRect().top]);
+  change();
+  for (const [el, top] of before) {
+    const dy = el.isConnected ? top - el.getBoundingClientRect().top : 0;
+    if (Math.abs(dy) > 1) animate(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { ms: 200 });
+  }
+}
 
 /**
  * @param {string} message
@@ -19,19 +31,45 @@ export function toast(message, { tone = 'info', ms, action } = {}) {
   el.append(text);
 
   let timer;
-  const close = () => { clearTimeout(timer); el.remove(); };
+  let gone = false;
+  const close = (dx = 0) => {
+    clearTimeout(timer);
+    if (gone) return;
+    gone = true;
+    const remove = () => reflow(host, () => el.remove());
+    const from = el.style.transform || 'none';
+    const out = animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : 'translateY(10px)', opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
+    if (out) out.finished.then(remove, remove); else remove();
+  };
   if (action) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'toast__action'; b.textContent = action.label;
     b.addEventListener('click', () => { close(); action.run(); });
     el.append(b);
   }
-  host.append(el);
-  while (host.children.length > MAX) host.firstElementChild.remove();
+  reflow(host, () => {
+    host.append(el);
+    while (host.children.length > MAX) host.firstElementChild.remove();
+  });
   const duration = ms ?? (action ? 8000 : tone === 'error' ? 5500 : 2800);
-  const arm = () => { timer = setTimeout(close, duration); };
+  // Onglet ou application en arrière-plan : le délai repart au retour, le message n'est pas manqué
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (document.hidden) document.addEventListener('visibilitychange', arm, { once: true }); else close(); }, duration); };
   el.addEventListener('pointerenter', () => clearTimeout(timer));
-  el.addEventListener('pointerleave', arm);
+  el.addEventListener('pointerleave', () => { if (!drag) arm(); });
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => { if (e.isPrimary && !(e.target instanceof HTMLButtonElement)) { drag = { x: e.clientX, t: e.timeStamp, dx: 0 }; el.setPointerCapture?.(e.pointerId); } });
+  el.addEventListener('pointermove', (e) => { if (drag) { drag.dx = e.clientX - drag.x; el.style.transform = `translateX(${drag.dx}px)`; } });
+  const drop = (e) => {
+    if (!drag) return;
+    const { dx, t } = drag;
+    drag = null;
+    if (e.type === 'pointerup' && (Math.abs(dx) > 90 || (Math.abs(dx) > 24 && Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.4))) { close(dx); return; }
+    el.style.removeProperty('transform');
+    if (Math.abs(dx) > 1) animate(el, [{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { ms: 180 });
+    arm();
+  };
+  el.addEventListener('pointerup', drop);
+  el.addEventListener('pointercancel', drop);
   arm();
-  return close;
+  return () => close();
 }

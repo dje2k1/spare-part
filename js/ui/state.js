@@ -55,6 +55,21 @@ export function preview(op, params) {
   return OPS[opName(op)](structuredClone(store.db), ctx(), params);
 }
 
+// ── Requêtes mémorisées ──
+const memo = new Map();
+let memoKey = '';
+/**
+ * Résultat d'une requête coûteuse, gardé tant que la base, le dépôt et la minute ne changent pas : un écran affiché
+ * plusieurs fois de suite (recherche, filtre, retour) ne recalcule rien. L'appelant ne modifie pas ce qu'il reçoit.
+ * @template T @param {string} name nom ET paramètres @param {() => T} fn @returns {T}
+ */
+export function cached(name, fn) {
+  const key = `${store.version}|${state.session?.depotId ?? ''}|${Math.floor(Date.now() / 60_000)}`;
+  if (key !== memoKey) { memo.clear(); memoKey = key; }
+  if (!memo.has(name)) memo.set(name, fn());
+  return memo.get(name);
+}
+
 // ── Préférences d'appareil (thème, son, dernier dépôt…) ──
 const readPrefs = () => { try { return JSON.parse(storage.getItem(KEYS.prefs)) || {}; } catch { return {}; } };
 export const prefs = {

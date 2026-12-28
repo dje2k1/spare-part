@@ -1,6 +1,9 @@
 // Routeur à base de hash (#/articles?f=alert) : le bouton « Retour » du navigateur/téléphone fonctionne,
 // les écrans sont partageables (liens profonds) et l'état est restauré au rechargement.
 import { $, $$, setHtml, whenReleased } from './dom.js';
+import { patchHtml } from './patch.js';
+import { watchMore } from './more.js';
+import { leaving, slideFrom, still } from './motion.js';
 import { state, can } from './state.js';
 import { closeTransient } from './dialogs.js';
 import { toast } from './toast.js';
@@ -22,16 +25,34 @@ export const route = () => current ?? parseHash();
 
 let lastHash = null;
 const depth = () => (Number.isInteger(history.state?.i) ? history.state.i : 0);
+/** Défilement de chaque écran quitté, par profondeur : « Retour » ramène là où l'on était. */
+const scrolls = new Map();
+let shown = 0; // profondeur de l'écran affiché
 
 /** navigate('articles', { params: { f: 'alert' } }) ou navigate('scan/out'). */
 export function navigate(path, { params, replace = false } = {}) {
   const search = params ? new URLSearchParams(params).toString() : '';
-  const qs = search ? `?${search}` : '';
-  const hash = `#/${path}${qs}`;
+  go(`#/${path}${search ? `?${search}` : ''}`, { replace });
+}
+
+function go(hash, { replace = false } = {}) {
   if (location.hash === hash) { render({ keepScroll: true }); return; }
   if (replace) history.replaceState({ i: depth() }, '', hash);
   else history.pushState({ i: depth() + 1 }, '', hash); // profondeur d'écran : permet un « Retour » fiable
   render();
+}
+
+/** Lien touché : sa plaque voyage jusqu'à l'en-tête de l'écran suivant ; un onglet du bas ne donne pas de direction. */
+let origin = null;
+function onLink(e) {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !state.session) return;
+  const a = e.target instanceof Element ? e.target.closest('a[href^="#/"]') : null;
+  if (!a) return;
+  e.preventDefault();
+  const hash = a.getAttribute('href');
+  if (hash === location.hash && a.closest('.tabbar')) { window.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' }); return; }
+  origin = a;
+  try { go(hash); } finally { origin = null; }
 }
 
 /** Annonce l'écran affiché aux lecteurs d'écran (la page ne se recharge pas : rien ne le signalerait sinon). */
@@ -49,12 +70,21 @@ function paintChrome(def, r) {
   else { top.textContent = title; top.className = 'topbar__title'; }
   document.title = def.brand ? 'MODE — Gestion de Stock' : `${title} · MODE Stock`;
   $('#btn-back').hidden = !def.back;
+  const was = $('.tabbar__btn[aria-current]');
   $$('[data-nav]').forEach((a) => (a.dataset.nav === (def.nav ?? r.name) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const now = $('.tabbar__btn[aria-current]');
+  if (was && now && was !== now) slideFrom(now, was.getBoundingClientRect(), { pseudo: '::before', scale: false });
 }
 
 let rendering = false;
 let again = false;
-const refreshLater = () => render({ keepScroll: true });
+// Plusieurs demandes dans le même geste (opération, fermeture d'une fiche, message) : un seul rendu.
+let asked = false;
+const refreshLater = () => {
+  if (asked) return;
+  asked = true;
+  queueMicrotask(() => { asked = false; render({ keepScroll: true }); });
+};
 
 /** Rend la route courante. `keepScroll` : mise à jour sur place (données modifiées). */
 export function render({ keepScroll = false } = {}) {
@@ -78,28 +108,47 @@ function renderNow({ keepScroll }) {
   if (def.perm && !can(def.perm)) { toast('Accès réservé à un rôle supérieur.', { tone: 'error' }); navigate('home', { replace: true }); return; }
   const sameRoute = current && current.name === r.name && currentDef === def;
   if (sameRoute && keepScroll && def.refresh === 'none') { current = r; return; }
-  if (!sameRoute || !keepScroll) { currentDef?.unmount?.(); if (!sameRoute) closeTransient(); }
+  const root = $('#view');
+  const update = Boolean(sameRoute && keepScroll);
+  const from = current;
+  const dir = update ? 0 : Math.sign(depth() - shown);
+  const land = update ? null : leaving(root, origin, { back: dir < 0, hash: from ? hashOf(from) : '' });
+  if (!update) {
+    if (from) scrolls.set(shown, window.scrollY);
+    currentDef?.unmount?.();
+    if (!sameRoute) closeTransient();
+  }
   current = r; currentDef = def;
+  if (!update) shown = depth();
   enterSection(r.name, r.rest);
   paintChrome(def, r);
-  const root = $('#view');
-  const y = window.scrollY;
-  const arriving = !(keepScroll && sameRoute);
-  if (arriving) { markEntering(root); announce(def.brand ? 'Accueil' : (typeof def.title === 'function' ? def.title(r) : def.title)); }
-  setHtml(root, def.render(r));
+  if (update) patchHtml(root, def.render(r));
+  else {
+    announce(def.brand ? 'Accueil' : (typeof def.title === 'function' ? def.title(r) : def.title));
+    setHtml(root, def.render(r));
+  }
   def.mount?.(root, r);
   document.body.classList.toggle('no-tabbar', def.nav === null);
-  if (keepScroll && sameRoute) window.scrollTo(0, y);
-  else { window.scrollTo(0, 0); root.focus({ preventScroll: true }); }
   $('.topbar')?.classList.toggle('has-hero', Boolean(root.querySelector('.page-head, .hero')));
+  if (!update) {
+    window.scrollTo(0, dir < 0 ? scrolls.get(shown) ?? 0 : 0);
+    root.focus({ preventScroll: true });
+    const tab = origin?.closest('.tabbar') || !from;
+    markEntering(root, land(root) ? 'fly' : tab ? 'tab' : dir < 0 ? 'back' : dir > 0 ? 'forward' : 'tab');
+    watchMore(root);
+  }
   syncTopbar();
 }
 
+/** Adresse d'un écran telle qu'écrite dans les liens (pour retrouver la plaque dont on vient). */
+const hashOf = (r) => `#/${[r.name, ...r.rest.map(encodeURIComponent)].join('/')}${r.params.size ? `?${r.params}` : ''}`;
+
 // Animations d'arrivée : uniquement en entrant sur un écran (pas lors d'une mise à jour des données).
 let enterTimer = null;
-function markEntering(root) {
+function markEntering(root, how) {
   clearTimeout(enterTimer);
   root.classList.remove('is-entering');
+  root.dataset.arrive = how;
   void root.offsetWidth; // relance l'animation même si la classe était déjà là
   root.classList.add('is-entering');
   enterTimer = setTimeout(() => root.classList.remove('is-entering'), 950);
@@ -136,7 +185,11 @@ export function back() {
 
 export function startRouter() {
   const sync = () => { if (location.hash !== lastHash) render(); };
+  shown = depth();
+  scrolls.clear();
   if (!startRouter.bound) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    document.addEventListener('click', onLink);
     window.addEventListener('hashchange', sync);
     window.addEventListener('popstate', sync);
     startRouter.bound = true;

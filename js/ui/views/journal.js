@@ -2,7 +2,8 @@
 import { html, fmtDateTime, localDay } from '../../lib/text.js';
 import { stringify } from '../../lib/csv.js';
 import { isImageDataUrl } from '../../lib/image.js';
-import { icon, actions, $, setHtml, download } from '../dom.js';
+import { icon, actions, $, download } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { db, depot, can } from '../state.js';
 import { movements, auditEntries } from '../../core/queries.js';
 import { MOVES, AUDIT_TYPES } from '../../core/config.js';
@@ -45,7 +46,7 @@ function render() {
           ${can('depot.any') && Object.keys(db().depots).length > 1 ? html`<label class="check check--inline"><input type="checkbox" data-change="journal.all" ${J.all ? 'checked' : ''}><span>Tous les dépôts</span></label>` : ''}
         </div>
       </div>
-      <div id="journal-list"></div>
+      <div id="journal-list" data-keep></div>
     </section>`;
 }
 
@@ -55,19 +56,19 @@ function paintList() {
   const multi = Object.keys(db().depots).length > 1 && J.all;
   if (J.tab === 'moves') {
     const rows = movesQuery(J.limit + 1);
-    if (!rows.length) { setHtml(host, emptyState({ icon: 'clock', title: 'Aucun mouvement', text: J.q || J.type !== 'all' ? 'Aucun résultat pour ces filtres.' : 'Les opérations apparaîtront ici.' })); return; }
-    setHtml(host, html`<div class="list">${rows.slice(0, J.limit).map((h) => movementRow(h, { depot: multi }))}</div>${more(rows.length > J.limit)}`);
+    if (!rows.length) { patchHtml(host, emptyState({ icon: 'clock', title: 'Aucun mouvement', text: J.q || J.type !== 'all' ? 'Aucun résultat pour ces filtres.' : 'Les opérations apparaîtront ici.' })); return; }
+    patchHtml(host, html`<div class="list list--long">${rows.slice(0, J.limit).map((h) => movementRow(h, { depot: multi }))}</div>${more(rows.length > J.limit)}`);
   } else {
     const rows = auditQuery(J.limit + 1);
-    if (!rows.length) { setHtml(host, emptyState({ icon: 'shield', title: 'Aucune entrée' })); return; }
-    setHtml(host, html`<div class="list">${rows.slice(0, J.limit).map((e) => html`
-      <div class="row"><span class="row__lead audit-ico audit-ico--${e.type}">${icon(AUDIT_ICON[e.type] ?? 'info')}</span>
+    if (!rows.length) { patchHtml(host, emptyState({ icon: 'shield', title: 'Aucune entrée' })); return; }
+    patchHtml(host, html`<div class="list list--long">${rows.slice(0, J.limit).map((e) => html`
+      <div class="row" data-key="${e.id}"><span class="row__lead audit-ico audit-ico--${e.type}">${icon(AUDIT_ICON[e.type] ?? 'info')}</span>
         <span class="row__body"><span class="row__title">${e.action}</span><span class="row__meta">${e.operator} · ${fmtDateTime(e.date)}${e.meta?.depotName ? ` · ${e.meta.depotName}` : ''}</span></span>
         ${isImageDataUrl(e.meta?.sig) ? html`<span class="row__trail"><img class="sig-thumb" src="${e.meta.sig}" alt="Signature du responsable"></span>` : ''}</div>`)}</div>${more(rows.length > J.limit)}`);
   }
 }
 
-const more = (yes) => (yes ? html`<div class="pad center"><button type="button" class="btn btn--secondary" data-action="journal.more">Afficher plus</button></div>` : '');
+const more = (yes) => (yes ? html`<div class="pad center" data-key="more"><button type="button" class="btn btn--secondary" data-action="journal.more" data-more>Afficher la suite</button></div>` : '');
 
 export const journalRoute = { title: 'Journal', back: true, render, mount: paintList };
 

@@ -8,6 +8,12 @@
 .app { min-height: 100vh; min-height: 100dvh; }
 .view { max-width: var(--content-w); margin: 0 auto; padding-bottom: calc(var(--dock) + var(--s8)); outline: none; }
 .view.is-entering { animation: rise 220ms var(--ease-out) both; }
+/* Le sens du mouvement dit où l'on va : l'écran suivant arrive de la droite, « Retour » ramène de la gauche */
+.view.is-entering[data-arrive='forward'] { animation-name: from-right; }
+.view.is-entering[data-arrive='back'] { animation-name: from-left; }
+.view.is-entering[data-arrive='fly'] { animation: fade 180ms 60ms ease-out both; }
+/* La plaque touchée voyage jusqu'à l'en-tête de l'écran suivant (js/ui/motion.js) */
+.flight { position: fixed; inset: 0; z-index: 45; pointer-events: none; will-change: clip-path; }
 body.no-tabbar .view { padding-bottom: calc(var(--safe-b) + var(--s8)); }
 body.no-tabbar .tabbar { display: none; }
 #banners:empty { display: none; }

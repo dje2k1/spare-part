@@ -3,7 +3,8 @@
 // (expédié, ou reste à recevoir) et corrigeables ; les écarts sont signalés avant validation.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, setHtml, val, whenReleased } from '../dom.js';
+import { icon, actions, $, val, whenReleased } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
 import { articleLocations, locCode, resolveEan } from '../../core/queries.js';
 import { orderLabel } from '../../core/planning.js';
@@ -55,7 +56,7 @@ function body() {
   return html`
     <div class="recv-progress"><progress max="${list.length}" value="${done}" aria-label="Lignes contrôlées"></progress><span class="num">${done} / ${list.length} lignes contrôlées</span></div>
     ${codeBar({ id: 'recv-q', placeholder: 'Scanner chaque pièce reçue', submit: 'recv.find', camera: 'recv.camera' })}
-    <ul class="list">${list.map((l) => lineRow(o, l))}</ul>
+    <ul class="list" data-flip>${list.map((l) => lineRow(o, l))}</ul>
     <div class="pad"><button type="button" class="btn btn--ghost btn--sm" data-action="recv.all">${icon('check', 'i--sm')}Tout est conforme</button></div>
     <div class="sticky-action"><button type="button" class="btn btn--in btn--block" data-action="recv.validate" data-testid="recv-validate">${icon('inbox')}Valider la réception · ${plural(units, 'pièce')}</button></div>`;
 }
@@ -65,7 +66,7 @@ const repaint = () => whenReleased(paint);
 
 function paint() {
   const host = $('#recv-body');
-  if (host && order()) setHtml(host, body());
+  if (host && order()) patchHtml(host, body());
 }
 
 function render(r) {

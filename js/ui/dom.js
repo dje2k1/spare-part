@@ -7,17 +7,44 @@ import { toast } from './toast.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+const checked = (safe) => {
+  if (!(safe instanceof SafeHtml)) throw new TypeError('Un SafeHtml est requis (utilisez html``)');
+  return safe.value;
+};
+
 /**
  * Injecte du HTML — uniquement un `SafeHtml` (résultat de html``/raw()), jamais une chaîne brute.
  * Le champ actif est d'abord quitté (blur) : son éventuel « change » part AVANT la suppression du nœud,
  * jamais pendant (ce qui provoquerait un rendu imbriqué et une erreur DOM).
+ * Pour mettre à jour un contenu déjà affiché : `patchHtml` (patch.js), qui ne touche que les différences.
  */
 export function setHtml(el, safe) {
-  if (!(safe instanceof SafeHtml)) throw new TypeError('setHtml : un SafeHtml est requis (utilisez html``)');
+  const value = checked(safe);
   const active = document.activeElement;
   if (active && active !== el && el.contains(active) && typeof active.blur === 'function') active.blur();
-  el.innerHTML = safe.value;
+  el.innerHTML = value;
   return el;
+}
+
+/** `SafeHtml` → nœuds inertes, pas encore dans la page (patch.js les compare à ce qui est affiché). */
+export function parse(safe) {
+  const t = document.createElement('template');
+  t.innerHTML = checked(safe);
+  return t.content;
+}
+
+// ── Saisies en cours ──
+// Une mise à jour de l'écran ne remplace jamais ce que la personne est en train d'écrire : le champ actif, et tout
+// champ de formulaire modifié mais pas encore envoyé. Un champ relié au modèle (data-input, data-change) ou dont le
+// formulaire vient de partir suit, lui, la valeur du modèle.
+const typed = new WeakSet();
+const settled = new WeakSet();
+const bound = (el) => el.hasAttribute('data-input') || el.hasAttribute('data-change');
+export const isEditing = (el) => typed.has(el) || (el === document.activeElement && !settled.has(el));
+function trackTyping(root) {
+  root.addEventListener('input', ({ target: el }) => { settled.delete(el); if (el instanceof Element && !bound(el)) typed.add(el); }, true);
+  root.addEventListener('change', ({ target: el }) => { if (el instanceof Element && bound(el)) settled.add(el); }, true);
+  root.addEventListener('submit', ({ target: form }) => { for (const el of form.elements ?? []) { typed.delete(el); settled.add(el); } }, true);
 }
 
 // ── Jamais de nouveau rendu sous le doigt ──
@@ -67,9 +94,11 @@ async function dispatch(name, el, event) {
 }
 
 export function initDelegation(root = document) {
+  trackTyping(root);
   root.addEventListener('click', (e) => {
     const el = e.target instanceof Element ? e.target.closest('[data-action]') : null;
     if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+    if (document.activeElement && bound(document.activeElement)) settled.add(document.activeElement); // recherche terminée : une pièce est choisie
     dispatch(el.dataset.action, el, e);
   });
   root.addEventListener('input', (e) => {

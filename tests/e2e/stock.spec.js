@@ -137,7 +137,7 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
     await go(page, '#/journal');
     await expect(page.locator('#journal-list .row').first()).toBeVisible();
     await page.getByRole('button', { name: 'Sorties' }).click();
-    for (const m of await page.locator('#journal-list .row__sub').allInnerTexts()) expect(m).toMatch(/Sortie/);
+    for (const m of await page.locator('#journal-list .row__sub').allTextContents()) expect(m).toMatch(/Sortie/); // (innerText est vide hors écran : content-visibility)
     await page.locator('[data-input="journal.search"]').fill('zzzzzz');
     await expect(page.locator('#journal-list')).toContainText('Aucun mouvement');
     await page.getByRole('button', { name: 'Audit' }).click();

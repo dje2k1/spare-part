@@ -3,7 +3,8 @@
 // puis « Envoyer » à l'entrepôt central.
 import { html, fmtInt, plural } from '../../lib/text.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, setHtml, val } from '../dom.js';
+import { icon, actions, $, val } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { db, depot, can, run } from '../state.js';
 import { stockOf, levelOf, reorderList, searchArticles, resolveEan } from '../../core/queries.js';
 import { draftFor, orderLabel } from '../../core/planning.js';
@@ -28,7 +29,7 @@ function lineRow(l) {
   const d = depot();
   const lv = levelOf(db(), d.id, a);
   const pack = a.pack || 1;
-  return html`<li class="row row--compact cart-line">
+  return html`<li class="row row--compact cart-line" data-key="${a.ean}">
     <span class="row__lead">${thumb(a)}</span>
     <span class="row__body"><span class="row__title">${a.name}</span>
       <span class="row__meta">Stock ${fmtInt(stockOf(db(), d.id, a.ean))}${lv.min ? ` · seuil ${fmtInt(lv.min)} · max ${fmtInt(lv.max)}` : ''}${pack > 1 ? ` · par ${pack}` : ''}</span></span>
@@ -39,7 +40,7 @@ function lineRow(l) {
 
 function results() {
   const rows = C.q ? searchArticles(db(), depot().id, { q: C.q, sort: 'name' }).slice(0, 6) : [];
-  return rows.length ? html`<ul class="list cart-results">${rows.map((r) => html`<li><button type="button" class="row row--compact" data-action="cart.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta">Stock ${fmtInt(r.qty)}${r.min ? ` · seuil ${fmtInt(r.min)}` : ''}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
+  return rows.length ? html`<ul class="list cart-results">${rows.map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="row row--compact" data-action="cart.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta">Stock ${fmtInt(r.qty)}${r.min ? ` · seuil ${fmtInt(r.min)}` : ''}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
 }
 
 function render() {
@@ -59,13 +60,13 @@ function render() {
       ${sugg.length ? html`<div class="card card--gold suggest">
         <div class="flex flex--between"><strong>${plural(sugg.length, 'pièce')} à commander</strong><button type="button" class="btn btn--primary btn--sm" data-action="cart.addall">${icon('plus', 'i--sm')}Tout ajouter</button></div>
         <p class="muted suggest__text">Sous le seuil, rien en route. Quantité proposée : jusqu'au maximum, au conditionnement.</p>
-        <ul class="suggest__list">${sugg.slice(0, 5).map((r) => html`<li><span class="grow">${r.article.name} <span class="muted">· stock ${fmtInt(r.qty)}/${fmtInt(r.min)}</span></span><button type="button" class="btn btn--text" data-action="cart.addone" data-ean="${r.article.ean}" data-qty="${r.suggested}">+${fmtInt(r.suggested)}</button></li>`)}</ul>
+        <ul class="suggest__list" data-flip>${sugg.slice(0, 5).map((r) => html`<li data-key="${r.article.ean}"><span class="grow">${r.article.name} <span class="muted">· stock ${fmtInt(r.qty)}/${fmtInt(r.min)}</span></span><button type="button" class="btn btn--text" data-action="cart.addone" data-ean="${r.article.ean}" data-qty="${r.suggested}">+${fmtInt(r.suggested)}</button></li>`)}</ul>
         ${sugg.length > 5 ? html`<p class="muted">… et ${sugg.length - 5} autre(s)</p>` : ''}</div>` : ''}
       ${codeBar({ id: 'cart-q', placeholder: 'Ajouter : scanner ou rechercher une pièce', submit: 'cart.find', input: 'cart.search', camera: 'cart.camera' })}
       <div id="cart-results" aria-live="polite">${results()}</div>
     </div>
     ${lines.length ? html`<h3 class="eyebrow section-title">${plural(lines.length, 'ligne')} · ${plural(units, 'pièce')}</h3>
-      <ul class="list">${lines.map(lineRow)}</ul>
+      <ul class="list" data-flip>${lines.map(lineRow)}</ul>
       <div class="pad stack"><label class="field"><span class="field__label">Note pour l'entrepôt (facultatif)</span><input class="input" maxlength="200" value="${o.note ?? ''}" placeholder="Urgent pour mardi…" data-change="cart.note"></label>
         <button type="button" class="btn btn--ghost btn--sm" data-action="cart.discard">${icon('trash', 'i--sm')}Vider le panier</button></div>
       <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="cart.submit" data-testid="cart-submit">${icon('send')}Envoyer la commande · ${plural(units, 'pièce')}</button></div>`
@@ -101,7 +102,7 @@ export const cartRoute = {
 
 export function initCart() {
   actions({
-    'cart.search': (el) => { C.q = el.value.trim(); const host = $('#cart-results'); if (host) setHtml(host, html`${results()}`); },
+    'cart.search': (el) => { C.q = el.value.trim(); const host = $('#cart-results'); if (host) patchHtml(host, html`${results()}`); },
     'cart.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) { addEan(q); return; }

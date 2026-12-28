@@ -3,7 +3,8 @@
 // quantités limitées au stock disponible, expédition avec reliquat automatique, bon de livraison.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, setHtml, val, whenReleased } from '../dom.js';
+import { icon, actions, $, val, whenReleased } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { state, db, can, run } from '../state.js';
 import { locCode, stockOf, resolveEan } from '../../core/queries.js';
 import { pickList, orderLabel } from '../../core/planning.js';
@@ -58,7 +59,7 @@ function body() {
     ${o.note ? html`<p class="banner banner--info">${icon('info', 'i--sm')}<span class="banner__text">${o.note}</span></p>` : ''}
     <div class="recv-progress"><progress max="${list.length}" value="${done}" aria-label="Lignes prélevées"></progress><span class="num">${done} / ${list.length} lignes prélevées</span></div>
     ${codeBar({ id: 'pick-q', placeholder: 'Scanner chaque pièce prélevée', submit: 'pick.find', camera: 'pick.camera' })}
-    <ul class="list">${list.map(lineRow)}</ul>
+    <ul class="list" data-flip>${list.map(lineRow)}</ul>
     <div class="pad stack">
       ${!units ? html`<p class="banner banner--info" role="status">${icon('info', 'i--sm')}<span class="banner__text">${list.every((l) => !l.avail) ? `Aucune pièce de cette commande n'est en stock : libérez-la pour plus tard${can('order.manage') ? ', ou refusez-la avec un motif' : ' et prévenez un responsable'}.` : 'Saisissez ou scannez les quantités préparées pour pouvoir expédier.'}</span></p>` : ''}
       ${missing ? html`<label class="check"><input type="checkbox" data-change="pick.backorder" ${P.backorder ? 'checked' : ''}><span>Créer un reliquat pour ce qui manque <span class="muted">(nouvelle commande, rien à ressaisir)</span></span></label>` : ''}
@@ -74,7 +75,7 @@ const repaint = () => whenReleased(paint);
 
 function paint() {
   const host = $('#pick-body');
-  if (host && order()) setHtml(host, body());
+  if (host && order()) patchHtml(host, body());
 }
 
 function render(r) {

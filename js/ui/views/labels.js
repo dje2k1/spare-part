@@ -4,7 +4,8 @@
 import { html, fmtInt, plural, localDay } from '../../lib/text.js';
 import { LABEL_FORMATS, PRINTER_TYPES, normalizePrinter, toZpl } from '../../lib/labels.js';
 import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, setHtml, val, download } from '../dom.js';
+import { icon, actions, $, val, download } from '../dom.js';
+import { patchHtml } from '../patch.js';
 import { db, depot, prefs } from '../state.js';
 import { searchArticles, articleLocations, locCode, reorderList, resolveEan } from '../../core/queries.js';
 import { pageHead, segmented, emptyState } from '../components.js';
@@ -65,7 +66,7 @@ function picked() {
 
 function results() {
   const rows = L.q ? searchArticles(db(), depot().id, { q: L.q, sort: 'name' }).slice(0, 8) : [];
-  return rows.length ? html`<ul class="list labels__results">${rows.map((r) => html`<li><button type="button" class="row" data-action="labels.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta num">${r.article.ean}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
+  return rows.length ? html`<ul class="list labels__results">${rows.map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="row" data-action="labels.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta num">${r.article.ean}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
 }
 
 function articlesTab() {
@@ -77,7 +78,7 @@ function articlesTab() {
       ${list.length ? html`<button type="button" class="chip" data-action="labels.clear">${icon('x', 'i--sm')}Vider la liste</button>` : ''}</div>
     <div id="labels-results" aria-live="polite">${results()}</div>
     ${list.length ? html`<h3 class="eyebrow section-title">${plural(list.length, 'pièce')} · ${plural(list.reduce((n, x) => n + x.copies, 0), 'étiquette')}</h3>
-      <ul class="list">${list.map(({ a, copies }) => html`<li class="row row--compact"><span class="row__body"><span class="row__title">${a.name}</span><span class="row__meta num">${a.ean}</span></span>
+      <ul class="list" data-flip>${list.map(({ a, copies }) => html`<li class="row row--compact" data-key="${a.ean}"><span class="row__body"><span class="row__title">${a.name}</span><span class="row__meta num">${a.ean}</span></span>
         <span class="mini-qty"><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="-1" aria-label="Une étiquette de moins">${icon('minus', 'i--sm')}</button><span class="mini-qty__val num">${copies}<span class="sr-only"> exemplaire(s)</span></span><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="1" aria-label="Une étiquette de plus">${icon('plus', 'i--sm')}</button></span></li>`)}</ul>`
       : emptyState({ icon: 'tag', title: 'Aucune pièce choisie', text: 'Scannez ou recherchez les pièces à étiqueter.' })}`;
 }
@@ -106,7 +107,7 @@ function paint() {
   const p = printerProfile();
   const total = jobList().reduce((n, x) => n + x.copies, 0);
   const f = LABEL_FORMATS[p.format];
-  setHtml(host, html`
+  patchHtml(host, html`
     <div class="card printer-card"><span class="printer-card__icon">${icon('printer')}</span><span class="grow"><strong>${p.type === 'thermal' ? 'Imprimante thermique' : 'Imprimante de bureau'}</strong><span class="muted printer-card__fmt">${f.name}${p.type === 'thermal' ? ` · ${p.dpi} dpi · ${p.output === 'zpl' ? 'fichier ZPL' : 'impression système'}` : ''}</span></span>
       <button type="button" class="btn btn--text" data-action="labels.printer">Modifier</button></div>
     ${segmented({ action: 'labels.tab', value: L.tab, label: 'Type d\'étiquettes', items: [{ value: 'articles', label: 'Pièces', icon: 'tag' }, { value: 'locations', label: 'Emplacements', icon: 'qr' }] })}
@@ -135,7 +136,7 @@ export const labelsRoute = {
 export function initLabels() {
   actions({
     'labels.tab': (el) => { L.tab = el.dataset.value; paint(); },
-    'labels.search': (el) => { L.q = el.value.trim(); const host = $('#labels-results'); if (host) setHtml(host, html`${results()}`); },
+    'labels.search': (el) => { L.q = el.value.trim(); const host = $('#labels-results'); if (host) patchHtml(host, html`${results()}`); },
     'labels.find'(form) {
       const q = val(form, 'q');
       if (isCode(q)) { addEan(q); return; }

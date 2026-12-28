@@ -27,7 +27,7 @@ export const locBadge = (code) => (code ? html`<span class="loc">${icon('pin')}$
 export function articleRow({ article, qty, status, locs, min = article.threshold }, { action = 'article.open', extra = '' } = {}) {
   const qtyCls = status === 'zero' ? 'row__qty--zero' : status === 'low' ? 'row__qty--low' : '';
   return html`
-    <button type="button" class="row" data-action="${action}" data-ean="${article.ean}">
+    <button type="button" class="row" data-key="${article.ean}" data-action="${action}" data-ean="${article.ean}">
       <span class="row__lead">${thumb(article)}</span>
       <span class="row__body">
         <span class="row__title">${article.name} ${statusPill(status)}</span>
@@ -46,7 +46,7 @@ export function movementRow(h, { depot = false, now = new Date() } = {}) {
   const qty = h.type === 'inv' ? html`→ ${fmtInt(h.qty)}` : html`${m.sign}${fmtInt(h.qty)}`;
   const bits = [fmtRelative(h.date, now), h.operator, depot ? h.depotName : '', h.loc, h.reason, h.note].filter(Boolean);
   return html`
-    <div class="row ${h.undone ? 'is-undone' : ''}">
+    <div class="row ${h.undone ? 'is-undone' : ''}" data-key="${h.id}">
       <span class="row__bar row__bar--${m.tone}" aria-hidden="true"></span>
       <span class="row__body">
         <span class="row__title">${h.name}</span>
@@ -89,11 +89,11 @@ export function kpi({ label, value, tone = '', sub = '', action = '', data = '' 
 /** Contrôle segmenté (boutons à état pressé). `items` : [{value,label,tone?,badge?}] */
 export function segmented({ action, value, items, label }) {
   return html`<div class="seg" role="group" aria-label="${label}">${items.map((it) => html`
-    <button type="button" class="seg__btn ${it.tone ? `seg__btn--${it.tone}` : ''}" data-action="${action}" data-value="${it.value}" aria-pressed="${String(it.value === value)}">${it.icon ? icon(it.icon, 'i--sm') : ''}${it.label}${it.badge ? html`<span class="seg__badge">${it.badge}</span>` : ''}</button>`)}</div>`;
+    <button type="button" data-key="${it.value}" class="seg__btn ${it.tone ? `seg__btn--${it.tone}` : ''}" data-action="${action}" data-value="${it.value}" aria-pressed="${String(it.value === value)}">${it.icon ? icon(it.icon, 'i--sm') : ''}${it.label}${it.badge ? html`<span class="seg__badge">${it.badge}</span>` : ''}</button>`)}</div>`;
 }
 
 export function chips({ action, value, items, label }) {
   return html`<div class="chips" role="group" aria-label="${label}">${items.map((it) => html`
-    <button type="button" class="chip" data-action="${action}" data-value="${it.value}" aria-pressed="${String(it.value === value)}">${it.label}${it.count !== undefined ? html`<span class="chip__count">${it.count}</span>` : ''}</button>`)}</div>`;
+    <button type="button" data-key="${it.value}" class="chip" data-action="${action}" data-value="${it.value}" aria-pressed="${String(it.value === value)}">${it.label}${it.count !== undefined ? html`<span class="chip__count">${it.count}</span>` : ''}</button>`)}</div>`;
 }
 

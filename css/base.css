@@ -83,11 +83,14 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
    .is-entering pendant l'animation, jamais lors d'une mise à jour des données — une liste ne « clignote » pas à
    chaque scan). Le seul moment signé : les livraisons qui roulent jusqu'à leur station (voir work.css). */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes from-right { from { opacity: 0; transform: translateX(18px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-18px); } }
 @keyframes bar-grow { from { transform: scaleY(0); } }
 @keyframes bar-grow-x { from { transform: scaleX(0); } }
 
 .is-entering .enter, .is-entering .dash-card { animation: rise 260ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after, *::backdrop { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
