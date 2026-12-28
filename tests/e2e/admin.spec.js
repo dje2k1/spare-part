@@ -251,12 +251,12 @@ test.describe('administration', () => {
     // Base neuve : l'accueil dit par où commencer, et chaque étape se coche d'elle-même
     await login(page, { name: 'Camille', pin: '826419' });
     const setup = page.locator('.setup');
-    await expect(setup).toContainText('0 sur 4');
+    await expect(setup).toContainText('0 sur 5');
     await setup.getByRole('link', { name: /Créer les emplacements/ }).click();
     await page.locator('[data-action="adm.loc.series"]').click();
     await page.getByRole('button', { name: 'Créer 20 emplacements' }).click();
     await go(page, '#/home');
-    await expect(setup).toContainText('1 sur 4');
+    await expect(setup).toContainText('1 sur 5');
     await setup.getByRole('button', { name: 'Masquer' }).click();
     await expect(setup).toHaveCount(0);
     await undo(page);

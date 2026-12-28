@@ -12,10 +12,9 @@ import { pieceRow } from '../../core/find.js';
 import { pageHead, segmented, kpi, avatar, voie, bars, articleRow } from '../components.js';
 import { openSheet } from '../dialogs.js';
 import { readouts } from '../readout.js';
-import { addToCart, inCart } from '../quick.js';
+import { addToCart, inCart, canOrder, cartName } from '../buying.js';
 import { switchDepot, updateChrome } from '../session.js';
 import { refresh, navigate } from '../router.js';
-import { canOrder } from './order-cart.js';
 
 const D = { days: 30, figures: new Set() }; // `figures` : cartes affichées en tableau
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
@@ -97,7 +96,7 @@ function soonCard(s) {
     id: 'soon', title: 'Ruptures à venir',
     lead: s.soon.length ? html`Au rythme actuel, <strong class="num">${plural(s.soon.length, 'pièce')}</strong> ${s.soon.length > 1 ? 'manqueront' : 'manquera'} d'ici deux semaines${gone ? ` (${plural(gone, 'déjà épuisée', 'déjà épuisées')})` : ''}.` : 'Aucune rupture prévue d\'ici deux semaines au rythme actuel.',
     chart: s.soon.length ? html`<ul class="plain-list">${s.soon.slice(0, 5).map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="grow sublines__open" data-action="article.open" data-ean="${r.article.ean}"><span class="sublines__name">${r.article.name}</span><span class="row__sub">${when(r)} · ${fmtInt(r.qty)} en stock${r.incoming ? `, ${fmtInt(r.incoming)} en route` : ''}</span></button>
-      ${!order ? '' : inCart(r.article.ean) ? html`<span class="pill pill--ok">Au panier</span>` : html`<button type="button" class="icon-btn icon-btn--soft" data-action="dash.order" data-ean="${r.article.ean}" aria-label="Commander ${r.article.name}">${icon('cart')}</button>`}</li>`)}</ul>` : '',
+      ${!order ? '' : inCart(r.article.ean) ? html`<span class="pill pill--ok">${cartName()}</span>` : html`<button type="button" class="icon-btn icon-btn--soft" data-action="dash.order" data-ean="${r.article.ean}" aria-label="Commander ${r.article.name}">${icon('cart')}</button>`}</li>`)}</ul>` : '',
     foot: s.soon.length > 5 && can('levels.manage') ? html`<a class="btn btn--text" href="#/levels">Voir les ${fmtInt(s.soon.length)} pièces</a>` : '',
   });
 }

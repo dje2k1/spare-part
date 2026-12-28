@@ -1,15 +1,12 @@
-// Gestes rapides communs à plusieurs écrans : mouvement immédiat, panier, comptage d'une pièce. Rien à confirmer avant ;
-// un message avec « Annuler » après.
+// Gestes rapides communs à plusieurs écrans : mouvement immédiat, comptage d'une pièce. Rien à confirmer avant ; un message
+// avec « Annuler » après. (Commander : voir buying.js.)
 import { fmtInt, toInt } from '../lib/text.js';
 import { db, depot, run } from './state.js';
 import { reportError } from './dom.js';
 import { moveStock, undoMovement } from '../core/ops.js';
 import { undoBatch, countStock } from '../core/ops-work.js';
-import { setDraftLines } from '../core/ops-orders.js';
-import { draftFor } from '../core/planning.js';
 import { stockOf, articleLocations, locCode } from '../core/queries.js';
 import { promptDialog } from './dialogs.js';
-import { navigate } from './router.js';
 import { feedback } from './feedback.js';
 import { toast } from './toast.js';
 
@@ -31,18 +28,6 @@ export function quickMove({ type, ean, qty, reason = '' }) {
   const r = run(moveStock, { type, ean, qty, reason });
   doneWithUndo(`${signed(type === 'in' ? qty : -qty)} × ${db().articles[ean].name} · stock ${fmtInt(r.stock)}`, () => run(undoMovement, { historyId: r.historyId }));
   return r;
-}
-
-/** Quantité d'une pièce déjà au panier de l'atelier. */
-export const inCart = (ean) => draftFor(db(), depot().id)?.lines.find((l) => l.ean === ean)?.qty ?? 0;
-
-/** Ajoute des pièces au panier de l'atelier (quantités en plus de ce qui s'y trouve). `lines` : [{ ean, qty }] */
-export function addToCart(lines) {
-  const before = lines.map((l) => ({ ean: l.ean, qty: inCart(l.ean) }));
-  run(setDraftLines, { lines: lines.map((l, i) => ({ ean: l.ean, qty: before[i].qty + l.qty })) });
-  feedback('ok');
-  const what = lines.length === 1 ? `${db().articles[lines[0].ean].name} : ${fmtInt(before[0].qty + lines[0].qty)}` : `${lines.length} pièces`;
-  toast(`${what} au panier.`, { tone: 'ok', key: 'cart', action: { label: 'Voir', run: () => navigate('order') } });
 }
 
 /** « Combien en reste-t-il ? » : vérifie le stock d'une pièce. @returns {Promise<object|null>} résultat du comptage */

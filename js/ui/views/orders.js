@@ -6,10 +6,11 @@ import { html, fmtInt, fmtDateTime, fmtRelative, plural } from '../../lib/text.j
 import { icon, actions } from '../dom.js';
 import { state, db, depot, can, run } from '../state.js';
 import { stockOf, incomingParcels } from '../../core/queries.js';
-import { atelierOrders, centralQueue, draftFor, orderLabel, orderUnits } from '../../core/planning.js';
+import { atelierOrders, centralQueue, purchaseOverview, draftFor, orderLabel, orderUnits } from '../../core/planning.js';
 import { cancelOrder, recallOrder } from '../../core/ops-orders.js';
 import { ORDER_STATUS } from '../../core/config.js';
 import { pageHead, segmented, chips, emptyState, voie } from '../components.js';
+import { alone } from '../buying.js';
 import { PAGE, moreButton } from '../more.js';
 import { openSheet, closeSheet, promptDialog, confirmDialog } from '../dialogs.js';
 import { printDocument } from '../print.js';
@@ -48,7 +49,7 @@ function render() {
 function renderAtelier(d) {
   const o = atelierOrders(db(), d.id);
   const draft = draftFor(db(), d.id);
-  const transfers = incomingParcels(db(), d.id);
+  const transfers = incomingParcels(db(), d.id), bought = purchaseOverview(db(), d.id).open.length; // achats passés avant l'arrivée d'un entrepôt central
   O.tab ??= o.toReceive.length ? 'receive' : o.pending.length ? 'pending' : 'receive';
   const items = [
     { value: 'receive', label: 'À recevoir', badge: o.toReceive.length || '' },
@@ -65,6 +66,7 @@ function renderAtelier(d) {
     ${pageHead({ title: 'Commandes', sub: d.name })}
     ${can('order.request') ? html`<div class="pad pad--tight"><a class="btn btn--primary btn--block" href="#/order" data-testid="new-order">${icon('cart')}${draft ? `Panier en cours · ${plural(draft.lines.length, 'ligne')}` : 'Nouvelle commande'}</a></div>` : ''}
     ${transfers ? html`<a class="banner banner--info banner--link" href="#/transfers">${icon('swap', 'i--sm')}<span class="banner__text">${plural(transfers, 'transfert')} d'un autre atelier à réceptionner</span>${icon('chevron', 'i--sm')}</a>` : ''}
+    ${bought ? html`<a class="banner banner--info banner--link" href="#/purchases?tab=open">${icon('truck', 'i--sm')}<span class="banner__text">${plural(bought, 'livraison fournisseur attendue', 'livraisons fournisseurs attendues')}</span>${icon('chevron', 'i--sm')}</a>` : ''}
     <div class="pad">${segmented({ action: 'orders.tab', value: O.tab, items, label: 'Commandes' })}</div>
     ${list.length ? html`<ul class="list list--long">${list.map((x) => orderRow(x, { pill: O.tab !== 'receive' }))}</ul>${moreButton('orders.more', list.length, all.length)}` : empty}
   </section>`;
@@ -93,7 +95,8 @@ function renderCentral(d) {
 /** La liste s'ouvrira sur les commandes en cours (celle qu'on vient d'envoyer). */
 export const showPending = () => Object.assign(O, { tab: 'pending', depotId: depot().id, limit: PAGE });
 
-export const ordersRoute = { title: 'Commandes', nav: 'orders', render };
+/** Sans entrepôt central, l'onglet « Commandes » ouvre les commandes fournisseurs. */
+export const ordersRoute = { title: 'Commandes', nav: 'orders', render, redirect: () => (alone() ? 'purchases' : '') };
 
 // ── Détail d'une commande ──
 const STEPS = [['submittedAt', 'submittedBy', 'Envoyée'], ['pickingAt', 'pickedBy', 'Préparation'], ['shippedAt', 'shippedBy', 'Expédiée'], ['receivedAt', 'receivedBy', 'Reçue']];

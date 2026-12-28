@@ -130,9 +130,12 @@ function randomOp(db, rnd) {
   if (r < 0.66) { const s = pick(orders.filter((o) => o.kind === 'internal' && o.status === 'submitted')); return s ? ['claimOrder', 'lea', { id: s.id }] : null; }
   if (r < 0.76) { const s = pick(orders.filter((o) => o.kind === 'internal' && (o.status === 'picking' || o.status === 'submitted'))); return s ? ['shipOrder', 'karim', { id: s.id, lines: s.lines.map((l) => ({ ean: l.ean, qty: Math.min(l.qty, stockOf(db, ORG.central, l.ean)) })) }] : null; }
   if (r < 0.84) { const s = pick(orders.filter((o) => o.status === 'shipped')); return s ? ['receiveOrder', 'admin', { id: s.id, lines: s.lines.map((l) => ({ ean: l.ean, qty: Math.max(0, (l.shipped ?? 0) - (rnd() < 0.2 ? 1 : 0)) })) }] : null; }
+  if (r < 0.86) return ['setPurchaseLines', 'karim', { supplierId: ORG.ykk, lines: [{ ean: pick(eans), qty: Math.floor(rnd() * 30) }] }];
   if (r < 0.88) return ['savePurchaseDraft', 'karim', { supplierId: ORG.ykk, lines: [{ ean: pick(eans), qty: 10 + Math.floor(rnd() * 50) }] }];
   if (r < 0.91) { const p = orders.find((o) => o.kind === 'supplier' && o.status === 'draft'); return p ? ['sendPurchase', 'karim', { id: p.id }] : null; }
   if (r < 0.94) { const p = pick(orders.filter((o) => o.kind === 'supplier' && (o.status === 'sent' || o.status === 'partial'))); return p ? ['receivePurchase', 'lea', { id: p.id, lines: p.lines.map((l) => ({ ean: l.ean, qty: Math.ceil((l.qty - (l.received ?? 0)) / 2) })) }] : null; }
+  if (r < 0.95) { const p = pick(orders.filter((o) => o.kind === 'supplier' && o.status === 'sent')); return p ? ['recallPurchase', 'karim', { id: p.id }] : null; }
+  if (r < 0.955) return ['assignSupplier', 'karim', { supplierId: rnd() < 0.7 ? ORG.ykk : '', eans: [pick(eans), pick(eans)] }];
   if (r < 0.97) return ['setLevels', 'mgrParis', { items: [{ ean: pick(eans), min: Math.floor(rnd() * 10), max: 10 + Math.floor(rnd() * 20) }] }];
   return ['upsertArticle', 'mgrParis', { ean: pick(eans), name: `Article ${Math.floor(rnd() * 100)}`, threshold: Math.floor(rnd() * 20) }];
 }
@@ -170,7 +173,7 @@ test('propriété : 1 200 opérations aléatoires — l\'appareil qui applique l
   assert.ok(applied > 250 && refused > 10, `${applied} appliquées, ${refused} refusées`);
   for (const s of Object.values(server.stocks)) for (const q of Object.values(s)) assert.ok(Number.isInteger(q) && q >= 0);
   // Chaque opération de l'atelier a réussi au moins une fois : la propriété ne porte pas que sur des refus
-  for (const name of ['moveBatch', 'undoBatch', 'saveKit', 'deleteKit', 'saveJob', 'takeForJob', 'returnFromJob', 'closeJob', 'cancelJob', 'reopenJob', 'linkEquivalent', 'unlinkEquivalent', 'countStock', 'settleCount', 'createParcel', 'settleParcel']) assert.ok(seen.has(name), `${name} jamais appliquée`);
+  for (const name of ['moveBatch', 'undoBatch', 'saveKit', 'deleteKit', 'saveJob', 'takeForJob', 'returnFromJob', 'closeJob', 'cancelJob', 'reopenJob', 'linkEquivalent', 'unlinkEquivalent', 'countStock', 'settleCount', 'createParcel', 'settleParcel', 'setPurchaseLines', 'recallPurchase', 'assignSupplier']) assert.ok(seen.has(name), `${name} jamais appliquée`);
   // Comptabilité des dossiers : ce qu'un dossier dit avoir prélevé = ce que l'historique a sorti pour lui, retours déduits
   for (const job of Object.values(server.jobs)) {
     const net = new Map();

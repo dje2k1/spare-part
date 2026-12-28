@@ -11,10 +11,10 @@ import { pageHead, emptyState, thumb, miniQty } from '../components.js';
 import { confirmDialog } from '../dialogs.js';
 import { picker, pickCode, resetPicker } from '../picker.js';
 import { listenWedge } from '../codebar.js';
-import { doneWithUndo, undoGroup, addToCart } from '../quick.js';
+import { doneWithUndo, undoGroup } from '../quick.js';
+import { addToCart, canOrder } from '../buying.js';
 import { navigate, back, refresh, route } from '../router.js';
 import { toast } from '../toast.js';
-import { canOrder } from './order-cart.js';
 import { jobForm } from './jobs.js';
 
 const K = { times: 1, draft: null };

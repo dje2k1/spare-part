@@ -44,6 +44,7 @@ const LABELS = {
   claimOrder: 'Prise en charge de commande', releaseOrder: 'Commande libérée', shipOrder: 'Expédition', receiveOrder: 'Réception de commande',
   savePurchaseDraft: 'Commande fournisseur', deletePurchaseDraft: 'Brouillon fournisseur supprimé', sendPurchase: 'Envoi au fournisseur',
   receivePurchase: 'Réception fournisseur', closePurchase: 'Commande fournisseur soldée', recallOrder: 'Commande rappelée',
+  setPurchaseLines: 'Commande fournisseur', recallPurchase: 'Commande fournisseur reprise', assignSupplier: 'Fournisseur des pièces',
   undoBatch: 'Annulation d\'un mouvement groupé', saveKit: 'Fiche de montage', deleteKit: 'Suppression de fiche',
   saveJob: 'Réparation', takeForJob: 'Prélèvement pour réparation', returnFromJob: 'Retour de réparation', closeJob: 'Réparation terminée',
   cancelJob: 'Annulation de réparation', reopenJob: 'Réparation rouverte', linkEquivalent: 'Équivalence', unlinkEquivalent: 'Équivalence retirée',

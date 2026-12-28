@@ -2,12 +2,12 @@
 // Ne remplace pas un audit manuel (lecteur d'écran, zoom 200 %), mais attrape contrastes, noms, rôles, étiquettes.
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, seedDemo, loginDemo, go, db } from './helpers.js';
+import { test, expect, seedDemo, loginDemo, go, db, noCentral } from './helpers.js';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /** Écrans par lots : chaque lot est un test, ils tournent en parallèle. */
 const SCREENS = {
-  'pièces et stock': ['#/home', '#/search', '#/articles', '#/reorder', '#/plan', '#/transfers', '#/scan/in', '#/scan/find', '#/photo', '#/labels'],
+  'pièces et stock': ['#/home', '#/search', '#/articles', '#/plan', '#/transfers', '#/scan/in', '#/scan/find', '#/photo', '#/labels'],
   'travail et suivi': ['#/jobs', '#/kits', '#/count', '#/inventory', '#/orders', '#/order', '#/levels', '#/journal', '#/dashboard', '#/reports'],
   administration: ['#/admin', '#/admin?s=users', '#/admin?s=depots', '#/admin?s=locations', '#/admin?s=import', '#/admin?s=export', '#/admin?s=settings', '#/admin?s=data'],
 };
@@ -79,6 +79,31 @@ for (const scheme of ['light', 'dark']) {
       await audit(page, 'nouveau compte');
     });
 
+    test('atelier sans entrepôt central : achats, brouillon, fournisseurs, retard', async ({ page }) => {
+      await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris', mutate: noCentral((d) => {
+        const [late, part] = Object.values(d.orders).filter((o) => o.status === 'sent');
+        late.sentAt = new Date(Date.now() - 60 * 86_400_000).toISOString();
+        Object.assign(part, { status: 'partial' });
+        part.lines[0].received = part.lines[0].qty;
+        for (const a of Object.values(d.articles).slice(0, 4)) { a.supplierId = ''; for (const id of Object.keys(d.depots)) if (a.ean in (d.stocks[id] ?? {})) d.stocks[id][a.ean] = 0; }
+      }) });
+      for (const hash of ['#/home', '#/purchases?tab=open', '#/purchases?tab=buy', '#/suppliers', '#/reports']) { await go(page, hash); await page.waitForTimeout(250); await audit(page, hash); }
+      await page.goBack(); // fournisseurs
+      await page.locator('[data-action="pu.supplier"]').nth(1).click();
+      await audit(page, 'fiche fournisseur');
+      await page.locator('#sheet [data-action="sheet.close"]').first().click();
+      await go(page, '#/purchases?tab=buy');
+      await page.locator('[data-action="pu.orphans"]').click();
+      await audit(page, 'même fournisseur pour…');
+      await page.locator('#sheet [data-action="sheet.close"]').first().click();
+      await page.locator('[data-action="pu.create"]').first().click();
+      await expect(page.locator('.po-line').first()).toBeVisible();
+      await audit(page, 'brouillon');
+      await go(page, '#/purchases?tab=open');
+      await page.locator('.order-row').first().click();
+      await audit(page, 'livraison en retard');
+    });
+
     test('entrepôt central : préparation, achats, réception', async ({ page }) => {
       await loginDemo(page, { name: 'Karim Benali', pin: '2468', depot: 'Entrepôt' });
       for (const hash of CENTRAL) { await go(page, hash); await page.waitForTimeout(250); await audit(page, hash); }
@@ -87,7 +112,7 @@ for (const scheme of ['light', 'dark']) {
       await page.waitForTimeout(300);
       await audit(page, 'préparation');
       await go(page, '#/purchases?tab=open');
-      await page.locator('[data-action="pu.open"]').first().click();
+      await page.locator('.order-row').first().click();
       await audit(page, 'commande fournisseur');
       await page.locator('a[href^="#/preceive/"]').click();
       await page.waitForTimeout(300);

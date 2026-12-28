@@ -157,13 +157,26 @@ test('import : l\'export « catalogue complet » se réimporte (conditionnement,
   const rows = rowsFor(table, guessColumns(table, { depot: db.depots[ORG.central], depots: Object.values(db.depots) }));
   const r = importCatalogue(db, karim, rows, { applyStock: true });
   assert.deepEqual([r.created, r.updated, r.stockSet], [1, 1, 0]);
-  assert.deepEqual(r.skipped.map((s) => s.reason), ['fournisseur « Inconnu SARL » inconnu (créez-le d\'abord)']);
+  assert.deepEqual([r.skipped.map((s) => s.reason), r.newSuppliers], [['fournisseur « Inconnu SARL » inconnu'], ['Inconnu SARL']]);
   const clasp = db.articles[EAN.clasp];
   assert.deepEqual([clasp.pack, clasp.supplierId, clasp.supplierRef, clasp.threshold], [25, ORG.ykk, 'YK-778', 6], 'fournisseur retrouvé par son nom (sans tenir compte de la casse)');
   assert.deepEqual([db.articles['40000011'].pack, db.articles['40000011'].name], [5, '-Nouvelle pièce'], 'apostrophe de protection du CSV retirée');
   // Colonnes absentes : fournisseur et référence conservés
   importCatalogue(db, karim, read(`ean13;name\n${EAN.clasp};Fermoir clip renommé`));
   assert.deepEqual([db.articles[EAN.clasp].name, db.articles[EAN.clasp].supplierId, db.articles[EAN.clasp].supplierRef], ['Fermoir clip renommé', ORG.ykk, 'YK-778']);
+});
+
+test('import : les fournisseurs cités et absents sont créés sur demande, une seule fois chacun', () => {
+  const db = smallDb(), sophie = ctxFor(db, 'mgrParis');
+  const rows = read(`ean;name;fournisseur\n${EAN.zip};Zip YKK 20cm;Maison Laiton\n40000011;Rivet;maison laiton\n40000012;Œillet;Cuirs du Nord`);
+  const seen = importCatalogue(db, sophie, rows, { dryRun: true, makeSuppliers: true });
+  assert.deepEqual([seen.newSuppliers, seen.created, seen.updated, seen.skipped, Object.keys(db.suppliers)], [['Maison Laiton', 'Cuirs du Nord'], 2, 1, [], []], 'aperçu : rien n\'est écrit');
+  importCatalogue(db, sophie, rows, { makeSuppliers: true });
+  const nameOf = (ean) => db.suppliers[db.articles[ean].supplierId]?.name;
+  assert.deepEqual([Object.keys(db.suppliers).length, nameOf(EAN.zip), nameOf('40000011'), nameOf('40000012')], [2, 'Maison Laiton', 'Maison Laiton', 'Cuirs du Nord']);
+  assert.match(db.audit[0].message ?? db.audit[0].text ?? JSON.stringify(db.audit[0]), /2 fournisseurs créés/);
+  const again = importCatalogue(db, sophie, rows, { dryRun: true, makeSuppliers: true });
+  assert.deepEqual([again.newSuppliers, again.unchanged], [[], 3], 'réimporté : plus rien à créer');
 });
 
 test('import : code et quantité suffisent pour une pièce déjà connue', () => {
@@ -246,7 +259,7 @@ test('catalogue exporté puis réimporté tel quel, dans chaque dépôt et dans 
       const titles = roleTitles(table, { depot, depots: Object.values(db.depots) });
       assert.deepEqual([titles.stock, titles.place], [`Quantité ${depot.code}`, `Emplacement ${depot.code}`]);
       const r = importCatalogue(db, { ...admin, depotId: depot.id }, rowsFor(table, guessColumns(table, { depot, depots: Object.values(db.depots) })), { dryRun: true, applyStock: true, applyPlaces: true });
-      assert.deepEqual({ ...r, coded: r.coded.length }, { total: list.length, created: 0, updated: 0, unchanged: list.length, stockSet: 0, placed: 0, newPlaces: 0, codeless: 0, coded: 0, skipped: [] }, depot.name);
+      assert.deepEqual({ ...r, coded: r.coded.length }, { total: list.length, created: 0, updated: 0, unchanged: list.length, stockSet: 0, placed: 0, newPlaces: 0, codeless: 0, coded: 0, newSuppliers: [], skipped: [] }, depot.name);
     }
   }
 });

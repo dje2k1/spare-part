@@ -2,6 +2,7 @@
 // recherche et le rail des grands écrans.
 import { db, depot, can, cached } from './state.js';
 import { incomingParcels } from '../core/queries.js';
+import { direct } from './buying.js';
 import { openJobs, countPlan, gapsToSettle } from '../core/work.js';
 import { buildIndex } from '../core/search.js';
 
@@ -20,11 +21,10 @@ const ALL = [
   ['Stock', 'plan', 'map', 'Plan des emplacements', always, 'rack rayonnage étagère case'],
   ['Stock', 'inventory', 'clipboard', 'Inventaire guidé', () => can('inventory'), 'comptage complet signature'],
   ['Stock', 'labels', 'tag', 'Étiquettes', () => can('labels'), 'imprimer code-barres imprimante'],
-  ['Approvisionnement', 'orders', 'truck', () => (central() ? 'Commandes des ateliers' : 'Mes commandes'), always, 'livraison réception préparer expédier'],
-  ['Approvisionnement', 'order', 'cart', 'Panier de commande', () => !central() && can('order.request'), 'commander entrepôt'],
-  ['Approvisionnement', 'purchases', 'cart', 'Commandes fournisseurs', () => central() && can('purchase.manage'), 'achat acheter livraison'],
-  ['Approvisionnement', 'suppliers', 'store', 'Fournisseurs', () => central() && can('supplier.manage'), 'contact délai'],
-  ['Approvisionnement', 'reorder', 'list', 'À réapprovisionner', () => can('stock.adjust'), 'alerte rupture manque réassort'],
+  ['Approvisionnement', 'orders', 'truck', () => (central() ? 'Commandes des ateliers' : 'Mes commandes'), () => central() || !direct(), 'livraison réception préparer expédier'],
+  ['Approvisionnement', 'order', 'cart', 'Panier de commande', () => !direct() && can('order.request'), 'commander entrepôt réapprovisionner réassort alerte rupture manque'],
+  ['Approvisionnement', 'purchases', 'cart', 'Commandes fournisseurs', () => direct() && can('order.receive'), 'achat acheter livraison réapprovisionner réassort alerte rupture manque'],
+  ['Approvisionnement', 'suppliers', 'store', 'Fournisseurs', () => direct() && can('supplier.manage'), 'contact délai téléphone'],
   ['Approvisionnement', 'levels', 'sliders', 'Seuils intelligents', () => can('levels.manage'), 'minimum maximum consommation'],
   ['Pilotage', 'dashboard', 'chart', 'Tableau de bord', always, 'statistiques indicateurs valeur graphique'],
   ['Pilotage', 'reports', 'file', 'Rapport hebdomadaire', () => can('reports'), 'semaine imprimer bilan'],

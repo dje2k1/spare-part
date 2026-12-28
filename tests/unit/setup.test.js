@@ -5,6 +5,7 @@ import { setupSteps, backupState } from '../../js/core/setup.js';
 import { briefing } from '../../js/core/planning.js';
 import { depotPlaces, placeStats, planModel, locCode } from '../../js/core/queries.js';
 import * as ops from '../../js/core/ops.js';
+import { saveSupplier } from '../../js/core/ops-orders.js';
 import { emptyDb } from '../../js/core/schema.js';
 import { NOW, IDS, EAN, ORG, FAKE_PIN, smallDb, orgDb, ctxFor } from './helpers.js';
 
@@ -17,6 +18,8 @@ test('mise en service : chaque étape se coche dès que la base le montre', () =
   db.users[IDS.admin] = { id: IDS.admin, name: 'Administrateur', role: 'admin', depotId: IDS.paris, pin: { ...FAKE_PIN } };
   db.stocks[IDS.paris] = {};
   const admin = ctxFor(db, 'admin');
+  assert.deepEqual(left(db, IDS.paris), ['places', 'suppliers', 'catalogue', 'stock', 'users']);
+  saveSupplier(db, admin, { name: 'YKK France', leadDays: 12 });
   assert.deepEqual(left(db, IDS.paris), ['places', 'catalogue', 'stock', 'users']);
   ops.saveLocations(db, admin, { depotId: IDS.paris, codes: ['R1-A1-E1', 'R1-A1-E2'] });
   assert.deepEqual(left(db, IDS.paris), ['catalogue', 'stock', 'users']);
@@ -33,7 +36,7 @@ test('mise en service d\'un entrepôt central : il commence par les ateliers', (
   db.depots[ORG.central] = { id: ORG.central, name: 'Entrepôt', location: '', code: 'CEN', kind: 'central' };
   assert.equal(left(db, ORG.central)[0], 'depots');
   assert.ok(!left(orgDb(), ORG.central).includes('depots'));
-  assert.ok(!setupSteps(orgDb(), IDS.paris).some((s) => s.key === 'depots'), 'un atelier n\'en crée pas');
+  assert.ok(!setupSteps(orgDb(), IDS.paris).some((s) => s.key === 'depots' || s.key === 'suppliers'), 'un atelier livré par l\'entrepôt n\'a ni dépôt ni fournisseur à créer');
 });
 
 test('sauvegarde à refaire : une semaine ET trente modifications, jamais en démonstration', () => {

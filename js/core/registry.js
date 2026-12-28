@@ -6,8 +6,8 @@ import * as orders from './ops-orders.js';
 import * as work from './ops-work.js';
 import { importCatalogue, importSuggestedParts } from './ops-import.js';
 
-/** Import du catalogue : `{ rows, dryRun?, applyStock?, applyPlaces?, makeCodes? }`. */
-export const importCatalogueOp = (db, ctx, p) => importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true, applyPlaces: p?.applyPlaces === true, makeCodes: p?.makeCodes === true });
+/** Import du catalogue : `{ rows, dryRun?, applyStock?, applyPlaces?, makeCodes?, makeSuppliers? }`. */
+export const importCatalogueOp = (db, ctx, p) => importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true, applyPlaces: p?.applyPlaces === true, makeCodes: p?.makeCodes === true, makeSuppliers: p?.makeSuppliers === true });
 /** Pièces suggérées par l'analyse photo : `{ parts }`. */
 export const importSuggestedPartsOp = (db, ctx, p) => importSuggestedParts(db, ctx, p?.parts);
 
@@ -52,6 +52,9 @@ export const OPS = Object.freeze({
   receivePurchase: orders.receivePurchase,
   closePurchase: orders.closePurchase,
   recallOrder: orders.recallOrder,
+  setPurchaseLines: orders.setPurchaseLines,
+  recallPurchase: orders.recallPurchase,
+  assignSupplier: orders.assignSupplier,
   moveBatch: work.moveBatch,
   undoBatch: work.undoBatch,
   saveKit: work.saveKit,

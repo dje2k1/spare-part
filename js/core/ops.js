@@ -10,11 +10,11 @@
 // Les paramètres sont traités comme NON FIABLES (ils peuvent venir d'un appareil distant) : tout est validé.
 import { LIMITS, ROLES, DEPOT_KINDS } from './config.js';
 import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
-import { locCode, stockOf, totalStock, levelOf, isLow } from './queries.js';
+import { locCode, stockOf, totalStock, levelOf, isLow, centralDepot } from './queries.js';
 import { isImageDataUrl } from '../lib/image.js';
 import { toInt, intIn, toMoney, plural } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
+  fail, own, obj, list, need, depotFor, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
   parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
 } from './ops-kit.js';
 

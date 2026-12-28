@@ -104,6 +104,20 @@ export function voie(done, total, label) {
     ${Array.from({ length: all ? n : 2 }, (_, i) => html`<i class="voie__stop ${(all ? i < done : i ? done >= n : done > 0) ? 'is-done' : ''}"></i>`)}</span>`;
 }
 
+/**
+ * La ligne : un rail, ses stations, et chaque commande là où elle en est vraiment.
+ * `trains` : [{ x (0 à 1 le long du rail), label, more, status }] ; `mid` : deux stations intermédiaires ; `to` : adresse.
+ */
+export function ligne({ title, tone = '', sum = '', stops, trains, mid = true, to = '', hue = '', none = '', testid = '' }) {
+  const inside = html`<span class="ligne__head"><span class="ligne__title ${tone}">${title}</span>${sum ? html`<span class="ligne__sum">${sum}</span>` : ''}</span>
+    <span class="ligne__track" aria-hidden="true"><span class="ligne__rail"></span>
+      <span class="ligne__stop ligne__stop--0"></span>${mid ? html`<span class="ligne__stop ligne__stop--1"></span><span class="ligne__stop ligne__stop--2"></span>` : ''}<span class="ligne__stop ligne__stop--end"></span>
+      ${trains.map((t, i) => html`<span class="ligne__lane" style="--x:${(t.x * 100).toFixed(2)}%;--d:${60 + i * 80}ms"><span class="ligne__train" data-status="${t.status ?? ''}">${t.label}${t.more ? html`<b>+${t.more}</b>` : ''}</span></span>`)}</span>
+    <span class="ligne__stops">${stops.map((x) => html`<span>${x}</span>`)}</span>
+    ${none ? html`<span class="ligne__empty">${none}</span>` : ''}`;
+  return to ? html`<a class="ligne ${hue}" href="#/${to}" data-testid="${testid}">${inside}</a>` : html`<div class="ligne ${hue}" data-testid="${testid}">${inside}</div>`;
+}
+
 /** Fin d'un travail : la rame quitte `from` vers `to` (`at` : où elle en est, de 0 à 1), puis ce qu'on peut faire ensuite. */
 export function terminus({ title, text, from, to, at = 1, actions = '' }) {
   return html`<div class="page-head terminus" role="status" data-testid="terminus">

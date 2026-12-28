@@ -1,23 +1,21 @@
 // Étiquettes (fonction avancée) : choisir des pièces ou des emplacements, le nombre d'exemplaires, puis
 // imprimer sur l'imprimante de CET appareil (bureau : planches A4 ; thermique : rouleau, impression
 // système ou fichier ZPL). Le profil d'imprimante est une préférence d'appareil.
-import { html, plural, localDay } from '../../lib/text.js';
+import { html, fmtInt, plural, localDay } from '../../lib/text.js';
 import { LABEL_FORMATS, PRINTER_TYPES, normalizePrinter, toZpl } from '../../lib/labels.js';
-import { isCode } from '../../lib/ean.js';
-import { icon, actions, $, val, download } from '../dom.js';
-import { patchHtml } from '../patch.js';
+import { icon, actions, val, download } from '../dom.js';
 import { db, depot, can, prefs } from '../state.js';
 import { articleLocations, depotPlaces, locCode, reorderList, resolveEan } from '../../core/queries.js';
-import { searchArticles } from '../../core/find.js';
-import { pageHead, segmented, emptyState } from '../components.js';
+import { pageHead, segmented, emptyState, miniQty } from '../components.js';
+import { picker, resetPicker } from '../picker.js';
 import { openSheet, closeSheet } from '../dialogs.js';
 import { printLabelJob, printerProfile, articleItem, locationItem } from '../print.js';
-import { navigate } from '../router.js';
+import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
-import { codeBar, listenWedge, openCamera } from '../codebar.js';
+import { listenWedge } from '../codebar.js';
 
-const L = { tab: 'articles', picks: new Map(), q: '', rack: '', skip: 0 };
+const L = { tab: 'articles', picks: new Map(), rack: '', skip: 0 };
 let stopWedge = null;
 
 export const printerLabel = () => {
@@ -61,26 +59,18 @@ function readPrinterForm(form) {
 }
 
 // ── Écran ──
-function picked() {
-  return [...L.picks.entries()].map(([ean, copies]) => ({ a: db().articles[ean], copies })).filter((x) => x.a);
-}
-
-function results() {
-  const rows = L.q ? searchArticles(db(), depot().id, { q: L.q, limit: 8 }) : [];
-  return rows.length ? html`<ul class="list labels__results">${rows.map((r) => html`<li data-key="${r.article.ean}"><button type="button" class="row" data-action="labels.add" data-ean="${r.article.ean}"><span class="row__body"><span class="row__title">${r.article.name}</span><span class="row__meta num">${r.article.ean}</span></span>${icon('plus', 'i--sm')}</button></li>`)}</ul>` : '';
-}
+const picked = () => [...L.picks.entries()].map(([ean, copies]) => ({ a: db().articles[ean], copies })).filter((x) => x.a);
 
 function articlesTab() {
   const list = picked();
   return html`
-    ${codeBar({ id: 'labels-q', placeholder: 'Scanner ou rechercher une pièce', submit: 'labels.find', input: 'labels.search', camera: 'labels.camera' })}
+    ${picker('labels', { onPick: add })}
     <div class="chips chips--wrap labels__quick">
       <button type="button" class="chip" data-action="labels.alerts">${icon('alert', 'i--sm')}Pièces sous le seuil</button>
       ${list.length ? html`<button type="button" class="chip" data-action="labels.clear">${icon('x', 'i--sm')}Vider la liste</button>` : ''}</div>
-    <div id="labels-results" aria-live="polite">${results()}</div>
     ${list.length ? html`<h3 class="eyebrow section-title">${plural(list.length, 'pièce')} · ${plural(list.reduce((n, x) => n + x.copies, 0), 'étiquette')}</h3>
       <ul class="list" data-flip>${list.map(({ a, copies }) => html`<li class="row row--compact" data-key="${a.ean}"><span class="row__body"><span class="row__title">${a.name}</span><span class="row__meta num">${a.ean}</span></span>
-        <span class="mini-qty"><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="-1" aria-label="Une étiquette de moins">${icon('minus', 'i--sm')}</button><span class="mini-qty__val num">${copies}<span class="sr-only"> ${copies > 1 ? 'exemplaires' : 'exemplaire'}</span></span><button type="button" class="mini-qty__btn" data-action="labels.copies" data-ean="${a.ean}" data-delta="1" aria-label="Une étiquette de plus">${icon('plus', 'i--sm')}</button></span></li>`)}</ul>`
+        ${miniQty({ step: 'labels.copies', change: 'labels.set', ean: a.ean, value: copies, max: 500, name: a.name })}</li>`)}</ul>`
       : emptyState({ icon: 'tag', title: 'Aucune pièce choisie', text: 'Scannez ou recherchez les pièces à étiqueter.' })}`;
 }
 
@@ -101,60 +91,48 @@ function jobList() {
   return picked().map(({ a, copies }) => ({ item: articleItem(a, locCode(articleLocations(db(), a.ean, depot().id)[0])), copies }));
 }
 
-function paint() {
-  const host = $('#labels-body');
-  if (!host) return;
-  const p = printerProfile();
+function render() {
+  const p = printerProfile(), f = LABEL_FORMATS[p.format];
   const total = jobList().reduce((n, x) => n + x.copies, 0);
-  const f = LABEL_FORMATS[p.format];
-  patchHtml(host, html`
-    <div class="card printer-card"><span class="printer-card__icon">${icon('printer')}</span><span class="grow"><strong>${p.type === 'thermal' ? 'Imprimante thermique' : 'Imprimante de bureau'}</strong><span class="muted printer-card__fmt">${f.name}${p.type === 'thermal' ? ` · ${p.dpi} dpi · ${p.output === 'zpl' ? 'fichier ZPL' : 'impression système'}` : ''}</span></span>
-      <button type="button" class="btn btn--text" data-action="labels.printer">Modifier</button></div>
-    ${segmented({ action: 'labels.tab', value: L.tab, label: 'Type d\'étiquettes', items: [{ value: 'articles', label: 'Pièces', icon: 'tag' }, { value: 'locations', label: 'Emplacements', icon: 'qr' }] })}
-    <div class="labels__panel">${L.tab === 'articles' ? articlesTab() : locationsTab()}</div>
-    ${f.kind === 'sheet' ? html`<label class="field"><span class="field__label">Planche entamée : cases déjà utilisées</span><input class="input input--mono" type="number" min="0" max="${f.cols * f.rows - 1}" value="${L.skip}" data-input="labels.skip"></label>` : ''}
-    <div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="labels.print" ${total ? '' : 'disabled'}>${icon(p.output === 'zpl' ? 'download' : 'printer')}${p.output === 'zpl' ? 'Télécharger' : 'Imprimer'} ${plural(total, 'étiquette')}</button></div>`);
+  return html`<section>${pageHead({ title: 'Étiquettes', sub: depot().name })}
+    <div class="pad stack">
+      <div class="card printer-card"><span class="printer-card__icon">${icon('printer')}</span><span class="grow"><strong>${p.type === 'thermal' ? 'Imprimante thermique' : 'Imprimante de bureau'}</strong><span class="muted printer-card__fmt">${f.name}${p.type === 'thermal' ? ` · ${p.dpi} dpi · ${p.output === 'zpl' ? 'fichier ZPL' : 'impression système'}` : ''}</span></span>
+        <button type="button" class="btn btn--text" data-action="labels.printer">Modifier</button></div>
+      ${segmented({ action: 'labels.tab', value: L.tab, label: 'Type d\'étiquettes', items: [{ value: 'articles', label: 'Pièces', icon: 'tag' }, { value: 'locations', label: 'Emplacements', icon: 'qr' }] })}
+      <div class="labels__panel" data-key="${L.tab}">${L.tab === 'articles' ? articlesTab() : locationsTab()}</div>
+      ${total && f.kind === 'sheet' ? html`<label class="field"><span class="field__label">Planche entamée : cases déjà utilisées</span><input class="input input--mono" type="number" inputmode="numeric" min="0" max="${f.cols * f.rows - 1}" value="${L.skip}" data-change="labels.skip"></label>` : ''}</div>
+    ${total ? html`<div class="sticky-action"><button type="button" class="btn btn--primary btn--block" data-action="labels.print">${icon(p.output === 'zpl' ? 'download' : 'printer')}<span>${p.output === 'zpl' ? 'Télécharger' : 'Imprimer'} <span class="num" data-flap>${fmtInt(total)}</span> ${total > 1 ? 'étiquettes' : 'étiquette'}</span></button></div>` : ''}</section>`;
 }
 
-function addEan(scanned) {
-  const code = resolveEan(db(), scanned);
-  if (!code) { feedback('error'); toast(`Code ${scanned} inconnu du catalogue.`, { tone: 'error' }); return false; }
+function add(ean) {
+  L.tab = 'articles';
+  L.picks.set(ean, Math.min(500, (L.picks.get(ean) ?? 0) + 1));
+  refresh();
+}
+/** Douchette : utilisable aussi depuis l'onglet « Emplacements ». */
+function onWedge(code) {
+  const ean = resolveEan(db(), code);
+  if (!ean) { feedback('error'); toast(`Code ${code} inconnu du catalogue.`, { tone: 'error' }); return; }
   feedback('scan');
-  L.picks.set(code, (L.picks.get(code) ?? 0) + 1);
-  L.q = '';
-  paint();
-  return true;
+  add(ean);
 }
 
 export const labelsRoute = {
-  title: 'Étiquettes', back: true, perm: 'labels', refresh: 'none',
-  render: () => html`<section>${pageHead({ title: 'Étiquettes', sub: depot().name })}<div id="labels-body" class="pad stack"></div></section>`,
-  mount() { paint(); stopWedge?.(); stopWedge = listenWedge((code) => { L.tab = 'articles'; addEan(code); }); },
-  unmount() { stopWedge?.(); stopWedge = null; },
+  title: 'Étiquettes', back: true, perm: 'labels', render,
+  mount() { stopWedge?.(); stopWedge = listenWedge(onWedge); },
+  unmount() { stopWedge?.(); stopWedge = null; resetPicker('labels'); },
 };
 
 export function initLabels() {
+  const copies = (ean, n) => { if (n <= 0) L.picks.delete(ean); else L.picks.set(ean, Math.min(500, n)); refresh(); };
   actions({
-    'labels.tab': (el) => { L.tab = el.dataset.value; paint(); },
-    'labels.search': (el) => { L.q = el.value.trim(); const host = $('#labels-results'); if (host) patchHtml(host, html`${results()}`); },
-    'labels.find'(form) {
-      const q = val(form, 'q');
-      if (isCode(q)) { addEan(q); return; }
-      const found = searchArticles(db(), depot().id, { q });
-      if (found.length === 1) addEan(found[0].article.ean);
-      else if (!found.length) { feedback('error'); toast('Aucune pièce trouvée.', { tone: 'error' }); }
-    },
-    'labels.camera': () => openCamera({ title: 'Scanner des pièces', onCode: (code) => { addEan(code); return true; } }),
-    'labels.add': (el) => addEan(el.dataset.ean),
-    'labels.copies': (el) => {
-      const n = (L.picks.get(el.dataset.ean) ?? 0) + Number(el.dataset.delta);
-      if (n <= 0) L.picks.delete(el.dataset.ean); else L.picks.set(el.dataset.ean, Math.min(500, n));
-      paint();
-    },
-    'labels.alerts': () => { for (const r of reorderList(db(), depot().id)) if (!L.picks.has(r.article.ean)) L.picks.set(r.article.ean, 1); paint(); },
-    'labels.clear': () => { L.picks.clear(); paint(); },
-    'labels.rack': (el) => { L.rack = el.dataset.value; paint(); },
-    'labels.skip': (el) => { L.skip = Math.max(0, Math.floor(Number(el.value)) || 0); },
+    'labels.tab': (el) => { L.tab = el.dataset.value; refresh(); },
+    'labels.copies': (el) => copies(el.dataset.ean, (L.picks.get(el.dataset.ean) ?? 0) + Number(el.dataset.delta)),
+    'labels.set': (el) => copies(el.dataset.ean, Math.floor(Number(el.value)) || 0),
+    'labels.alerts': () => { for (const r of reorderList(db(), depot().id)) if (!L.picks.has(r.article.ean)) L.picks.set(r.article.ean, 1); refresh(); },
+    'labels.clear': () => { L.picks.clear(); refresh(); },
+    'labels.rack': (el) => { L.rack = el.dataset.value; refresh(); },
+    'labels.skip': (el) => { L.skip = Math.max(0, Math.floor(Number(el.value)) || 0); refresh(); },
     'labels.print'() {
       const job = jobList();
       const p = printerProfile();
@@ -163,7 +141,8 @@ export function initLabels() {
         toast('Fichier ZPL téléchargé : envoyez-le à l\'imprimante (outil du fabricant, partage réseau ou USB).', { tone: 'ok', ms: 7000 });
         return;
       }
-      const n = printLabelJob(job, { profile: p, skip: L.skip });
+      const n = printLabelJob(job, { profile: p, skip: L.skip }), f = LABEL_FORMATS[p.format];
+      if (f.kind === 'sheet') { L.skip = (L.skip + n) % (f.cols * f.rows); refresh(); } // la prochaine impression reprend où la planche s'arrête
       toast(`${plural(n, 'étiquette envoyée', 'étiquettes envoyées')} à l'impression.`, { tone: 'ok' });
     },
     'labels.printer': () => printerSheet(),
@@ -175,7 +154,7 @@ export function initLabels() {
       prefs.set('printer', readPrinterForm(form));
       await closeSheet();
       toast('Imprimante enregistrée pour cet appareil.', { tone: 'ok' });
-      paint();
+      refresh();
     },
     'labels.test'(el) {
       const p = readPrinterForm(el.closest('form'));

@@ -24,7 +24,7 @@ const order = () => db().orders[R.id];
 const expected = (o, l) => (o.kind === 'supplier' ? Math.max(0, l.qty - (l.received ?? 0)) : l.shipped ?? 0);
 const waiting = (o) => Boolean(o) && ((o.kind === 'internal' && o.status === 'shipped') || (o.kind === 'supplier' && (o.status === 'sent' || o.status === 'partial')));
 const placeOf = (ean) => articleLocations(db(), ean, depot().id)[0] ?? null;
-const fromOf = (o) => (o.kind === 'supplier' ? db().suppliers[o.supplierId]?.name : db().depots[o.sourceId]?.name) ?? '—';
+const fromOf = (o) => (o.kind === 'supplier' ? db().suppliers[o.supplierId]?.name ?? o.supplierName : db().depots[o.sourceId]?.name) ?? '—';
 
 const CONF = {
   stay: true,
@@ -59,7 +59,7 @@ function render(r) {
   if (R.id !== id) Object.assign(R, { id, done: null });
   const o = order();
   if (R.done && o) return arrived(o);
-  if (!waiting(o)) return html`<section>${pageHead({ title: 'Livraison introuvable' })}${emptyState({ icon: 'inbox', title: o ? 'Cette commande n\'attend pas de réception' : 'Commande introuvable', text: 'Elle a peut-être déjà été réceptionnée sur un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/orders">Voir les commandes</a>` })}</section>`;
+  if (!waiting(o)) return html`<section>${pageHead({ title: 'Livraison introuvable' })}${emptyState({ icon: 'inbox', title: o ? 'Cette commande n\'attend pas de réception' : 'Commande introuvable', text: 'Elle a peut-être déjà été réceptionnée sur un autre appareil.', action: html`<a class="btn btn--secondary btn--sm" href="#/${r.name === 'preceive' ? 'purchases' : 'orders'}">Voir les commandes</a>` })}</section>`;
   const when = o.kind === 'supplier' ? `commandée ${fmtRelative(o.sentAt)}` : `expédiée ${fmtRelative(o.shippedAt)}${o.shippedBy ? ` par ${o.shippedBy}` : ''}`;
   openCheck(o.id, CONF);
   const s = checkStatus();

@@ -2,7 +2,7 @@
 // les écrans sont partageables (liens profonds) et l'état est restauré au rechargement.
 import { $, $$, setHtml, whenReleased } from './dom.js';
 import { patchHtml } from './patch.js';
-import { watchMore } from './more.js';
+import { watchMore, showPressed } from './more.js';
 import { leaving, slideFrom, still } from './motion.js';
 import { state, can } from './state.js';
 import { closeTransient } from './dialogs.js';
@@ -13,7 +13,7 @@ import { keepAwake } from './awake.js';
 /**
  * Un écran. `redirect` : autre adresse à ouvrir à la place ('' : aucune). `again` : son onglet, touché alors qu'il est déjà
  * ouvert. `awake` : l'écran du téléphone reste allumé. `mount` est aussi appelé à chaque mise à jour (r.via === 'update').
- * @type {Record<string, {title:string|((r:object)=>string), nav?:string, back?:boolean, perm?:string, awake?:boolean, redirect?:(r:object)=>string, again?:()=>void, render:(r:object)=>import('../lib/text.js').SafeHtml, mount?:(root:HTMLElement,r:object)=>void, unmount?:()=>void, refresh?:'render'|'none'}>}
+ * @type {Record<string, {title:string|((r:object)=>string), nav?:string, back?:boolean|(()=>boolean), perm?:string, awake?:boolean, redirect?:(r:object)=>string, again?:()=>void, render:(r:object)=>import('../lib/text.js').SafeHtml, mount?:(root:HTMLElement,r:object)=>void, unmount?:()=>void, refresh?:'render'|'none'}>}
  */
 const routes = Object.create(null);
 let current = null;
@@ -79,7 +79,7 @@ function paintChrome(def, r) {
   if (def.brand) { top.textContent = 'MODE'; top.className = 'topbar__title topbar__brand'; }
   else { top.textContent = title; top.className = 'topbar__title'; }
   document.title = def.brand ? 'MODE — Gestion de Stock' : `${title} · MODE Stock`;
-  $('#btn-back').hidden = !def.back;
+  $('#btn-back').hidden = !(typeof def.back === 'function' ? def.back() : def.back);
   const was = $('.tabbar__btn[aria-current]');
   $$('[data-nav]').forEach((a) => (a.dataset.nav === (def.nav ?? r.name) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const now = $('.tabbar__btn[aria-current]');
@@ -155,6 +155,7 @@ function renderNow({ keepScroll }) {
     const tab = origin?.closest('.tabbar') || !from;
     markEntering(root, land(root) ? 'fly' : tab ? 'tab' : dir < 0 ? 'back' : dir > 0 ? 'forward' : 'tab');
     watchMore(root);
+    showPressed(root);
   }
   syncTopbar();
 }

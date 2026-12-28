@@ -8,6 +8,7 @@ import { pinPolicy, upgradeLegacyPins } from '../../core/auth.js';
 import { buildFreshDb } from '../../core/seed.js';
 import { makeBackup } from '../../core/schema.js';
 import { backupState } from '../../core/setup.js';
+import { centralDepot } from '../../core/queries.js';
 import { KEYS } from '../../core/config.js';
 import { openSheet, closeSheet, confirmDialog, promptDialog } from '../dialogs.js';
 import { doneWithUndo } from '../quick.js';
@@ -26,6 +27,8 @@ const RULES = [
   ['coverDaysAtelier', 'Réserve d\'un atelier', 'jours', 1, 120, 'Consommation couverte au-dessus du seuil.'],
   ['coverDaysCentral', 'Réserve de l\'entrepôt', 'jours', 1, 180, 'Consommation couverte au-dessus du seuil.'],
 ];
+/** Réglages sans objet tant qu'aucun entrepôt central ne livre les ateliers. */
+const ORG_ONLY = new Set(['leadDaysInternal', 'coverDaysCentral']);
 /** Choix parmi quelques valeurs ; une valeur hors liste (réglée autrefois) reste proposée. */
 const choices = (key, list, unit) => {
   const now = db().meta.settings[key];
@@ -43,7 +46,7 @@ export function settingsSection() {
       <label class="check check--long"><input type="checkbox" data-change="adm.briefing" ${s.briefing ? 'checked' : ''}><span><strong>Récapitulatif à la première connexion du jour</strong><span class="muted block">Livraisons à réceptionner, ruptures prévues, réparations à finir.</span></span></label></section>
     <section class="card"><h3 class="card__title">${icon('sliders', 'i--sm')}Calcul des seuils</h3>
       <p class="muted">Ces valeurs servent à proposer le seuil et le maximum de chaque pièce (<a href="#/levels">Seuils intelligents</a>).</p>
-      <ul class="rules">${RULES.map(([key, label, unit, min, max, hint]) => html`<li class="rule" data-key="${key}"><label class="rule__what" for="rule-${key}"><strong>${label}</strong><span class="muted block">${hint}</span></label>
+      <ul class="rules">${RULES.filter(([key]) => centralDepot(db()) || !ORG_ONLY.has(key)).map(([key, label, unit, min, max, hint]) => html`<li class="rule" data-key="${key}"><label class="rule__what" for="rule-${key}"><strong>${label}</strong><span class="muted block">${hint}</span></label>
         <span class="rule__val"><input class="input input--mono" id="rule-${key}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${s[key]}" data-change="adm.rule" data-id="${key}"><span class="muted">${unit}</span></span></li>`)}</ul></section></div>`;
 }
 /** Enregistre un réglage ; « Annuler » remet l'ancienne valeur. */

@@ -76,7 +76,9 @@ test('fmtRelative', () => {
   assert.equal(fmtRelative(new Date(now - 5 * 60_000), now), 'il y a 5 min');
   assert.equal(fmtRelative(new Date(now - 3 * 3600_000), now), 'il y a 3 h');
   assert.equal(fmtRelative(new Date(now - 2 * 86400_000), now), 'il y a 2 j');
-  assert.match(fmtRelative(new Date(now - 30 * 86400_000), now), /^\d{2}\/\d{2}\/\d{2}$/);
+  assert.equal(fmtRelative('2026-12-21T10:00:00', new Date('2027-01-10T10:00:00')), 'le 21 décembre');
+  assert.equal(fmtRelative('2027-01-01T10:00:00', new Date('2027-01-10T10:00:00')), 'le 1er janvier');
+  assert.match(fmtRelative(new Date(now - 400 * 86400_000), now), /^le \d{2}\/\d{2}\/\d{2}$/);
   assert.equal(fmtRelative('pas une date', now), '—');
 });
 

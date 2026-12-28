@@ -7,7 +7,6 @@ const LOOK = {
   home: ['brand', 'home'],
   scan: ['green', 'scan'],
   articles: ['indigo', 'box'],
-  reorder: ['red', 'list'],
   plan: ['teal', 'map'],
   transfers: ['blue', 'swap'],
   journal: ['slate', 'clock'],

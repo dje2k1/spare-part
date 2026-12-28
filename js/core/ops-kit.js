@@ -38,7 +38,6 @@ export function depotFor(db, ctx, depotId) {
   if (!can(ctx.user.role, 'depot.any') && ctx.user.depotId !== depotId) fail('Accès refusé à ce dépôt.', 'forbidden');
   return d;
 }
-export const centralDepot = (db) => Object.values(db.depots).find((d) => d.kind === 'central') ?? null;
 
 export const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 

@@ -1,10 +1,10 @@
 // Planification (lecture seule) : seuils intelligents, prévisions de rupture, commandes, briefing du jour,
 // rapport hebdomadaire. Fonctions pures (db, paramètres, now) → données.
-import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow } from './queries.js';
+import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow, buysDirect } from './queries.js';
 import { weekOf } from './ops-kit.js';
 import { openJobs, jobName, gapsToSettle, countPlan } from './work.js';
 import { backupState } from './setup.js';
-import { matches, natCompare as nat, plural } from '../lib/text.js';
+import { matches, natCompare as nat, plural, localDay } from '../lib/text.js';
 
 const DAY = 86_400_000;
 const days = (a, b) => (new Date(b).getTime() - new Date(a).getTime()) / DAY;
@@ -46,13 +46,23 @@ export function usageStats(db, depotId, ean, now = new Date(), { weeks = 13 } = 
   return { avgDaily, sdDaily: sdWeekly / Math.sqrt(7), total, weeks: span, activeWeeks, confidence, series };
 }
 
-/** Délai moyen mesuré envoi → réception des commandes d'un atelier (10 dernières, au moins 3), en jours. */
-export function measuredLeadDays(db, depotId) {
-  const done = Object.values(db.orders).filter((o) => o.kind === 'internal' && o.depotId === depotId && o.status === 'received' && o.submittedAt && o.receivedAt)
-    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 10);
+/** Délai moyen constaté, de l'envoi à la réception, sur les 10 dernières commandes livrées (null : moins de 3). */
+function meanLead(orders, sent) {
+  const done = orders.filter((o) => o.status === 'received' && o[sent] && o.receivedAt).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 10);
   if (done.length < 3) return null;
-  return Math.round((done.reduce((s, o) => s + days(o.submittedAt, o.receivedAt), 0) / done.length) * 10) / 10;
+  return Math.round((done.reduce((s, o) => s + days(o[sent], o.receivedAt), 0) / done.length) * 10) / 10;
 }
+/** Délai constaté entre l'entrepôt et un atelier, en jours. */
+export const measuredLeadDays = (db, depotId) => meanLead(Object.values(db.orders).filter((o) => o.kind === 'internal' && o.depotId === depotId), 'submittedAt');
+/** Délai constaté d'un fournisseur, en jours. */
+export const supplierLeadDays = (db, supplierId) => meanLead(Object.values(db.orders).filter((o) => o.kind === 'supplier' && o.supplierId === supplierId), 'sentAt');
+
+/** Délai retenu pour un fournisseur : celui de sa fiche, sinon le réglage. */
+const supplierDays = (db, supplierId) => db.suppliers[supplierId]?.leadDays ?? db.meta.settings.leadDaysSupplier;
+/** Jour d'arrivée attendu d'une commande envoyée à un fournisseur. */
+export const dueDate = (db, o) => new Date(new Date(o.sentAt).getTime() + supplierDays(db, o.supplierId) * DAY);
+/** Part du délai déjà écoulée : 0 à l'envoi, 1 le jour d'arrivée attendu, davantage ensuite. */
+export const elapsed = (db, o, now = new Date()) => (new Date(now) - new Date(o.sentAt)) / Math.max(1, dueDate(db, o) - new Date(o.sentAt));
 
 /**
  * Délai de réapprovisionnement d'un article dans un dépôt (jours). `measured` : délai mesuré de l'atelier
@@ -60,7 +70,7 @@ export function measuredLeadDays(db, depotId) {
  */
 export function leadDaysFor(db, depot, article, measured) {
   const s = db.meta.settings;
-  if (depot.kind === 'central') return db.suppliers[article.supplierId]?.leadDays ?? s.leadDaysSupplier;
+  if (buysDirect(db, depot)) return supplierDays(db, article.supplierId);
   return (measured === undefined ? measuredLeadDays(db, depot.id) : measured) ?? s.leadDaysInternal;
 }
 
@@ -94,7 +104,7 @@ export function levelProposals(db, depotId, now = new Date(), { changedOnly = fa
   const depot = db.depots[depotId];
   if (!depot) return [];
   const rows = [];
-  const measured = depot.kind === 'central' ? null : measuredLeadDays(db, depot.id);
+  const measured = buysDirect(db, depot) ? null : measuredLeadDays(db, depot.id);
   const used = db.usage?.[depotId] ?? {};
   for (const article of Object.values(db.articles)) {
     if (!used[article.ean]) continue; // jamais consommé ici : aucune proposition (voir proposeLevel)
@@ -165,23 +175,25 @@ export function pickList(db, order) {
   }).sort((a, b) => nat(a.loc ? [a.loc.rack, a.loc.allee, a.loc.etagere, a.loc.case].join('-') : '￿', b.loc ? [b.loc.rack, b.loc.allee, b.loc.etagere, b.loc.case].join('-') : '￿') || nat(a.name, b.name));
 }
 
-/** Commandes fournisseurs de l'entrepôt central. `late` : délai fournisseur dépassé. */
-export function purchaseOverview(db, centralId, now = new Date()) {
-  const all = Object.values(db.orders).filter((o) => o.kind === 'supplier' && o.depotId === centralId);
-  const lead = (o) => db.suppliers[o.supplierId]?.leadDays ?? db.meta.settings.leadDaysSupplier;
-  const open = all.filter((o) => o.status === 'sent' || o.status === 'partial').sort(byDate('sentAt'));
+/** Commandes fournisseurs d'un dépôt, les prochaines arrivées d'abord. `late` : jour d'arrivée dépassé. */
+export function purchaseOverview(db, depotId, now = new Date()) {
+  const all = Object.values(db.orders).filter((o) => o.kind === 'supplier' && o.depotId === depotId);
+  const open = all.filter((o) => o.status === 'sent' || o.status === 'partial').sort((a, b) => dueDate(db, a) - dueDate(db, b));
   return {
     drafts: all.filter((o) => o.status === 'draft').sort(byDate('createdAt')),
     open,
-    late: open.filter((o) => o.sentAt && days(o.sentAt, now) > lead(o)),
+    late: open.filter((o) => localDay(dueDate(db, o)) < localDay(now)),
     past: all.filter((o) => ['received', 'closed', 'cancelled'].includes(o.status)).sort(byDate('receivedAt')),
   };
 }
 
-/** Réassort de l'entrepôt regroupé par fournisseur (prêt à transformer en commandes fournisseurs). */
-export function purchaseSuggestions(db, centralId) {
+/** Brouillon en cours chez un fournisseur (le plus récent). */
+export const purchaseDraft = (db, depotId, supplierId) => Object.values(db.orders).filter((o) => o.kind === 'supplier' && o.status === 'draft' && o.depotId === depotId && o.supplierId === supplierId).sort(byDate('createdAt'))[0] ?? null;
+
+/** Ce qu'un dépôt doit racheter, par fournisseur. Une pièce déjà dans un brouillon n'est plus proposée. */
+export function purchaseSuggestions(db, depotId) {
   const groups = new Map();
-  for (const r of reorderList(db, centralId)) {
+  for (const r of reorderList(db, depotId, { withDraft: true })) {
     const key = r.article.supplierId && db.suppliers[r.article.supplierId] ? r.article.supplierId : '';
     if (!groups.has(key)) groups.set(key, { supplier: db.suppliers[key] ?? null, rows: [], cost: 0 });
     const g = groups.get(key);
@@ -201,9 +213,11 @@ export function briefing(db, { depotId, role, now = new Date(), local = false })
   const depot = db.depots[depotId];
   if (!depot) return [];
   const manager = role === 'manager' || role === 'admin';
+  const direct = buysDirect(db, depot);
   const items = [];
   const add = (it) => { if (it.count) items.push(it); };
   const ago = (iso) => Math.max(0, Math.floor(days(iso, now)));
+  const some = (list, text) => list.slice(0, 2).map(text).join(', ') + (list.length > 2 ? '…' : '');
 
   if (depot.kind === 'central') {
     const q = centralQueue(db, depot.id);
@@ -215,14 +229,7 @@ export function briefing(db, { depotId, role, now = new Date(), local = false })
     for (const o of q.toPrepare.concat(q.picking)) for (const l of o.lines) need.set(l.ean, (need.get(l.ean) ?? 0) + l.qty);
     const short = [...need].filter(([ean, n]) => stockOf(db, depot.id, ean) < n).length;
     add({ key: 'shortage', tone: 'low', icon: 'alert', to: 'orders', count: short, title: `${plural(short, 'pièce manque', 'pièces manquent')} pour servir les ateliers`, text: 'Demande des commandes en attente supérieure au stock' });
-    if (manager) {
-      const p = purchaseOverview(db, depot.id, now);
-      add({ key: 'late', tone: 'low', icon: 'clock', to: 'purchases', count: p.late.length, title: `${plural(p.late.length, 'commande')} fournisseur en retard`, text: p.late.slice(0, 2).map((o) => db.suppliers[o.supplierId]?.name).join(', ') });
-      add({ key: 'expected', tone: 'info', icon: 'truck', to: 'purchases', count: p.open.length - p.late.length, title: plural(p.open.length - p.late.length, 'livraison fournisseur attendue', 'livraisons fournisseur attendues'), text: '' });
-      const sugg = reorderList(db, depot.id).length;
-      add({ key: 'buy', tone: 'gold', icon: 'cart', to: 'purchases', count: sugg, title: `${plural(sugg, 'pièce')} à commander aux fournisseurs`, text: 'Préparer les commandes fournisseurs' });
-    }
-  } else {
+  } else if (!direct) {
     const o = atelierOrders(db, depot.id);
     add({ key: 'receive', tone: 'info', icon: 'truck', to: 'orders', count: o.toReceive.length, title: `${plural(o.toReceive.length, 'livraison')} à réceptionner`, text: o.toReceive.slice(0, 2).map((x) => `${orderLabel(x)} · ${plural(orderUnits(x, 'shipped'), 'pièce')}`).join(', ') });
     const refused = o.past.filter((x) => x.status === 'cancelled' && x.reason && days(x.cancelledAt, now) <= 2);
@@ -230,8 +237,19 @@ export function briefing(db, { depotId, role, now = new Date(), local = false })
     const toOrder = reorderList(db, depot.id, { withDraft: true }).length;
     add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: toOrder, title: `${plural(toOrder, 'pièce')} à commander`, text: 'Sous le seuil, rien en route' });
   }
+  if (direct) {
+    const p = purchaseOverview(db, depot.id, now);
+    const nameOf = (o) => db.suppliers[o.supplierId]?.name;
+    const today = p.open.filter((o) => localDay(dueDate(db, o)) === localDay(now));
+    if (manager) add({ key: 'late', tone: 'low', icon: 'clock', to: p.late.length === 1 ? `purchase/${p.late[0].id}` : 'purchases?tab=open', count: p.late.length, title: `${plural(p.late.length, 'commande')} fournisseur en retard`, text: some(p.late, nameOf) });
+    add({ key: 'expected', tone: 'info', icon: 'truck', to: today.length === 1 ? `purchase/${today[0].id}` : 'purchases?tab=open', count: today.length, title: plural(today.length, 'livraison fournisseur attendue aujourd\'hui', 'livraisons fournisseurs attendues aujourd\'hui'), text: some(today, nameOf) });
+    if (manager) {
+      const sugg = purchaseSuggestions(db, depot.id), n = sugg.reduce((s, g) => s + g.rows.length, 0);
+      add({ key: 'buy', tone: 'gold', icon: 'cart', to: 'purchases?tab=buy', count: n, title: `${plural(n, 'pièce')} à commander aux fournisseurs`, text: some(sugg.filter((g) => g.supplier), (g) => g.supplier.name) });
+      add({ key: 'drafts', tone: 'gold', icon: 'send', to: p.drafts.length === 1 ? `purchase/${p.drafts[0].id}` : 'purchases?tab=drafts', count: p.drafts.length, title: plural(p.drafts.length, 'commande à envoyer', 'commandes à envoyer'), text: some(p.drafts, nameOf) });
+    }
+  }
   const jobs = openJobs(db, depot.id, now);
-  const some = (list, text) => list.slice(0, 2).map(text).join(', ') + (list.length > 2 ? '…' : '');
   const due = jobs.filter((v) => v.late || v.today);
   add({ key: 'jobs', tone: due.some((v) => v.late) ? 'low' : 'info', icon: 'wrench', to: due.length === 1 ? `job/${due[0].job.id}` : 'jobs', count: due.length, title: due.length === 1 ? `${jobName(due[0].job)} ${due[0].late ? 'est en retard' : 'est à finir aujourd\'hui'}` : `${due.length} réparations à finir aujourd'hui`, text: due.length === 1 ? due[0].job.title : some(due, (v) => jobName(v.job)) });
   const waiting = jobs.filter((v) => v.state === 'waiting');
@@ -297,6 +315,13 @@ export function weeklyReport(db, depotId, now = new Date(), { days: span = 7 } =
     if (isLow(min, q)) alerts++;
     if (min > 0 && q === 0) zeros++;
   }
+  // Achats reçus pendant la période, au prix de leur commande
+  const bought = moves.filter((h) => h.type === 'in' && db.orders[h.orderId]?.kind === 'supplier');
+  const purchases = depot && buysDirect(db, depot) ? {
+    units: sum(bought, (h) => h.qty), orders: new Set(bought.map((h) => h.orderId)).size, late: purchaseOverview(db, depotId, now).late.length,
+    value: sum(bought, (h) => h.qty * (db.orders[h.orderId].lines.find((l) => l.ean === h.ean)?.price ?? price(h.ean))),
+    avgLeadDays: meanLead(Object.values(db.orders).filter((o) => o.kind === 'supplier' && o.depotId === depotId), 'sentAt'),
+  } : null;
   const perAtelier = depot?.kind === 'central'
     ? Object.values(db.depots).filter((d) => d.kind !== 'central').map((d) => {
       const os = shipped.filter((o) => o.depotId === d.id);
@@ -312,7 +337,7 @@ export function weeklyReport(db, depotId, now = new Date(), { days: span = 7 } =
     top,
     orders: { shipped: shipped.length, received: received.length, serviceRate: requested ? Math.round((served / requested) * 100) : null, avgLeadDays: lead.length ? Math.round((sum(lead, (x) => x) / lead.length) * 10) / 10 : null, gaps: received.filter((o) => o.gaps > 0).length },
     stock: { value, alerts, zeros },
-    perAtelier,
+    purchases, perAtelier,
   };
 }
 

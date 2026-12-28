@@ -20,10 +20,10 @@ import { printLabels } from '../print.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { remember, isFavorite, toggleFavorite } from '../habits.js';
-import { addToCart, askCount, doneWithUndo } from '../quick.js';
+import { askCount, doneWithUndo } from '../quick.js';
+import { addToCart, canOrder } from '../buying.js';
 import { picker, resetPicker } from '../picker.js';
 import { readouts } from '../readout.js';
-import { canOrder } from './order-cart.js';
 
 const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draft: {}, linking: false }; // `draft` : valeurs proposées pour une nouvelle pièce
 
@@ -46,8 +46,8 @@ function header(a) {
         <p class="muted num">${a.ean}${a.ref ? ` · ${a.ref}` : ''}</p></div>
       <button type="button" class="icon-btn star" data-action="art.fav" aria-pressed="${String(fav)}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${icon('star')}</button>
     </div>
-    ${a.note ? html`<p class="card card--gold consigne">${icon('info', 'i--sm')}<span><strong>Consigne</strong> ${a.note}</span></p>` : ''}
-    <div class="sheet-actions">
+    ${a.note ? html`<p class="card card--gold consigne">${icon('info', 'i--sm')}<span><strong>Consigne :</strong> ${a.note}</span></p>` : ''}
+    <div class="tool-row">
       <button type="button" class="btn btn--out btn--sm" data-action="art.scan" data-mode="out">${icon('out', 'i--sm')}Sortie</button>
       <button type="button" class="btn btn--in btn--sm" data-action="art.scan" data-mode="in">${icon('in', 'i--sm')}Entrée</button>
       ${canOrder() ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="art.cart">${icon('cart', 'i--sm')}Commander</button>`

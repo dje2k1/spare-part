@@ -5,7 +5,7 @@ const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
 
 const ROUTES = [
-  ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/reorder', 'À réapprovisionner'], ['#/plan', 'Emplacements'],
+  ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/order', 'Panier'], ['#/plan', 'Emplacements'],
   ['#/transfers', 'Transferts'], ['#/journal', 'Journal'], ['#/inventory', 'Inventaire guidé'],
   ['#/dashboard', 'Tableau de bord'], ['#/admin', 'Administration'], ['#/photo', 'Analyser une pièce'],
 ];

@@ -108,17 +108,20 @@ function indexBy(db, field) {
  *   `dryRun` : aperçu, rien n'est écrit ;
  *   `applyStock` : reprend les quantités dans le dépôt courant (écart tracé en « inventaire ») ;
  *   `applyPlaces` : range les pièces aux emplacements indiqués dans le dépôt courant (créés au besoin) ;
- *   `makeCodes` : crée aussi les nouvelles pièces sans code-barres, avec un code interne.
+ *   `makeCodes` : crée aussi les nouvelles pièces sans code-barres, avec un code interne ;
+ *   `makeSuppliers` : crée les fournisseurs cités qui n'existent pas encore.
  */
-export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = false, applyPlaces = false, makeCodes = false } = {}) {
+export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = false, applyPlaces = false, makeCodes = false, makeSuppliers = false } = {}) {
   need(ctx, 'import');
+  if (makeSuppliers) need(ctx, 'supplier.manage');
   const depot = depotFor(db, ctx, ctx.depotId);
   if (!Array.isArray(rows)) fail('Fichier illisible.');
   if (rows.length > LIMITS.rows) fail(`Fichier trop volumineux : ${LIMITS.rows} lignes maximum.`);
-  const report = { total: rows.length, created: 0, updated: 0, unchanged: 0, stockSet: 0, placed: 0, newPlaces: 0, codeless: 0, coded: [], skipped: [] };
+  const report = { total: rows.length, created: 0, updated: 0, unchanged: 0, stockSet: 0, placed: 0, newPlaces: 0, codeless: 0, coded: [], newSuppliers: [], skipped: [] };
   const seen = new Map(); // identité de la pièce → ligne où elle figure déjà
   const plan = [];
   const suppliers = new Map(Object.values(db.suppliers).map((x) => [x.name.toLowerCase(), x]));
+  const absent = new Map(); // fournisseurs cités et inconnus : nom en minuscules → nom écrit
   const byRef = indexBy(db, 'ref'), byName = indexBy(db, 'name');
   let lastCode = '';
   const freshCode = () => {
@@ -166,16 +169,26 @@ export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = fa
     // Fournisseur désigné par son nom (colonne de l'export du catalogue) : il doit déjà exister
     const supplierName = clean(pick(row, ALIASES.supplier), LIMITS.short);
     const supplier = supplierName ? suppliers.get(supplierName.toLowerCase()) : null;
-    if (supplierName && !supplier) { skip(`fournisseur ${quoted(supplierName, LIMITS.short)} inconnu (créez-le d'abord)`); continue; }
+    if (supplierName && !supplier) {
+      if (!absent.has(supplierName.toLowerCase())) absent.set(supplierName.toLowerCase(), supplierName);
+      if (!makeSuppliers) { skip(`fournisseur ${quoted(supplierName, LIMITS.short)} inconnu`); continue; }
+    }
     seen.set(identity, line);
     if (!ean) { ean = freshCode(); report.coded.push(ean); }
     plan.push({ ean, name, family: clean(pick(row, ALIASES.family), LIMITS.short), ref, price, threshold, pack, qty: Number.isNaN(qty) ? null : qty, places,
-      supplierId: supplier?.id ?? null, supplierRef: clean(pick(row, ALIASES.supplierRef), LIMITS.ref) });
+      supplierId: supplier?.id ?? null, supplierName: supplier ? '' : supplierName, supplierRef: clean(pick(row, ALIASES.supplierRef), LIMITS.ref) });
   }
 
+  report.newSuppliers = [...absent.values()];
+  if (makeSuppliers && dryRun !== true) for (const [key, name] of absent) {
+    const s = { id: newId(ctx), name, email: '', phone: '', note: '', leadDays: null };
+    db.suppliers[s.id] = s;
+    suppliers.set(key, s);
+  }
   const locs = new Map(Object.values(db.locations).filter((l) => l.depotId === depot.id).map((l) => [locCode(l), l]));
   for (const p of plan) {
     const a = own(db.articles, p.ean);
+    if (p.supplierName) p.supplierId = suppliers.get(p.supplierName.toLowerCase())?.id ?? `:${p.supplierName}`; // (aperçu : pas encore créé)
     const next = {
       name: p.name || a.name, family: p.family || a?.family || '', ref: p.ref || a?.ref || '', price: p.price ?? a?.price ?? 0, threshold: p.threshold ?? a?.threshold ?? 0, pack: p.pack ?? a?.pack ?? 1,
       supplierId: p.supplierId ?? a?.supplierId ?? '', supplierRef: p.supplierRef || a?.supplierRef || '',
@@ -208,7 +221,7 @@ export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = fa
       logMove(db, ctx, { ean: p.ean, name: next.name, type: 'inv', qty: p.qty, delta: p.qty - cur, depotId: depot.id, depotName: depot.name, note: 'Import du catalogue' });
     }
   }
-  if (dryRun !== true) audit(db, ctx, 'admin', `Import du catalogue : ${[plural(report.created, 'pièce créée', 'pièces créées'), plural(report.updated, 'modifiée'), report.stockSet && plural(report.stockSet, 'quantité reprise', 'quantités reprises'), report.newPlaces && plural(report.newPlaces, 'emplacement créé', 'emplacements créés')].filter(Boolean).join(', ')}`, { created: report.created, updated: report.updated, skipped: report.skipped.length });
+  if (dryRun !== true) audit(db, ctx, 'admin', `Import du catalogue : ${[plural(report.created, 'pièce créée', 'pièces créées'), plural(report.updated, 'modifiée'), report.stockSet && plural(report.stockSet, 'quantité reprise', 'quantités reprises'), report.newPlaces && plural(report.newPlaces, 'emplacement créé', 'emplacements créés'), makeSuppliers && absent.size && plural(absent.size, 'fournisseur créé', 'fournisseurs créés')].filter(Boolean).join(', ')}`, { created: report.created, updated: report.updated, skipped: report.skipped.length });
   return report;
 }
 

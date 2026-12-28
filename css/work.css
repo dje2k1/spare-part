@@ -63,6 +63,7 @@ a.ligne:active { transform: scale(0.995); }
 .ligne__lane { position: absolute; inset: 0; transform: translateX(var(--x, 0%)); pointer-events: none; }
 .ligne__train { position: absolute; left: 0; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 0.25rem; height: 1.5rem; padding: 0 0.375rem 0 0.45rem; border-radius: var(--r-xs); background: var(--ink); color: var(--bg); font-size: 0.71875rem; font-weight: 800; font-stretch: 76%; letter-spacing: 0.03em; white-space: nowrap; box-shadow: 0 0 0 3px var(--surface); }
 .ligne__train::after { content: ''; border-left: 5px solid currentColor; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+.ligne__train[data-status='late'] { background: var(--red-fill); color: #fff; }
 .ligne__train b { min-width: 1rem; height: 1rem; padding: 0 0.15rem; border-radius: 3px; background: var(--amber-fill); color: var(--amber-on); display: inline-grid; place-items: center; font-weight: 800; }
 .is-entering .ligne__lane { animation: roll 700ms var(--ease-out) both; animation-delay: var(--d, 60ms); }
 @keyframes roll { from { transform: translateX(0%); } }
@@ -192,19 +193,25 @@ body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + 
 .lines th { text-align: left; font-size: var(--fs-xs); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); padding: var(--s2) var(--s1); border-bottom: 2px solid var(--line-strong); }
 .lines td { padding: var(--s2) var(--s1); border-bottom: 1px solid var(--line); vertical-align: top; }
 .lines .num { text-align: right; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; font-weight: 650; }
-.lines__ean { display: block; font-size: var(--fs-xs); }
+.lines .lines__ean { display: block; font-size: var(--fs-xs); font-weight: 500; text-align: left; }
 .lines__gap td { background: var(--amber-bg); }
 .lines__wait td:nth-child(3) { color: var(--amber); font-weight: 750; }
 .lines--pad { margin: 0 var(--s4); width: calc(100% - 2 * var(--s4)); }
 
-.cart .suggest { display: grid; gap: var(--s2); }
-.suggest__text { font-size: var(--fs-sm); }
+.suggest__text { font-size: var(--fs-sm); color: var(--ink-2); }
 .suggest__list { display: grid; }
 .suggest__list li { display: flex; align-items: center; gap: var(--s2); min-height: 2.75rem; border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); font-size: var(--fs-sm); }
-.cart-results, .labels__results { border-radius: var(--r-lg); overflow: hidden; }
-.supplier-card { display: grid; gap: var(--s2); }
-.po-price { flex: none; width: 5.5rem; }
-.po-price .input { min-height: 2.75rem; padding: 0 var(--s2); text-align: right; font-size: var(--fs-md); }
+.supplier-card { display: grid; gap: var(--s3); }
+.supplier-card .card__title { margin: 0; }
+.supplier-card > .btn--text { justify-self: start; }
+.supplier-card__head { display: flex; align-items: center; gap: var(--s3); }
+/* Ligne d'un brouillon fournisseur : la pièce, puis le prix négocié et la quantité */
+.po-line { flex-wrap: wrap; row-gap: var(--s2); }
+.po-line > .row__body { flex: 1 1 14rem; }
+.po-line__edit { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex: 1 1 14rem; }
+.po-price { position: relative; flex: none; width: 6.5rem; }
+.po-price .input { min-height: 2.75rem; padding: 0 1.75rem 0 var(--s2); text-align: right; font-size: var(--fs-md); }
+.po-price > span { position: absolute; right: 0.7rem; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
 
 /* ── Seuils ── */
 .explain { padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--f-soft); font-size: var(--fs-sm); color: var(--ink-2); }
@@ -232,6 +239,7 @@ body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + 
 .printer-card__fmt { display: block; font-size: var(--fs-sm); }
 .labels__panel { display: grid; gap: var(--s3); }
 .labels__quick { padding: 0; }
+.labels__panel .section-title { padding: var(--s3) 0 0; }
 
 /* ── Synchronisation (bouton sur la barre colorée) ── */
 .sync-btn__count { position: absolute; top: 0.3rem; right: 0.15rem; min-width: 1.1rem; height: 1.1rem; padding: 0 0.25rem; border-radius: var(--r-pill); background: var(--amber-fill); color: var(--amber-on); font-size: 0.6875rem; font-weight: 800; display: grid; place-items: center; }
@@ -324,6 +332,13 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .gap { flex-wrap: wrap; }
 .gap > .row__body { flex: 1 1 14rem; }
 .gap__go { display: flex; gap: var(--s1); margin-left: auto; }
+
+/* Petits téléphones (320 px) : les gestes tiennent encore sur une ligne */
+@media (max-width: 22.5rem) {
+  .station .qty__btn { width: 2.5rem; }
+  .station__go .btn > .i { display: none; }
+  .job__go .btn { padding-inline: var(--s2); font-size: var(--fs-md); }
+}
 
 @media (min-width: 40rem) {
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }

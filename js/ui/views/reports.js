@@ -8,6 +8,7 @@ import { pageHead, segmented, kpi, bars } from '../components.js';
 import { printDocument } from '../print.js';
 import { exportTable, exportLabel, depotTag } from '../export.js';
 import { refresh } from '../router.js';
+import { alone } from '../buying.js';
 
 const RP = { days: 7 };
 const pct = (v) => (v === null ? '—' : `${v} %`);
@@ -21,13 +22,15 @@ function render() {
     <div class="kpis">
       ${kpi({ label: 'Pièces sorties', value: fmtInt(r.outUnits), sub: fmtEur(r.outValue) })}
       ${kpi({ label: 'Pièces entrées', value: fmtInt(r.inUnits) })}
-      ${kpi({ label: 'Taux de service', value: pct(r.orders.serviceRate), tone: r.orders.serviceRate === null ? '' : r.orders.serviceRate >= 95 ? 'green' : r.orders.serviceRate >= 85 ? 'amber' : 'red', sub: 'quantités expédiées / demandées' })}
+      ${alone() ? '' : html`${kpi({ label: 'Taux de service', value: pct(r.orders.serviceRate), tone: r.orders.serviceRate === null ? '' : r.orders.serviceRate >= 95 ? 'green' : r.orders.serviceRate >= 85 ? 'amber' : 'red', sub: 'quantités expédiées / demandées' })}
       ${kpi({ label: 'Délai moyen', value: r.orders.avgLeadDays === null ? '—' : `${String(r.orders.avgLeadDays).replace('.', ',')} j`, sub: 'envoi → réception' })}
-      ${kpi({ label: 'Réceptions avec écart', value: fmtInt(r.orders.gaps), tone: r.orders.gaps ? 'amber' : 'green' })}
+      ${kpi({ label: 'Réceptions avec écart', value: fmtInt(r.orders.gaps), tone: r.orders.gaps ? 'amber' : 'green' })}`}
+      ${r.purchases ? html`${kpi({ label: 'Achats reçus', value: fmtEur(r.purchases.value), sub: `${plural(r.purchases.units, 'pièce')} · ${plural(r.purchases.orders, 'commande')}` })}
+      ${kpi({ label: 'Délai des fournisseurs', value: r.purchases.avgLeadDays === null ? '—' : `${String(r.purchases.avgLeadDays).replace('.', ',')} j`, sub: r.purchases.late ? `${plural(r.purchases.late, 'livraison')} en retard` : 'aucun retard' })}` : ''}
       ${kpi({ label: 'Valeur du stock', value: fmtEur(r.stock.value), sub: `${plural(r.stock.alerts, 'alerte')} · ${plural(r.stock.zeros, 'rupture')}`, tone: 'blue' })}
     </div>
-    <section class="card dash-card"><h3 class="card__title">Commandes</h3>
-      <p class="muted">${plural(r.orders.shipped, 'expédiée')} · ${plural(r.orders.received, 'reçue')} · ${plural(r.corrections, 'correction')} de stock</p></section>
+    <section class="card dash-card"><h3 class="card__title">${alone() ? 'Corrections' : 'Commandes'}</h3>
+      <p class="muted">${alone() ? '' : `${plural(r.orders.shipped, 'expédiée')} · ${plural(r.orders.received, 'reçue')} · `}${plural(r.corrections, 'correction')} de stock</p></section>
     ${r.perAtelier.length ? html`<section class="card dash-card"><h3 class="card__title">Par atelier</h3>
       <ul class="plain-list">${r.perAtelier.map((x) => html`<li><span>${x.depot.name}</span><strong class="num">${fmtInt(x.orders)} cmd · ${fmtInt(x.units)} pièces</strong></li>`)}</ul></section>` : ''}
     <section class="card dash-card"><header class="flex flex--between"><h3 class="card__title">Plus fortes consommations</h3><button type="button" class="btn btn--text" data-action="rp.export">${exportLabel()}</button></header>

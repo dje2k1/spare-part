@@ -356,10 +356,11 @@ function normOrder(o, out, nowIso) {
   const kind = o.kind === 'supplier' ? 'supplier' : o.kind === 'internal' ? 'internal' : null;
   if (!id || !kind || !out.depots[o.depotId]) return null;
   if (kind === 'internal' && !out.depots[o.sourceId]) return null;
-  if (kind === 'supplier' && !out.suppliers[o.supplierId]) return null;
   const allowed = kind === 'internal' ? ['draft', 'submitted', 'picking', 'shipped', 'received', 'cancelled'] : ['draft', 'sent', 'partial', 'received', 'closed', 'cancelled'];
   const status = allowed.includes(o.status) && ORDER_STATUS[o.status] ? o.status : null;
   if (!status) return null;
+  // Fournisseur supprimé depuis : ses commandes terminées restent dans l'historique, sous le nom qu'il portait
+  if (kind === 'supplier' && !out.suppliers[o.supplierId] && !(safeId(o.supplierId) && o.supplierName && ['received', 'closed', 'cancelled'].includes(status))) return null;
   const lines = [];
   const seen = new Set();
   for (const l of (Array.isArray(o.lines) ? o.lines : []).slice(0, ORDER_LIMITS.lines)) {
@@ -374,7 +375,7 @@ function normOrder(o, out, nowIso) {
   const order = { id, kind, no: nonNeg(o.no, 1e9), status, depotId: o.depotId, lines, createdAt: iso(o.createdAt, nowIso), createdBy: str(o.createdBy, LIMITS.short) };
   if (kind === 'internal') order.sourceId = o.sourceId; else order.supplierId = o.supplierId;
   for (const k of ['submittedAt', 'shippedAt', 'receivedAt', 'cancelledAt', 'sentAt', 'pickingAt']) if (o[k]) order[k] = iso(o[k], nowIso);
-  for (const k of ['submittedBy', 'shippedBy', 'receivedBy', 'cancelledBy', 'sentBy', 'pickedBy', 'note', 'reason']) if (o[k]) order[k] = str(o[k], k === 'note' || k === 'reason' ? 200 : LIMITS.short);
+  for (const k of ['submittedBy', 'shippedBy', 'receivedBy', 'cancelledBy', 'sentBy', 'pickedBy', 'supplierName', 'note', 'reason']) if (o[k]) order[k] = str(o[k], k === 'note' || k === 'reason' ? 200 : LIMITS.short);
   if (safeId(o.backorderOf)) order.backorderOf = o.backorderOf;
   if (Number.isInteger(o.gaps) && o.gaps >= 0) order.gaps = o.gaps;
   return order;

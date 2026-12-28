@@ -14,7 +14,8 @@ import { articleRow, thumb, locBadge, hit, emptyState } from '../components.js';
 import { screenIndex } from '../nav.js';
 import { familyOf } from '../look.js';
 import { recents, favorites } from '../habits.js';
-import { quickMove, addToCart, askCount, inCart } from '../quick.js';
+import { quickMove, askCount } from '../quick.js';
+import { addToCart, inCart, canOrder, cartName } from '../buying.js';
 import { navigate, back, route } from '../router.js';
 import { closeSheet } from '../dialogs.js';
 import { listenWedge, openCamera } from '../codebar.js';
@@ -25,7 +26,6 @@ import { openArticle } from './article-sheet.js';
 import { openPlace } from './plan.js';
 import { statusPill as orderPill } from './orders.js';
 import { jobPill } from './jobs.js';
-import { canOrder } from './order-cart.js';
 
 const F = { q: '', scope: 'all', limit: PAGE, done: new Set() };
 let timer = null;
@@ -101,7 +101,7 @@ function commandRow({ article: a, qty, status, locs }, cmd) {
   const short = cmd.verb === 'out' && n > qty && !done;
   const effect = done ? `Fait · stock ${fmtInt(qty)}` : short ? `${plural(qty, 'disponible')} seulement`
     : n && (cmd.verb === 'out' || cmd.verb === 'in') ? `Stock ${fmtInt(qty)} → ${fmtInt(cmd.verb === 'in' ? qty + n : qty - n)}`
-      : cmd.verb === 'order' && inCart(a.ean) ? `Stock ${fmtInt(qty)} · ${fmtInt(inCart(a.ean))} au panier` : `Stock ${fmtInt(qty)}`;
+      : cmd.verb === 'order' && inCart(a.ean) ? `Stock ${fmtInt(qty)} · ${fmtInt(inCart(a.ean))} ${cartName()}` : `Stock ${fmtInt(qty)}`;
   return html`<button type="button" class="row ask ${done ? 'is-done' : ''}" data-key="${a.ean}" data-action="find.run" data-ean="${a.ean}" data-verb="${cmd.verb}" data-qty="${n ?? ''}" data-id="${key}" ${done || short ? 'disabled' : ''}>
     <span class="row__lead">${thumb(a)}</span>
     <span class="row__body"><span class="row__title">${hit(a.name, cmd.rest)}</span><span class="row__meta">${locs[0] ? locBadge(locCode(locs[0])) : ''}<span class="${short || status === 'zero' ? 'text-red' : ''}">${effect}</span></span></span>
@@ -147,7 +147,7 @@ function idle() {
   const short = sample?.name.split(/\s+/).slice(0, 2).join(' ').toLowerCase();
   const tries = sample ? [
     can('move') && [`sortir 2 ${short}`, 'sort deux pièces du stock'],
-    canOrder() && [`commander 10 ${short}`, 'les ajoute au panier'],
+    canOrder() && [`commander 10 ${short}`, cartName() === 'au panier' ? 'les ajoute au panier' : 'les met en commande'],
     can('count') && [`compter ${short}`, 'vérifie la quantité réelle'],
     place && [locCode(place).toLowerCase(), 'montre ce qui est rangé là'],
   ].filter(Boolean) : [];
@@ -253,7 +253,7 @@ export function initFind() {
       F.done.add(id); // même geste, deux appuis : un seul mouvement
       try {
         if (verb === 'out' || verb === 'in') quickMove({ type: verb, ean, qty });
-        else if (verb === 'order') addToCart([{ ean, qty }]);
+        else if (verb === 'order') { if (!(await addToCart([{ ean, qty }]))) F.done.delete(id); }
         else if (verb === 'count') { if (!(await askCount(ean))) F.done.delete(id); } else {
           const loc = articleLocations(db(), ean, depot().id)[0];
           printLabels([{ kind: 'article', article: db().articles[ean], loc: loc ? locCode(loc) : '' }], { copies: qty ?? 1 });

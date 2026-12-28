@@ -64,6 +64,14 @@ export async function login(page, { name = 'Administrateur', pin = '1234', depot
   }
 }
 
+export const paris = (d) => Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
+/** `mutate` : la même démonstration sans entrepôt central. Plus de commande interne, les achats sont ceux de l'atelier de Paris. */
+export const noCentral = (more = () => {}) => (d) => {
+  for (const x of Object.values(d.depots)) x.kind = 'atelier';
+  for (const [id, o] of Object.entries(d.orders)) if (o.kind === 'internal') delete d.orders[id]; else o.depotId = paris(d);
+  more(d);
+};
+
 /** Raccourci : base de démo + connexion. */
 export async function loginDemo(page, opts = {}) {
   await seedDemo(page, opts.mutate);

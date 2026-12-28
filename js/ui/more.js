@@ -2,6 +2,7 @@
 // un vrai bouton (clavier, lecteurs d'écran, navigateur sans IntersectionObserver).
 import { html, fmtInt } from '../lib/text.js';
 import { $$ } from './dom.js';
+import { still } from './motion.js';
 
 export const PAGE = 60;
 
@@ -18,4 +19,18 @@ export const moreButton = (action, shown, total) => (total > shown
 export function watchMore(root) {
   if (!io) return;
   for (const b of $$('[data-more]', root)) { io.unobserve(b); io.observe(b); }
+}
+
+const PEEK = 40;
+const shown = new WeakMap(); // rangée de filtres → option déjà amenée à l'écran
+/** À appeler après chaque affichage : dans une rangée plus large que l'écran, l'option choisie est visible en entier. */
+export function showPressed(root) {
+  for (const row of $$('.chips', root)) {
+    const on = row.querySelector('[aria-pressed="true"]');
+    if (!on || shown.get(row) === on.dataset.value) continue;
+    const from = on.getBoundingClientRect().left - row.getBoundingClientRect().left, over = from + on.offsetWidth - row.clientWidth;
+    const by = from < PEEK ? from - PEEK : over > -PEEK ? over + PEEK : 0; // le moins possible, en laissant dépasser la voisine
+    if (by && row.scrollWidth > row.clientWidth) row.scrollBy({ left: by, behavior: shown.has(row) && !still() ? 'smooth' : 'instant' });
+    shown.set(row, on.dataset.value);
+  }
 }

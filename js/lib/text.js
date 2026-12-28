@@ -100,12 +100,17 @@ export const fmtEur = (n, decimals = false) => readable((decimals ? eur2 : eur0)
 
 const dFmt = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' });
 const tFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const longDate = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+const first = (s) => s.replace(/(^| )1 (?=\D)/, '$11er '); // « 1er janvier », et non « 1 janvier »
+const longDate = (d) => first(longFmt.format(d));
 
 const asDate = (v) => (v instanceof Date ? v : new Date(v));
 export const fmtDate = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : dFmt.format(asDate(v)));
 export const fmtDateTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : `${dFmt.format(asDate(v))} ${tFmt.format(asDate(v))}`);
-export const fmtLongDate = (v) => longDate.format(asDate(v));
+export const fmtLongDate = (v) => longDate(asDate(v));
+/** « 4 janvier » : jour proche, sans l'année. */
+export const fmtDayMonth = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : first(dayFmt.format(asDate(v))));
 export const fmtTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : tFmt.format(asDate(v)));
 /** Jour AAAA-MM-JJ en clair : « Aujourd'hui », « Hier », « lundi 21 décembre » (avec l'année si ce n'est pas celle-ci). */
 export function fmtDay(day, now = new Date()) {
@@ -113,10 +118,10 @@ export function fmtDay(day, now = new Date()) {
   const d = new Date(`${day}T12:00:00`);
   if (Number.isNaN(d.getTime())) return '—';
   if (day === localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12))) return 'Hier';
-  return `${longDate.format(d)}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+  return `${longDate(d)}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 }
 
-/** « à l'instant », « il y a 5 min », « il y a 3 h », « il y a 2 j », sinon date courte. */
+/** « à l'instant », « il y a 5 min », « il y a 3 h », « il y a 2 j », « le 21 décembre », puis avec l'année au-delà de dix mois. */
 export function fmtRelative(v, now = new Date()) {
   const d = asDate(v);
   if (Number.isNaN(d.getTime())) return '—';
@@ -125,7 +130,7 @@ export function fmtRelative(v, now = new Date()) {
   if (s < 3600) return `il y a ${Math.max(1, Math.round(s / 60))} min`;
   if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
   if (s < 86400 * 7) return `il y a ${Math.floor(s / 86400)} j`;
-  return dFmt.format(d);
+  return `le ${s < 86400 * 300 ? fmtDayMonth(d) : dFmt.format(d)}`;
 }
 
 /**

@@ -8,11 +8,13 @@ import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
 import { state, db, depot, can, cached, prefs } from '../state.js';
 import { incomingParcels, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
-import { atelierOrders, centralQueue, purchaseOverview, orderLabel } from '../../core/planning.js';
+import { atelierOrders, centralQueue, purchaseOverview, elapsed, orderLabel } from '../../core/planning.js';
 import { setupSteps } from '../../core/setup.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
 import { navigate, refresh } from '../router.js';
 import { manySites, siteSelect } from '../site.js';
+import { direct, alone } from '../buying.js';
+import { ligne } from '../components.js';
 import { listenWedge } from '../codebar.js';
 import { openArticle } from './article-sheet.js';
 import { openBriefing, todo } from '../briefing.js';
@@ -26,29 +28,22 @@ import { currentJobs } from './jobs.js';
 let stopWedge = null;
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 
-/** Tuiles du dépôt actif : [{to, icon, fam, title, sub, count}] */
+/** Tuiles du dépôt actif : [{to, icon, fam, title, sub, count}]. Un dépôt qui achète en direct reçoit de ses fournisseurs. */
 function tiles() {
-  const d = depot();
-  const out = [];
-  if (d.kind === 'central') {
+  const d = depot(), central = d.kind === 'central', bought = direct() ? purchaseOverview(db(), d.id).open : [];
+  const parcels = incomingParcels(db(), d.id), low = (opt) => reorderList(db(), d.id, opt).length;
+  const out = { to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' };
+  const entry = { to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' };
+  const receive = (list, one, all, sub) => ({ to: list.length === 1 && !parcels ? `${one}/${list[0].id}` : all, icon: 'inbox', fam: 'green', title: 'Réceptionner', sub, count: list.length + parcels, testid: 'tile-receive' });
+  const order = (to, sub) => ({ to, icon: 'cart', fam: 'amber', title: 'Commander', sub, count: low({ withDraft: true }), testid: 'tile-order' });
+  const supply = direct() ? receive(bought, 'preceive', 'purchases?tab=open', 'Livraisons fournisseurs') : receive(atelierOrders(db(), d.id).toReceive, 'receive', 'orders', 'Livraisons de l\'entrepôt');
+  const last = direct() ? (can('purchase.manage') ? order('purchases?tab=buy', 'Aux fournisseurs') : entry) : can('order.request') ? order('order', 'À l\'entrepôt central') : entry;
+  if (central) {
     const q = centralQueue(db(), d.id);
-    const p = purchaseOverview(db(), d.id);
-    out.push({ to: q.toPrepare.length === 1 && !q.picking.length ? `pick/${q.toPrepare[0].id}` : 'orders', icon: 'box', fam: 'blue', title: 'Préparer', sub: 'Commandes des ateliers', count: q.toPrepare.length + q.picking.length, testid: 'tile-prepare' });
-    out.push({ to: 'purchases?tab=open', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons fournisseurs', count: p.open.length, testid: 'tile-receive' });
-    out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
-    if (can('purchase.manage')) out.push({ to: 'purchases?tab=buy', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'Aux fournisseurs', count: reorderList(db(), d.id).length, testid: 'tile-order' });
-    else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
-  } else {
-    const o = atelierOrders(db(), d.id);
-    const incoming = o.toReceive.length + incomingParcels(db(), d.id);
-    const jobs = currentJobs(), ready = jobs.filter((v) => v.state === 'ready').length;
-    out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
-    out.push({ to: 'jobs', icon: 'wrench', fam: 'rose', title: 'Réparations', sub: ready ? plural(ready, 'prête à monter', 'prêtes à monter') : 'Pièces réservées', count: jobs.length, testid: 'tile-jobs' });
-    out.push({ to: o.toReceive.length === 1 && !incomingParcels(db(), d.id) ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
-    if (can('order.request')) out.push({ to: 'order', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'À l\'entrepôt central', count: reorderList(db(), d.id, { withDraft: true }).length, testid: 'tile-order' });
-    else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
+    return [{ to: q.toPrepare.length === 1 && !q.picking.length ? `pick/${q.toPrepare[0].id}` : 'orders', icon: 'box', fam: 'blue', title: 'Préparer', sub: 'Commandes des ateliers', count: q.toPrepare.length + q.picking.length, testid: 'tile-prepare' }, supply, out, last];
   }
-  return out;
+  const jobs = currentJobs(), ready = jobs.filter((v) => v.state === 'ready').length;
+  return [out, { to: 'jobs', icon: 'wrench', fam: 'rose', title: 'Réparations', sub: ready ? plural(ready, 'prête à monter', 'prêtes à monter') : 'Pièces réservées', count: jobs.length, testid: 'tile-jobs' }, supply, last];
 }
 
 /** Raccourcis : ce qui sert souvent sans être quotidien, le plus utile d'abord. */
@@ -64,12 +59,12 @@ function shortcuts(tileRoutes) {
 /** Trois chiffres sous la plaque : santé du stock, alertes, flux du jour (réception ou préparation). */
 function heroStats(d, now) {
   const k = kpis(db(), d.id, { days: 7, now });
-  const health = k.serviceRate; // même calcul que le tableau de bord : pièces suivies au-dessus de leur seuil
   const third = d.kind === 'central'
     ? { to: 'orders', value: centralQueue(db(), d.id).toPrepare.length, label: 'À préparer' }
-    : { to: 'orders', value: atelierOrders(db(), d.id).toReceive.length + incomingParcels(db(), d.id), label: 'À recevoir' };
+    : { to: 'orders', value: (direct() ? purchaseOverview(db(), d.id).open : atelierOrders(db(), d.id).toReceive).length + incomingParcels(db(), d.id), label: 'À recevoir' };
+  // Même calcul que le tableau de bord : pièces suivies au-dessus de leur seuil (aucune pièce suivie : rien à dire)
   return html`<div class="hstats">
-    <a class="hstat" href="#/dashboard"><strong class="hstat__value num">${health}<small>%</small></strong><span class="hstat__label">Stock sain</span></a>
+    <a class="hstat" href="#/dashboard"><strong class="hstat__value num">${k.tracked ? html`${k.serviceRate}<small>%</small>` : '—'}</strong><span class="hstat__label">Stock sain</span></a>
     <a class="hstat ${k.alerts ? 'is-alert' : ''}" href="#/articles?f=alert"><strong class="hstat__value num">${fmtInt(k.alerts)}</strong><span class="hstat__label">${k.alerts > 1 ? 'Alertes' : 'Alerte'}</span></a>
     <a class="hstat" href="#/${third.to}"><strong class="hstat__value num">${fmtInt(third.value)}</strong><span class="hstat__label">${third.label}</span></a>
   </div>`;
@@ -82,30 +77,31 @@ function splitName(name) {
 }
 
 /**
- * La ligne des commandes en cours, de l'entrepôt central vers l'atelier (ou vers les ateliers, vue de l'entrepôt).
- * Quatre stations (commande, préparation, expédition, arrivée) ; chaque état occupe le milieu d'un tronçon et y
- * place un « train » : la commande la plus ancienne de cet état, plus le nombre des suivantes.
+ * La ligne des commandes en cours. De l'entrepôt central vers l'atelier (ou vers les ateliers, vue de l'entrepôt), chaque
+ * commande est sur le tronçon de son état. Chez les fournisseurs on ne connaît que l'envoi et le jour d'arrivée attendu :
+ * la commande avance avec les jours. Une rame par tronçon : la plus proche de l'arrivée, plus le nombre des suivantes.
  */
 const STAGES = [['submitted', 1 / 6], ['picking', 3 / 6], ['shipped', 5 / 6]];
-function ligne(d) {
-  const central = d.kind === 'central';
-  if (!Object.values(db().depots).some((x) => x.kind === 'central')) return ''; // dépôt isolé : pas de commandes internes
-  let orders;
-  if (central) { const q = centralQueue(db(), d.id); orders = [...q.toPrepare, ...q.picking, ...q.shipped]; }
-  else { const o = atelierOrders(db(), d.id); orders = [...o.pending, ...o.toReceive]; }
+function orderLine(d, now) {
+  const central = d.kind === 'central', place = splitName(d.name)[0];
+  const onLine = (orders, of) => STAGES.map(([status, x]) => ({ status, x, list: orders.filter((o) => of(o) === status) })).filter((t) => t.list.length);
+  const train = ({ x, status, list }) => ({ x, status, label: orderLabel(list[0]), more: list.length - 1 });
+  const some = (n, text) => (n ? [`${n} ${text}`] : []);
+  if (alone()) {
+    const { open, late } = purchaseOverview(db(), d.id, now), overdue = new Set(late);
+    if (!open.length) return ''; // rien en route : la tuile « Commander » suffit
+    const legs = onLine(open, (o) => { const p = elapsed(db(), o, now); return p > 2 / 3 ? 'shipped' : p > 1 / 3 ? 'picking' : 'submitted'; });
+    const soon = (legs.find((t) => t.status === 'shipped')?.list ?? []).filter((o) => !overdue.has(o)).length;
+    return ligne({ title: 'Livraisons attendues', hue: depotHue(d), to: 'purchases?tab=open', testid: 'ligne', mid: false, stops: ['Envoyée', '', '', place],
+      sum: [...some(late.length, 'en retard'), ...some(soon, 'bientôt là'), ...some(open.length - late.length - soon, 'en chemin')].join(' · '),
+      trains: legs.map((t) => ({ ...train(t), status: overdue.has(t.list[0]) ? 'late' : t.status })) });
+  }
+  const q = central ? centralQueue(db(), d.id) : atelierOrders(db(), d.id);
+  const legs = onLine(central ? [...q.toPrepare, ...q.picking, ...q.shipped] : [...q.pending, ...q.toReceive], (o) => o.status);
   const words = { submitted: central ? 'à préparer' : 'en attente', picking: 'en préparation', shipped: 'en route' };
-  const trains = STAGES.map(([status, x], i) => ({ status, x, i, list: orders.filter((o) => o.status === status) })).filter((t) => t.list.length);
-  const sum = trains.map((t) => `${t.list.length} ${words[t.status]}`).join(' · ');
-  return html`<a class="ligne ${depotHue(d)}" href="#/orders" data-testid="ligne">
-    <span class="ligne__head"><span class="ligne__title">${central ? 'Commandes des ateliers' : 'Commandes en cours'}</span>${sum ? html`<span class="ligne__sum">${sum}</span>` : ''}</span>
-    <span class="ligne__track" aria-hidden="true">
-      <span class="ligne__rail"></span>
-      <span class="ligne__stop ligne__stop--0"></span><span class="ligne__stop ligne__stop--1"></span><span class="ligne__stop ligne__stop--2"></span><span class="ligne__stop ligne__stop--end"></span>
-      ${trains.map((t) => html`<span class="ligne__lane" style="--x:${(t.x * 100).toFixed(3)}%;--d:${60 + t.i * 80}ms"><span class="ligne__train" data-status="${t.status}">${orderLabel(t.list[0])}${t.list.length > 1 ? html`<b>+${t.list.length - 1}</b>` : ''}</span></span>`)}
-    </span>
-    <span class="ligne__stops"><span>Commande</span><span>Préparation</span><span>Expédition</span><span>${central ? 'Ateliers' : splitName(d.name)[0]}</span></span>
-    ${orders.length ? '' : html`<span class="ligne__empty">${central ? 'Aucune commande à préparer.' : 'Aucune commande en cours.'}</span>`}
-  </a>`;
+  return ligne({ title: central ? 'Commandes des ateliers' : 'Commandes en cours', hue: depotHue(d), to: 'orders', testid: 'ligne', stops: ['Commande', 'Préparation', 'Expédition', central ? 'Ateliers' : place],
+    sum: legs.map((t) => `${t.list.length} ${words[t.status]}`).join(' · '), trains: legs.map(train),
+    none: legs.length ? '' : central ? 'Aucune commande à préparer.' : 'Aucune commande en cours.' });
 }
 
 /** Entrées et sorties des 7 derniers jours : se lisent au doigt, jour par jour. */
@@ -162,7 +158,7 @@ function render() {
 
       ${setup(d)}
 
-      ${ligne(d)}
+      ${orderLine(d, now)}
 
       <nav class="tiles" aria-label="Tâches principales">
         ${plates.map((t) => html`<a class="tile fam-${t.fam}" href="#/${t.to}" data-testid="${t.testid}">

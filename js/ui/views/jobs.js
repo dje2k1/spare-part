@@ -13,12 +13,12 @@ import { pageHead, segmented, emptyState, voie } from '../components.js';
 import { openSheet, closeSheet, choiceDialog } from '../dialogs.js';
 import { picker, pickCode, resetPicker } from '../picker.js';
 import { listenWedge } from '../codebar.js';
-import { doneWithUndo, undoGroup, addToCart } from '../quick.js';
+import { doneWithUndo, undoGroup } from '../quick.js';
+import { addToCart, canOrder } from '../buying.js';
 import { printDocument } from '../print.js';
 import { navigate, refresh, route } from '../router.js';
 import { feedback } from '../feedback.js';
 import { toast } from '../toast.js';
-import { canOrder } from './order-cart.js';
 
 const R = { tab: 'open', limit: PAGE };
 let stopWedge = null;

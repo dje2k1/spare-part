@@ -24,7 +24,11 @@ async function countAll(page, values) {
 }
 
 test.describe('inventaire guidé', () => {
-  test.beforeEach(async ({ page }) => { await loginDemo(page, SOPHIE); });
+  // Trois pièces sous leur seuil au moins, quel que soit le jour de la démonstration
+  test.beforeEach(async ({ page }) => { await loginDemo(page, { ...SOPHIE, mutate(d) {
+    const here = Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
+    for (const ean of Object.keys(d.stocks[here]).slice(0, 3)) { d.stocks[here][ean] = 1; (d.levels[here] ??= {})[ean] = { min: 5, max: 20 }; }
+  } }); });
 
   test('parcours complet : comptage → écarts → signature → PIN → stocks corrigés et audités', async ({ page }) => {
     await startAlertInventory(page);

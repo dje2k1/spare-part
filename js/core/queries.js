@@ -211,7 +211,12 @@ export function depotComparison(db, now = new Date()) {
 }
 
 // ── Réassort ──
-const OPEN_INTERNAL = ['draft', 'submitted', 'picking', 'shipped'];
+/** L'entrepôt central, s'il y en a un (un seul au plus). */
+export const centralDepot = (db) => Object.values(db.depots).find((d) => d.kind === 'central') ?? null;
+/** Ce dépôt achète-t-il directement aux fournisseurs ? L'entrepôt central ; tous les dépôts tant qu'il n'y en a pas. */
+export const buysDirect = (db, depot) => depot.kind === 'central' || !centralDepot(db);
+
+const OPEN_INTERNAL = ['submitted', 'picking', 'shipped'];
 const OPEN_SUPPLIER = ['sent', 'partial'];
 /**
  * Quantité déjà en route vers un dépôt pour un article : commandes internes envoyées/en préparation
@@ -231,7 +236,7 @@ export function incomingIndex(db, depotId, { withDraft = false, ean = null } = {
   const out = new Map();
   for (const o of Object.values(db.orders ?? {})) {
     if (o.depotId !== depotId) continue;
-    if (o.kind === 'internal' ? !OPEN_INTERNAL.includes(o.status) || (o.status === 'draft' && !withDraft) : !OPEN_SUPPLIER.includes(o.status)) continue;
+    if (o.status === 'draft' ? !withDraft : !(o.kind === 'internal' ? OPEN_INTERNAL : OPEN_SUPPLIER).includes(o.status)) continue;
     for (const l of o.lines) {
       if (ean !== null && l.ean !== ean) continue;
       const n = o.kind === 'supplier' ? Math.max(0, l.qty - (l.received ?? 0))

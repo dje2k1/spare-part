@@ -1,13 +1,12 @@
-// Articles : une seule liste (catalogue + stock) → une seule fiche. Réassort : pièces sous leur seuil.
-import { html, fmtInt, fmtEur, plural } from '../../lib/text.js';
+// Articles : une seule liste (catalogue + stock) → une seule fiche.
+import { html, plural } from '../../lib/text.js';
 import { icon, actions, $ } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { PAGE, moreButton } from '../more.js';
 import { db, depot, can, cached } from '../state.js';
-import { families, reorderList, locCode, isLow } from '../../core/queries.js';
+import { families, isLow } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
-import { pageHead, articleRow, chips, emptyState, thumb, locBadge } from '../components.js';
-import { exportTable, exportLabel, depotTag } from '../export.js';
+import { pageHead, articleRow, chips, emptyState } from '../components.js';
 import { openArticle } from './article-sheet.js';
 
 const A = { q: '', filter: 'all', family: '', sort: 'loc', qsort: '', limit: PAGE }; // `qsort` : tri pendant une recherche (vide : pertinence)
@@ -54,7 +53,8 @@ function paintList() {
   const rows = searchArticles(db(), depot().id, { q: A.q, filter: A.filter, family: A.family, sort: sort() });
   if (!rows.length) {
     patchHtml(host, emptyState({ icon: 'search', title: A.q || A.family || A.filter !== 'all' ? 'Aucune pièce trouvée' : 'Catalogue vide',
-      text: A.q || A.filter !== 'all' ? 'Modifiez la recherche ou les filtres.' : 'Ajoutez votre première pièce ou importez un fichier CSV (Administration).' }));
+      text: A.q || A.family || A.filter !== 'all' ? 'Modifiez la recherche ou les filtres.' : 'Ajoutez votre première pièce, ou importez votre catalogue depuis Excel.',
+      action: A.q || A.family || A.filter !== 'all' || !can('import') ? '' : html`<a class="btn btn--primary btn--sm" href="#/admin?s=import">${icon('upload', 'i--sm')}Importer</a>` }));
     return;
   }
   const shown = rows.slice(0, A.limit);
@@ -64,26 +64,8 @@ function paintList() {
 
 export const articlesRoute = { title: 'Articles', nav: 'articles', render, mount: paintList };
 
-// ── Réassort ──
-function renderReorder() {
-  const rows = cached('reorder', () => reorderList(db(), depot().id));
-  const total = rows.reduce((s, r) => s + r.cost, 0);
-  return html`
-    <section>
-      ${pageHead({ title: 'À réapprovisionner', sub: rows.length ? `${plural(rows.length, 'référence')} sous le seuil · coût estimé ${fmtEur(total)}` : 'Tout est au-dessus des seuils.',
-        actions: rows.length ? html`<button type="button" class="btn btn--secondary btn--sm" data-action="reorder.export">${icon('download', 'i--sm')}${exportLabel()}</button>` : '' })}
-      ${rows.length ? html`<p class="pad muted">Quantité suggérée : jusqu'au stock maximum du dépôt (seuils du dépôt, sinon 2 × le seuil de la fiche), déduction faite de ce qui est déjà en route. Touchez une ligne pour ouvrir la fiche.</p><div class="list">${rows.map((r) => html`
-        <button type="button" class="row" data-key="${r.article.ean}" data-action="article.open" data-ean="${r.article.ean}">
-          <span class="row__lead">${thumb(r.article)}</span>
-          <span class="row__body"><span class="row__title">${r.article.name}</span>
-            <span class="row__meta">${r.locs[0] ? locBadge(locCode(r.locs[0])) : ''}<span>En stock ${fmtInt(r.qty)} / seuil ${fmtInt(r.threshold)}${r.incoming ? ` · ${fmtInt(r.incoming)} en route` : ''}${r.article.family ? ` · ${r.article.family}` : ''}</span></span></span>
-          <span class="row__trail"><span class="row__qty">+${fmtInt(r.suggested)}</span><span class="row__sub">${r.cost ? fmtEur(r.cost) : 'à commander'}</span></span>
-        </button>`)}</div>`
-        : emptyState({ icon: 'check', title: 'Aucune alerte', text: 'Aucune pièce n\'est sous son seuil dans ce dépôt.' })}
-    </section>`;
-}
-
-export const reorderRoute = { title: 'Réassort', back: true, perm: 'stock.adjust', render: renderReorder };
+/** Ancienne adresse de la liste à réapprovisionner : elle se commande là où elle s'affiche. */
+export const reorderRoute = { title: 'À commander', render: () => html``, redirect: () => 'order' };
 
 export function initArticles() {
   actions({
@@ -102,11 +84,5 @@ export function initArticles() {
     'articles.family': (el) => { A.family = el.value; A.limit = PAGE; paintList(); },
     'articles.sort': (el) => { if (A.q.trim()) A.qsort = el.value; else A.sort = el.value; paintList(); },
     'articles.more': () => { A.limit += PAGE; paintList(); },
-    'reorder.export': () => exportTable(`reassort-${depotTag()}`, [
-      { label: 'EAN', get: (r) => r.article.ean }, { label: 'Désignation', get: (r) => r.article.name }, { label: 'Famille', get: (r) => r.article.family },
-      { label: 'Référence', get: (r) => r.article.ref }, { label: 'Stock', get: (r) => r.qty }, { label: 'Seuil', get: (r) => r.threshold },
-      { label: 'Objectif', get: (r) => r.target }, { label: 'À commander', get: (r) => r.suggested }, { label: 'Prix unitaire', get: (r) => r.article.price },
-      { label: 'Coût estimé', get: (r) => Math.round(r.cost * 100) / 100 },
-    ], reorderList(db(), depot().id), 'À réapprovisionner'),
   });
 }

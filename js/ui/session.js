@@ -3,11 +3,12 @@ import { state, store, run, depot, db, prefs } from './state.js';
 import { recordAuth } from '../core/ops.js';
 import { isIdle } from '../core/auth.js';
 import { incomingParcels } from '../core/queries.js';
-import { atelierOrders, centralQueue } from '../core/planning.js';
+import { atelierOrders, centralQueue, purchaseOverview } from '../core/planning.js';
 import { plural } from '../lib/text.js';
 import { $, setHtml, html, icon } from './dom.js';
 import { startRouter, stopRouter } from './router.js';
 import { closeTransient } from './dialogs.js';
+import { alone } from './buying.js';
 import { maybeShowBriefing } from './briefing.js';
 import { toast } from './toast.js';
 import { serverLogout, paint as paintSync } from './sync-ui.js';
@@ -92,11 +93,12 @@ export function updateChrome() {
   chip.textContent = d.code || d.name;
   chip.title = d.name;
   // Pastille « Commandes » : ce qui attend une action dans ce dépôt
-  const n = d.kind === 'central' ? centralQueue(db(), d.id).toPrepare.length : atelierOrders(db(), d.id).toReceive.length + incomingParcels(db(), d.id);
+  const central = d.kind === 'central', solo = alone();
+  const n = central ? centralQueue(db(), d.id).toPrepare.length : (solo ? purchaseOverview(db(), d.id).late : atelierOrders(db(), d.id).toReceive).length + incomingParcels(db(), d.id);
   const count = $('#orders-count');
   count.hidden = n === 0;
   count.textContent = String(n);
-  count.setAttribute('aria-label', d.kind === 'central' ? `${plural(n, 'commande')} à préparer` : `${plural(n, 'livraison')} à réceptionner`);
+  count.setAttribute('aria-label', central ? `${plural(n, 'commande')} à préparer` : solo ? `${plural(n, 'livraison')} en retard ou à réceptionner` : `${plural(n, 'livraison')} à réceptionner`);
   $('#net-dot').hidden = state.online || state.serverMode; // mode serveur : le bouton de synchronisation indique l'état
   if (state.serverMode) paintSync();
   updateBanners();

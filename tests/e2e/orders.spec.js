@@ -171,10 +171,10 @@ test('commande fournisseur : suggestions → brouillon → envoi → réception 
   await first.fill('120');
   await first.dispatchEvent('change');
   await expect(page.locator('[data-change="pu.qty"]').first()).toHaveValue('120');
-  await page.getByRole('button', { name: 'Envoyer au fournisseur' }).click();
+  await page.locator('[data-action="pu.send"]').click();
   await expect(page.locator('#modal [data-r="mail"]')).toBeVisible();
   await page.locator('#modal [data-r="done"]').click();
-  await expect(toastText(page)).toContainText('notée comme envoyée');
+  await expect(toastText(page)).toContainText('envoyée à');
   let d = await db(page);
   expect(d.orders[id]).toMatchObject({ kind: 'supplier', status: 'sent' });
   expect(d.orders[id].lines[0].qty).toBe(120);
@@ -273,6 +273,6 @@ test('opérateur d\'atelier : pas de seuils, rapports ni fournisseurs ; achats r
     await go(page, h);
     await expect(page).toHaveURL(/#\/home/);
   }
-  await go(page, '#/purchases');
-  await expect(page.locator('#view')).toContainText('Réservé à l\'entrepôt central');
+  await go(page, '#/purchases'); // les achats se font à l'entrepôt : l'atelier retrouve ses propres commandes
+  await expect(page).toHaveURL(/#\/orders/);
 });

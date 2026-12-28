@@ -10,6 +10,7 @@ import { levelProposals, measuredLeadDays } from '../../core/planning.js';
 import { setLevels } from '../../core/ops-orders.js';
 import { pageHead, segmented, emptyState } from '../components.js';
 import { doneWithUndo } from '../quick.js';
+import { direct } from '../buying.js';
 import { refresh } from '../router.js';
 
 const V = { filter: 'changed', q: '', picks: new Map(), depotId: null, limit: PAGE }; // `picks` : cases touchées (sinon : cochée si le seuil change)
@@ -44,7 +45,7 @@ function render() {
   const d = depot();
   if (V.depotId !== d.id) { V.depotId = d.id; V.picks = new Map(); }
   const s = db().meta.settings;
-  const lead = d.kind === 'central' ? `délai fournisseur (fiche fournisseur, sinon ${s.leadDaysSupplier} j)` : `délai de livraison de l'entrepôt (${measuredLeadDays(db(), d.id) ?? s.leadDaysInternal} j${measuredLeadDays(db(), d.id) ? ', mesuré' : ', réglage'})`;
+  const lead = direct() ? `délai fournisseur (fiche fournisseur, sinon ${s.leadDaysSupplier} j)` : `délai de livraison de l'entrepôt (${measuredLeadDays(db(), d.id) ?? s.leadDaysInternal} j${measuredLeadDays(db(), d.id) ? ', mesuré' : ', réglage'})`;
   const changed = proposals({ changedOnly: true, q: '' }).length, n = chosen().length;
   return html`<section>
     ${pageHead({ title: 'Seuils intelligents', sub: d.name })}

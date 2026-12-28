@@ -19,16 +19,16 @@ import { feedback } from '../feedback.js';
 import { toast } from '../toast.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const EMPTY = { name: '', file: null, table: null, roles: null, depotId: '', stock: true, places: true, codes: false, pasting: false, done: null };
+const EMPTY = { name: '', file: null, table: null, roles: null, depotId: '', stock: true, places: true, codes: false, suppliers: true, pasting: false, done: null };
 const I = { ...EMPTY };
 const LABEL = Object.fromEntries(COLUMNS.map(([role, label]) => [role, label]));
 
 // ── Importer ──
-const options = () => ({ applyStock: I.stock && I.roles.stock >= 0, applyPlaces: I.places && I.roles.place >= 0, makeCodes: I.codes });
+const options = () => ({ applyStock: I.stock && I.roles.stock >= 0, applyPlaces: I.places && I.roles.place >= 0, makeCodes: I.codes, makeSuppliers: I.suppliers && can('supplier.manage') });
 /** Aperçu de l'import tel qu'il serait fait maintenant ; recalculé si les choix, le dépôt ou les données changent. */
 let last = { key: '', table: null, report: null };
 function report() {
-  const key = [store.version, depot().id, I.stock, I.places, I.codes, ...Object.values(I.roles)].join('|');
+  const key = [store.version, depot().id, I.stock, I.places, I.codes, I.suppliers, ...Object.values(I.roles)].join('|');
   if (last.key !== key || last.table !== I.table) last = { key, table: I.table, report: preview(importCatalogueOp, { rows: rowsFor(I.table, I.roles), dryRun: true, ...options() }) };
   return last.report;
 }
@@ -94,10 +94,11 @@ function workbench() {
       <p class="muted import__also">${[r.unchanged && `${plural(r.unchanged, 'pièce')} déjà à jour`, r.stockSet && plural(r.stockSet, 'quantité'), r.placed && plural(r.placed, 'rangement'), r.newPlaces && plural(r.newPlaces, 'nouvel emplacement', 'nouveaux emplacements')].filter(Boolean).join(' · ')}</p>
       ${r.skipped.length ? html`<details class="explain"><summary>${icon('alert', 'i--sm')}Pourquoi ${r.skipped.length > 1 ? 'ces lignes sont laissées' : 'cette ligne est laissée'} de côté</summary>
         <ul class="plain-list plain-list--tight">${r.skipped.slice(0, 50).map((s) => html`<li data-key="${s.line}"><span class="num">Ligne ${s.line}</span><span class="muted">${s.reason}</span></li>`)}${r.skipped.length > 50 ? html`<li class="muted" data-key="more">… et ${fmtInt(r.skipped.length - 50)} autres</li>` : ''}</ul></details>` : ''}</section>
-    ${I.roles.stock >= 0 || I.roles.place >= 0 || r.codeless || r.coded.length ? html`<section class="card">
+    ${I.roles.stock >= 0 || I.roles.place >= 0 || r.codeless || r.coded.length || r.newSuppliers.length ? html`<section class="card">
       ${I.roles.stock >= 0 ? option('stock', 'Reprendre les quantités', `${inside} ; chaque écart est tracé comme un inventaire.`) : ''}
       ${I.roles.place >= 0 ? option('places', 'Ranger les pièces', `${inside} ; un emplacement qui n'existe pas encore est créé.`) : ''}
-      ${r.codeless || r.coded.length ? option('codes', 'Créer un code interne', `Pour ${plural(r.codeless || r.coded.length, 'nouvelle pièce', 'nouvelles pièces')} sans code-barres valide ; étiquettes à imprimer ensuite.`) : ''}</section>` : ''}
+      ${r.codeless || r.coded.length ? option('codes', 'Créer un code interne', `Pour ${plural(r.codeless || r.coded.length, 'nouvelle pièce', 'nouvelles pièces')} sans code-barres valide ; étiquettes à imprimer ensuite.`) : ''}
+      ${r.newSuppliers.length && can('supplier.manage') ? option('suppliers', `Créer ${plural(r.newSuppliers.length, 'fournisseur')}`, `${r.newSuppliers.slice(0, 3).join(', ')}${r.newSuppliers.length > 3 ? '…' : ''} : ${r.newSuppliers.length > 1 ? 'cités par le fichier et encore inconnus' : 'cité par le fichier et encore inconnu'}.`) : ''}</section>` : ''}
     <section class="card"><h3 class="card__title">${icon('list', 'i--sm')}Colonnes reconnues</h3>
       <ul class="columns">${found.map(columnRow)}</ul>
       ${missing.length ? html`<details class="explain"><summary>${icon('plus', 'i--sm')}${plural(missing.length, 'information absente', 'informations absentes')} du fichier</summary><ul class="columns">${missing.map(columnRow)}</ul></details>` : ''}

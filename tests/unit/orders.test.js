@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import * as o from '../../js/core/ops-orders.js';
 import * as ops from '../../js/core/ops.js';
 import { stockOf, reorderList, incomingQty, levelOf } from '../../js/core/queries.js';
+import { purchaseSuggestions, purchaseOverview, purchaseDraft, leadDaysFor, dueDate, supplierLeadDays, briefing } from '../../js/core/planning.js';
+import { normalizeDb } from '../../js/core/schema.js';
 import { NOW, IDS, EAN, ORG, orgDb, smallDb, ctxFor, expectOpError } from './helpers.js';
 
 const DAY = 86_400_000;
@@ -30,7 +32,7 @@ test('panier de l\'atelier : quantités absolues, partagé, vidé = supprimé', 
   expectOpError(() => o.setDraftLines(db, julie, { lines: [{ ean: EAN.zip, qty: -1 }] }), /Quantité invalide/);
   expectOpError(() => o.setDraftLines(db, julie, { lines: 'pas une liste' }), /invalide/);
   expectOpError(() => o.setDraftLines(db, ctxFor(db, 'lea'), { lines: [{ ean: EAN.zip, qty: 1 }] }), /fournisseurs/, 'l\'entrepôt ne se commande pas à lui-même');
-  expectOpError(() => o.setDraftLines(smallDb(), ctxFor(smallDb(), 'opParis'), { lines: [{ ean: EAN.zip, qty: 1 }] }), /Aucun entrepôt central/);
+  expectOpError(() => o.setDraftLines(smallDb(), ctxFor(smallDb(), 'opParis'), { lines: [{ ean: EAN.zip, qty: 1 }] }), /directement aux fournisseurs/);
 });
 
 test('cycle complet : envoi → préparation → expédition partielle + reliquat → réception avec écart', () => {
@@ -172,6 +174,82 @@ test('commande fournisseur : brouillon → envoi → réception partielle → so
   o.sendPurchase(db, karim, { id: b });
   o.closePurchase(db, karim, { id: b });
   assert.equal(order(db, b).status, 'cancelled');
+});
+
+test('brouillon fournisseur : quantités absolues, un seul par fournisseur, partagé, parti avec sa dernière ligne', () => {
+  const db = orgDb(), karim = ctxFor(db, 'karim'), admin = ctxFor(db, 'admin', { depotId: ORG.central });
+  const { orderId } = o.setPurchaseLines(db, karim, { supplierId: ORG.ykk, lines: [{ ean: EAN.zip, qty: 10, price: '1.4' }] });
+  // Deux personnes complètent la même commande : aucune n'efface le travail de l'autre
+  assert.equal(o.setPurchaseLines(db, admin, { supplierId: ORG.ykk, lines: [{ ean: EAN.button, qty: 5 }] }).orderId, orderId);
+  o.setPurchaseLines(db, karim, { id: orderId, lines: [{ ean: EAN.zip, qty: 12 }], note: 'Livrer le matin' });
+  assert.deepEqual(order(db, orderId).lines.map((l) => [l.ean, l.qty, l.price]), [[EAN.zip, 12, 1.4], [EAN.button, 5, 1.2]], 'prix négocié conservé, prix de la fiche sinon');
+  assert.equal(order(db, orderId).note, 'Livrer le matin');
+  assert.equal(purchaseDraft(db, ORG.central, ORG.ykk).id, orderId);
+  expectOpError(() => o.setPurchaseLines(db, karim, { supplierId: 'inconnu00001', lines: [{ ean: EAN.zip, qty: 1 }] }), /Choisissez un fournisseur/);
+  expectOpError(() => o.setPurchaseLines(db, karim, { id: orderId, lines: [{ ean: EAN.zip, qty: 1, price: 'x' }] }), /Prix invalide/);
+  expectOpError(() => o.setPurchaseLines(db, ctxFor(db, 'lea'), { supplierId: ORG.ykk, lines: [] }), /non autorisée/);
+  assert.equal(o.setPurchaseLines(db, karim, { id: orderId, lines: [{ ean: EAN.zip, qty: 0 }, { ean: EAN.button, qty: 0 }] }).orderId, null);
+  assert.equal(order(db, orderId), undefined);
+});
+
+test('commande fournisseur reprise : modifiable tant que rien n\'est arrivé, elle garde son numéro', () => {
+  const db = orgDb(), karim = ctxFor(db, 'karim');
+  const { orderId } = o.setPurchaseLines(db, karim, { supplierId: ORG.ykk, lines: [{ ean: EAN.zip, qty: 10 }] });
+  o.sendPurchase(db, karim, { id: orderId });
+  assert.equal(incomingQty(db, ORG.central, EAN.zip), 10);
+  o.recallPurchase(db, karim, { id: orderId });
+  assert.deepEqual([order(db, orderId).status, order(db, orderId).no, order(db, orderId).sentAt, incomingQty(db, ORG.central, EAN.zip)], ['draft', 1, undefined, 0]);
+  o.setPurchaseLines(db, karim, { id: orderId, lines: [{ ean: EAN.zip, qty: 8 }] });
+  assert.equal(o.sendPurchase(db, karim, { id: orderId }).no, 1, 'même numéro : le fournisseur le connaît déjà');
+  o.receivePurchase(db, karim, { id: orderId, lines: [{ ean: EAN.zip, qty: 3 }] });
+  expectOpError(() => o.recallPurchase(db, karim, { id: orderId }), /déjà arrivée/);
+  // Un brouillon qui porte un numéro est annulé, pas effacé : la numérotation reste continue
+  const b = o.setPurchaseLines(db, karim, { supplierId: ORG.ykk, lines: [{ ean: EAN.button, qty: 1 }] }).orderId;
+  o.sendPurchase(db, karim, { id: b }); o.recallPurchase(db, karim, { id: b }); o.deletePurchaseDraft(db, karim, { id: b });
+  assert.deepEqual([order(db, b).status, order(db, b).no], ['cancelled', 2]);
+});
+
+test('sans entrepôt central, chaque dépôt achète, réceptionne et calcule ses délais chez ses fournisseurs', () => {
+  const db = smallDb(), sophie = ctxFor(db, 'mgrParis'), marc = ctxFor(db, 'mgrLyon');
+  const { id } = o.saveSupplier(db, sophie, { name: 'YKK France', leadDays: 9 });
+  o.assignSupplier(db, sophie, { supplierId: id, eans: [EAN.button, EAN.clasp] });
+  assert.equal(leadDaysFor(db, db.depots[IDS.paris], db.articles[EAN.button]), 9, 'délai de la fiche fournisseur');
+  assert.equal(leadDaysFor(orgDb(), orgDb().depots[IDS.paris], orgDb().articles[EAN.button]), 2, 'avec un entrepôt : délai de l\'entrepôt');
+  const group = () => purchaseSuggestions(db, IDS.paris).find((g) => g.supplier?.id === id);
+  assert.deepEqual(group().rows.map((r) => r.article.ean), [EAN.button]);
+  const { orderId } = o.setPurchaseLines(db, sophie, { supplierId: id, lines: [{ ean: EAN.button, qty: 7 }] });
+  assert.equal(group(), undefined, 'déjà dans un brouillon : plus proposé, donc jamais commandé deux fois');
+  expectOpError(() => o.sendPurchase(db, marc, { id: orderId }), /autre dépôt/);
+  o.sendPurchase(db, sophie, { id: orderId });
+  assert.equal(dueDate(db, order(db, orderId)).toISOString(), new Date(NOW.getTime() + 9 * DAY).toISOString());
+  const keys = (role, d) => briefing(db, { depotId: IDS.paris, role, now: new Date(NOW.getTime() + d * DAY) }).map((i) => i.key);
+  assert.ok(!keys('manager', 5).some((k) => k === 'expected' || k === 'late'), 'rien à signaler avant le jour dit');
+  assert.ok(keys('operator', 9).includes('expected') && !keys('operator', 11).includes('late'));
+  assert.ok(keys('manager', 11).includes('late') && !keys('manager', 11).includes('order'));
+  assert.equal(purchaseOverview(db, IDS.paris, new Date(NOW.getTime() + 11 * DAY)).late.length, 1);
+  o.receivePurchase(db, ctxFor(db, 'opParis'), { id: orderId, lines: [{ ean: EAN.button, qty: 7 }] });
+  assert.equal(stockOf(db, IDS.paris, EAN.button), 10);
+});
+
+test('fournisseur : pièces associées en une fois, délai constaté, nom gardé dans l\'historique après suppression', () => {
+  const db = smallDb(), sophie = ctxFor(db, 'mgrParis');
+  const { id } = o.saveSupplier(db, sophie, { name: 'Maison Laiton' });
+  expectOpError(() => o.assignSupplier(db, sophie, { supplierId: id, eans: [EAN.zip, EAN.ghost] }), /inconnu/);
+  assert.equal(db.articles[EAN.zip].supplierId, '', 'une pièce inconnue : rien n\'est écrit');
+  expectOpError(() => o.assignSupplier(db, sophie, { supplierId: 'inconnu00001', eans: [EAN.zip] }), /introuvable/);
+  expectOpError(() => o.assignSupplier(db, ctxFor(db, 'opParis'), { supplierId: id, eans: [EAN.zip] }), /non autorisée/);
+  assert.equal(o.assignSupplier(db, sophie, { supplierId: id, eans: [EAN.zip, EAN.zip, EAN.button] }).count, 2);
+  assert.equal(supplierLeadDays(db, id), null, 'trop peu de livraisons pour conclure');
+  for (const d of [8, 10, 12]) {
+    const { orderId } = o.setPurchaseLines(db, sophie, { supplierId: id, lines: [{ ean: EAN.zip, qty: 1 }] });
+    o.sendPurchase(db, sophie, { id: orderId });
+    o.receivePurchase(db, later(sophie, d), { id: orderId, lines: [{ ean: EAN.zip, qty: 1 }] });
+  }
+  assert.equal(supplierLeadDays(db, id), 10);
+  o.deleteSupplier(db, sophie, { id });
+  const { db: back, notes } = normalizeDb(JSON.parse(JSON.stringify(db)), NOW);
+  const past = Object.values(back.orders).filter((x) => x.kind === 'supplier');
+  assert.deepEqual([past.length, past[0].supplierName, notes], [3, 'Maison Laiton', []]);
 });
 
 test('seuils par dépôt : application, retour au seuil de la fiche, validations', () => {

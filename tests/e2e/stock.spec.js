@@ -91,7 +91,7 @@ test.describe('opérateur : droits limités', () => {
   test.beforeEach(async ({ page }) => { await loginDemo(page, { name: 'Julie Laurent', pin: '4567', depot: 'Paris' }); });
 
   test('écrans réservés aux responsables : redirection avec message', async ({ page }) => {
-    for (const hash of ['#/admin', '#/inventory', '#/reorder', '#/photo']) {
+    for (const hash of ['#/admin', '#/inventory', '#/levels', '#/photo']) {
       await go(page, hash);
       await expect(page).toHaveURL(/#\/home/);
       await expect(toastText(page)).toContainText('réservé');
@@ -164,14 +164,22 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
   });
 });
 
-test('réassort : pièce sous le seuil sans commande en cours → quantité suggérée', async ({ page }) => {
+test('réassort : pièce sous son seuil et sans commande en cours → proposée dans le panier avec sa quantité', async ({ page }) => {
+  let ean;
   await loginDemo(page, { ...SOPHIE, mutate(d) {
     const paris = Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
     const busy = new Set(Object.values(d.orders).filter((o) => o.depotId === paris && ['draft', 'submitted', 'picking', 'shipped'].includes(o.status)).flatMap((o) => o.lines.map((l) => l.ean)));
     const a = Object.values(d.articles).find((x) => !busy.has(x.ean) && x.threshold > 0);
     d.stocks[paris][a.ean] = 0;
+    ean = a.ean;
   } });
-  await go(page, '#/reorder');
-  await expect(page.locator('#view .row').first()).toBeVisible();
-  await expect(page.locator('#view .row__qty').first()).toHaveText(/^\+\d+/);
+  await go(page, '#/reorder'); // ancienne adresse de la liste : elle mène là où l'on commande
+  await expect(page).toHaveURL(/#\/order$/);
+  if (await page.locator('[data-action="cart.unfold"]').count()) await page.locator('[data-action="cart.unfold"]').click();
+  const add = page.locator(`[data-action="cart.addone"][data-ean="${ean}"]`);
+  await expect(add).toHaveText(/^\+\d+/);
+  const qty = (await add.textContent()).replace(/\D/g, '');
+  await add.click();
+  await expect(page.locator(`.cart-line input[data-ean="${ean}"]`)).toHaveValue(qty);
+  await expect(add).toHaveCount(0); // au panier : plus proposée
 });

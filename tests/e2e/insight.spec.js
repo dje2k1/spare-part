@@ -79,7 +79,7 @@ test('tableau de bord : commander une rupture annoncée, ouvrir une classe, suiv
   const ean = await first.locator('[data-action="dash.order"]').getAttribute('data-ean');
   await first.locator('[data-action="dash.order"]').click();
   await expect(toastText(page).last()).toContainText('au panier');
-  await expect(soon.locator(`li[data-key="${ean}"]`)).toContainText('Au panier');
+  await expect(soon.locator(`li[data-key="${ean}"]`)).toContainText('au panier');
   const d = await db(page);
   const draft = Object.values(d.orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === paris(d));
   expect(draft.lines.find((l) => l.ean === ean).qty).toBeGreaterThan(0);
