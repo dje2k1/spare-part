@@ -183,6 +183,17 @@ function showModal(content) {
   return dlg;
 }
 
+/** Fenêtre vivante : `view()` décrit son contenu, `paint()` le met à jour, `close(valeur)` répond. `done` : la réponse, ou null. */
+export function liveDialog(view) {
+  const dlg = showModal(html`<div>${view()}</div>`), box = dlg.firstElementChild; // la zone des messages s'installe à côté
+  let result = null;
+  return {
+    paint() { if (dlg.open) patchHtml(box, view()); },
+    close(value) { result = value; shut(dlg); },
+    done: new Promise((resolve) => { dlg.addEventListener('close', () => resolve(result), { once: true }); }),
+  };
+}
+
 /** Confirmation. Résout true/false. */
 export function confirmDialog({ title, message = '', confirmLabel = 'Confirmer', cancelLabel = 'Annuler', danger = false }) {
   return new Promise((resolve) => {

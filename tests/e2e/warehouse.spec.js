@@ -35,25 +35,44 @@ test('inventaire : chaque lecture de la pièce affichée ajoute 1 ; une autre pi
   await loginDemo(page, SOPHIE);
   const d = await db(page);
   await go(page, '#/inventory');
-  await page.getByRole('button', { name: 'Démarrer l\'inventaire' }).click();
-  const nameOf = async () => (await page.locator('.scan-card__name').innerText()).trim();
-  const eanNamed = (n) => Object.values(d.articles).find((x) => x.name === n).ean;
-  const first = await nameOf();
-  await expect(page.locator('#inv-qty')).toBeFocused();
-  for (let i = 0; i < 2; i++) await wedge(page, eanNamed(first));
-  await expect(page.locator('#inv-qty')).toHaveValue('2');
-  // Une pièce plus loin dans la tournée : elle s'affiche et compte 1
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  const third = await nameOf();
-  await page.getByRole('button', { name: 'Précédent' }).click();
-  await wedge(page, eanNamed(third));
-  await expect(page.locator('.scan-card__name')).toHaveText(third);
-  await expect(page.locator('#inv-qty')).toHaveValue('1');
+  await page.locator('[data-action="inv.start"]').click();
+  const now = page.getByTestId('inv-now'), qty = page.locator('#inv-qty');
+  const first = await now.getAttribute('data-ean');
+  for (let i = 0; i < 2; i++) await wedge(page, first);
+  await expect(qty).toHaveValue('2');
+  // Une pièce plus loin dans la tournée : elle s'affiche et compte 1 ; la précédente garde ses 2
+  const rows = page.locator('[data-key="ahead"] .row');
+  const third = await rows.nth(1).getAttribute('data-ean');
+  await wedge(page, third);
+  await expect(now).toHaveAttribute('data-ean', third);
+  await expect(qty).toHaveValue('1');
+  await expect(page.locator(`[data-key="behind"] [data-ean="${first}"] .row__qty`)).toHaveText('2');
+  // Rafale reçue pendant que le champ a le focus : le code ne reste pas dans la quantité
+  await qty.click();
+  await wedge(page, first);
+  await expect(now).toHaveAttribute('data-ean', first);
+  await expect(qty).toHaveValue('3');
+  await expect(page.locator(`[data-key="behind"] [data-ean="${third}"] .row__qty`)).toHaveText('1');
   // Code hors catalogue : refusé, rien ne change
   await wedge(page, '96385074');
   await expect(toastText(page)).toContainText('inconnu');
-  await expect(page.locator('#inv-qty')).toHaveValue('1');
+  await expect(qty).toHaveValue('3');
+});
+
+test('inventaire : une pièce rangée ailleurs, trouvée pendant la tournée, dit où est sa place', async ({ page }) => {
+  await loginDemo(page, SOPHIE);
+  const d = await db(page), here = parisOf(d).id;
+  await go(page, '#/inventory');
+  await page.locator('[name=scope][value=rack]').check();
+  const chip = page.locator('[data-action="inv.rack"]').first();
+  const rack = await chip.getAttribute('data-value');
+  await chip.click();
+  await page.locator('[data-action="inv.start"]').click();
+  await expect(page.locator('#inv-qty')).toBeVisible();
+  const rackOf = (a) => (a.locations?.[here] ?? []).map((id) => d.locations[id]);
+  const lost = Object.values(d.articles).find((a) => rackOf(a).length && rackOf(a).every((l) => l.rack !== rack));
+  await wedge(page, lost.ean);
+  await expect(toastText(page)).toContainText(`n'est pas dans cet inventaire : sa place est en ${rackOf(lost)[0].rack}-`);
 });
 
 test('scan : historique de la session, annulation après la disparition du toast', async ({ page }) => {

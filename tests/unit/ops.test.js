@@ -275,6 +275,24 @@ test('inventaire validé : corrections tracées, conflits signalés, signature c
   expectOpError(() => ops.commitInventory(db, ctxFor(db, 'mgrParis'), { depotId: IDS.paris, validator: { name: 'x' }, lines: [] }), /Aucune ligne/);
 });
 
+test('inventaire : ce qui a bougé depuis le comptage n\'est pas effacé, l\'écart s\'applique au stock du moment', () => {
+  const db = smallDb();
+  const mgr = ctxFor(db, 'mgrParis');
+  // Compté 18 pour 20 enregistrés ; 4 sorties enregistrées avant la validation : il en reste 14 en rayon
+  ops.moveStock(db, ctxFor(db, 'opParis'), { type: 'out', ean: EAN.zip, qty: 4 });
+  // Compté juste (3 pour 3), puis une entrée de 5 : le stock reste celui du moment
+  ops.moveStock(db, ctxFor(db, 'opParis'), { type: 'in', ean: EAN.button, qty: 5 });
+  const r = ops.commitInventory(db, mgr, { depotId: IDS.paris, validator: { name: 'Sophie Martin' }, lines: [{ ean: EAN.zip, real: 18, was: 20 }, { ean: EAN.button, real: 3, was: 3 }, { ean: EAN.clasp, real: 2, was: 0 }] });
+  assert.deepEqual(r, { corrections: 2, total: 3, conflicts: 2 });
+  assert.deepEqual([EAN.zip, EAN.button, EAN.clasp].map((ean) => stockOf(db, IDS.paris, ean)), [14, 8, 2]);
+  assert.deepEqual([EAN.zip, EAN.button, EAN.clasp].map((ean) => db.counts[IDS.paris][ean].ok), [false, true, false]);
+  assert.deepEqual(db.history.filter((h) => h.type === 'inv').map((h) => [h.ean, h.delta, h.qty]).sort(), [[EAN.clasp, 2, 2], [EAN.zip, -2, 14]].sort());
+  // Jamais négatif, même si tout est parti depuis
+  ops.moveStock(db, ctxFor(db, 'opParis'), { type: 'out', ean: EAN.clasp, qty: 2 });
+  ops.commitInventory(db, mgr, { depotId: IDS.paris, validator: { name: 'Sophie Martin' }, lines: [{ ean: EAN.clasp, real: 1, was: 2 }] });
+  assert.equal(stockOf(db, IDS.paris, EAN.clasp), 0);
+});
+
 // ── Articles ──
 test('article : création/édition validées, photo contrôlée, droits', () => {
   const db = smallDb();

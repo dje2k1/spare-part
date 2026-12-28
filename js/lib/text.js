@@ -80,6 +80,23 @@ export function intIn(v, min, max, fallback = NaN) {
   return Number.isNaN(n) || n < min || n > max ? fallback : n;
 }
 
+/** Total d'une saisie de comptage : « 50+50+12 » → 112 (des paquets, puis le vrac). NaN si elle est vide ou illisible. */
+export function sumOf(v) {
+  const parts = String(v ?? '').replace(/\s/g, '').split('+').filter(Boolean);
+  return parts.length && parts.every((p) => /^\d+$/.test(p)) ? parts.reduce((n, p) => n + Number(p), 0) : NaN;
+}
+
+const LONGEST = 30;
+/** Contenu du champ après une touche du pavé. `fresh` : la quantité affichée n'a pas été tapée, le premier chiffre la remplace. */
+export function typeDigit(text, digit, fresh = false) {
+  if (digit === 'back') return text.slice(0, -1);
+  if (digit === '+') return !text || text.endsWith('+') ? text : `${text}+`;
+  const next = (fresh ? digit : text + digit).replace(/(^|\+)0+(?=\d)/g, '$1');
+  return next.length > LONGEST ? text : next;
+}
+/** Ce qu'un clavier ou une douchette a écrit dans ce champ : chiffres et « + » seulement. */
+export const typedDigits = (value) => value.replace(/[^\d+]/g, '').slice(0, LONGEST);
+
 /** Décimal tolérant la virgule française (`"2,5"`) ; NaN si invalide ou négatif. */
 export function toMoney(v) {
   const s = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.');

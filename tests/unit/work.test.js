@@ -9,7 +9,7 @@ import { stockOf, reservedIndex, reorderList, flowOf } from '../../js/core/queri
 import { weekOf } from '../../js/core/ops-kit.js';
 import {
   openJobs, jobDetail, pastJobs, jobsWaitingFor, kitState, kitMissing, kitList, kitsWith, alternatives,
-  abcClasses, dormantStock, usefulElsewhere, countPlan, gapsToSettle, stockReliability, journalDays, COUNT_DAYS,
+  abcClasses, dormantStock, usefulElsewhere, countPlan, gapsToSettle, stockReliability, journalDays, inventoryRows, inventoryScope, COUNT_DAYS, STALE_DAYS,
 } from '../../js/core/work.js';
 import { weeklyReport } from '../../js/core/planning.js';
 import { NOW, IDS, EAN, ORG, orgDb, smallDb, ctxFor, expectOpError } from './helpers.js';
@@ -314,6 +314,26 @@ test('comptage : l\'écart s\'applique au stock du moment — une sortie faite e
   OPS.countStock(db, op, { ean: button, real: 0, sys: 3 });
   OPS.moveStock(db, op, { type: 'out', ean: button, qty: 2 });
   assert.equal(OPS.settleCount(db, mgr, { ean: button, accept: true }).stock, 0);
+});
+
+test('inventaire : pièces du dépôt dans l\'ordre des rayons, et ses périmètres', () => {
+  const db = smallDb();
+  const names = (scope, racks) => inventoryScope(inventoryRows(db, IDS.paris, NOW), scope, racks).map((r) => r.ean);
+  // Le fermoir n'est ni stocké, ni rangé, ni suivi à Paris : rien à compter
+  assert.deepEqual(names('all'), [zip, button]);
+  db.articles[clasp].locations[IDS.paris] = [IDS.locA];
+  db.locations.r2 = { id: 'r2', depotId: IDS.paris, rack: 'R2', allee: 'A1', etagere: 'E1', case: 'C1', desc: '' };
+  db.articles[button].locations[IDS.paris] = [IDS.locB, 'r2'];
+  assert.deepEqual(names('all'), [clasp, zip, button], 'même emplacement : par nom ; puis l\'allée suivante');
+  assert.deepEqual(names('low'), [clasp, button], 'épuisée, ou sous son seuil');
+  assert.deepEqual(names('rack', ['R1']), [clasp, zip, button]);
+  assert.deepEqual(names('rack', ['R2']), [button]);
+  assert.equal(inventoryScope(inventoryRows(db, IDS.paris, NOW), 'rack', ['R2'])[0].loc.id, 'r2', 'comptée là où l\'on est');
+  assert.deepEqual(names('rack', []), []);
+  // Vérifiée récemment : hors du périmètre « pas vérifiées depuis trois mois », puis de nouveau dedans
+  OPS.countStock(db, ctxFor(db, 'opParis'), { ean: zip, real: 20 });
+  assert.deepEqual(names('old'), [clasp, button]);
+  assert.deepEqual(inventoryScope(inventoryRows(db, IDS.paris, at((STALE_DAYS + 1) * DAY)), 'old').map((r) => r.ean), [clasp, zip, button]);
 });
 
 test('correction de stock et inventaire comptent aussi comme des vérifications', () => {

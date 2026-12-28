@@ -300,6 +300,36 @@ export async function serverChangePin(current, next) {
   return { ok: true };
 }
 
+/**
+ * PIN de la personne connectée, vérifié sur l'appareil (donc aussi hors ligne). @returns {Promise<{ok:boolean, error?:string}|null>}
+ * null : cet appareil n'a plus de quoi le vérifier.
+ */
+export async function checkOwnPin(pin) {
+  const id = state.session.user.id, k = known()[id];
+  if (!k?.pin) return null;
+  const st = lockout.status(id);
+  if (st.locked) return { ok: false, retryMs: st.remainingMs };
+  if (await verifyPin(k.pin, pin)) { lockout.success(id); return { ok: true }; }
+  return { ok: false, error: 'PIN incorrect.', retryMs: lockout.fail(id).remainingMs };
+}
+
+/**
+ * Inventaire validé par un autre responsable : le serveur vérifie son PIN et enregistre en une seule fois. Réseau obligatoire
+ * (un PIN n'attend jamais dans une file). `opId` reste le même d'un essai à l'autre. @returns {Promise<{ok:boolean, moved?:number, error?:string, retryMs?:number}>}
+ */
+export async function serverInventory({ userId, pin, opId, params }) {
+  let r;
+  try {
+    await Promise.race([S.engine.flush(), wait(8000)]); // les mouvements en attente d'abord
+    r = await apiFetch('inventory', { method: 'POST', body: { userId, pin, opId, params } });
+  } catch {
+    return { ok: false, error: 'Réseau indisponible : un autre responsable ne peut valider qu\'en ligne.' };
+  }
+  if (r.status !== 200) return { ok: false, error: r.json?.error || `Validation refusée (${r.status}).`, retryMs: r.json?.retryMs || 0 };
+  S.engine.resync().catch(() => {}); // sans attendre le temps réel ; hors ligne entre-temps, le flux rattrapera
+  return { ok: true, moved: r.json?.moved ?? 0 };
+}
+
 /** Sauvegarde complète du serveur (administrateur) : téléchargement direct (cookie de session). */
 export function downloadServerBackup() {
   const a = document.createElement('a');

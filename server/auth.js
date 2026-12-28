@@ -184,6 +184,23 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
       const record = await pbkdf2(() => hashPin(String(next)));
       return record ? { ok: true, record } : busy;
     },
+    /**
+     * Un responsable approuve de son PIN ce qu'une autre personne a préparé (inventaire). Son compte doit avoir le droit `perm`
+     * dans ce dépôt ; ses erreurs comptent comme à la connexion (même verrouillage, même limite par adresse).
+     * @returns {Promise<{ok:true, user:object} | {ok:false, status:number, error:string, retryMs?:number, lockout?:{user:object, failures:number}}>}
+     */
+    async approve({ userId, pin, depotId }, perm, ip) {
+      if (ipFails.blocked(ip)) return { ok: false, status: 429, error: 'Trop de tentatives depuis cette adresse : patientez quelques minutes.' };
+      const user = typeof userId === 'string' ? own(store.db.users, userId) : null;
+      if (!user?.pin || !can(user.role, perm) || !(can(user.role, 'depot.any') || user.depotId === depotId)) return { ok: false, status: 403, error: 'Ce compte ne peut pas valider pour ce dépôt.' };
+      const st = lockout.status(user.id);
+      if (st.locked) return { ok: false, status: 423, error: 'Compte verrouillé après plusieurs erreurs.', retryMs: st.remainingMs };
+      const good = await checkPin(user.pin, pin);
+      if (good === null) return busy;
+      if (!good) return { ...failed(user, ip), error: 'PIN incorrect.' };
+      lockout.success(user.id);
+      return { ok: true, user };
+    },
     /** Session de la requête (cookie), prolongée à chaque usage ; null si absente, expirée ou compte supprimé. */
     authenticate(req) {
       const token = parseCookies(req.headers.cookie)[COOKIE];

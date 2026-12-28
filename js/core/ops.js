@@ -12,7 +12,7 @@ import { LIMITS, ROLES, DEPOT_KINDS } from './config.js';
 import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
 import { locCode, stockOf, totalStock, levelOf, isLow, centralDepot } from './queries.js';
 import { isImageDataUrl } from '../lib/image.js';
-import { toInt, intIn, toMoney, plural } from '../lib/text.js';
+import { toInt, intIn, toMoney, plural, clamp } from '../lib/text.js';
 import {
   fail, own, obj, list, need, depotFor, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
   parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
@@ -208,9 +208,11 @@ export function adjustStock(db, ctx, p) {
 }
 
 /**
- * Valide un inventaire compté. `lines` : [{ean, real, sys}] ; `validator` : responsable ayant saisi son PIN
- * (la vérification du PIN est faite par l'appelant). Retourne aussi les articles dont le stock a bougé
- * pendant le comptage (`conflicts`) : la valeur physique comptée prévaut.
+ * Valide un inventaire compté. `lines` : [{ ean, real, was }], `was` étant le stock enregistré au moment où la pièce a été
+ * comptée : c'est l'écart qui est appliqué, au stock d'aujourd'hui. Une sortie faite entre le comptage et la validation
+ * n'est donc pas effacée. (`sys`, envoyé par les versions précédentes : stock au début de l'inventaire ; la quantité
+ * comptée remplace alors le stock.) `validator` : responsable ayant saisi son PIN, vérifié par l'appelant.
+ * @returns {{corrections:number, total:number, conflicts:number}} `conflicts` : pièces dont le stock a bougé depuis
  */
 export function commitInventory(db, ctx, p) {
   const { depotId, lines, validator, signature = '' } = obj(p);
@@ -227,16 +229,17 @@ export function commitInventory(db, ctx, p) {
     if (!own(db.articles, ean)) continue;
     const real = intIn(l.real, 0, LIMITS.maxStock);
     if (Number.isNaN(real)) fail(`Quantité comptée invalide pour ${db.articles[ean].name}.`);
-    todo.push({ ean, real, sys: toInt(l.sys) });
+    todo.push({ ean, real, was: intIn(l.was, 0, LIMITS.maxStock), sys: toInt(l.sys) });
   }
   let corrections = 0, conflicts = 0;
   for (const l of todo) {
-    const cur = stockOf(db, depot.id, l.ean);
-    if (!Number.isNaN(l.sys) && l.sys !== cur) conflicts++;
-    setCount(db, depot.id, l.ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: l.real === cur });
-    if (l.real === cur) continue;
-    setStock(db, depot.id, l.ean, l.real);
-    logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: l.real, delta: l.real - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
+    const cur = stockOf(db, depot.id, l.ean), dated = !Number.isNaN(l.was), then = dated ? l.was : l.sys;
+    if (!Number.isNaN(then) && then !== cur) conflicts++;
+    const next = dated ? clamp(cur + l.real - l.was, 0, LIMITS.maxStock) : l.real;
+    setCount(db, depot.id, l.ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: l.real === (dated ? l.was : cur) });
+    if (next === cur) continue;
+    setStock(db, depot.id, l.ean, next);
+    logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: next, delta: next - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
     corrections++;
   }
   audit(db, ctx, 'inv', `Inventaire validé par ${validatorName} — ${plural(corrections, 'correction')}`, {

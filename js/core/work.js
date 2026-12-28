@@ -4,6 +4,7 @@ import { stockOf, levelOf, isLow, locCode, articleLocations, reservedIndex, reor
 import { localDay, natCompare as nat } from '../lib/text.js';
 
 const DAY = 86_400_000;
+const LAST = '\uffff'; // sans emplacement : en fin de tournée
 
 // ── Équivalences ──
 /** Pièces qui peuvent remplacer `ean`, la mieux fournie d'abord. `free` : stock non promis à une réparation. */
@@ -175,11 +176,43 @@ export function countPlan(db, depotId, now = new Date(), { more = 0 } = {}) {
     const low = isLow(levelOf(db, depotId, article).min, qty);
     due.push({ article, qty, class: cls, last: c?.at ?? null, by: c?.by ?? '', score: Math.round(score * 4) / 4 + (low ? 0.25 : 0), loc: articleLocations(db, article.ean, depotId)[0] ?? null });
   }
-  const place = (r) => (r.loc ? locCode(r.loc) : '￿');
+  const place = (r) => (r.loc ? locCode(r.loc) : LAST);
   const walk = (a, b) => nat(place(a), place(b)) || nat(a.article.name, b.article.name);
   due.sort((a, b) => b.score - a.score || walk(a, b));
   const target = perDay ? perDay + more : more;
   return { rows: due.slice(0, Math.max(0, target - done)).sort(walk), due: due.length, done, target, perDay };
+}
+
+// ── Inventaire guidé ──
+/** Une pièce comptée il y a plus longtemps est « pas vérifiée récemment ». */
+export const STALE_DAYS = 90;
+
+/**
+ * Pièces d'un dépôt à compter lors d'un inventaire : [{ ean, name, qty, locs, low, old }]. Une pièce qui n'a jamais concerné
+ * ce dépôt (ni stock, ni emplacement, ni seuil, ni comptage) n'en fait pas partie.
+ */
+export function inventoryRows(db, depotId, now = new Date()) {
+  const counts = db.counts[depotId] ?? {}, since = new Date(now).getTime() - STALE_DAYS * DAY;
+  const rows = [];
+  for (const a of Object.values(db.articles)) {
+    const qty = stockOf(db, depotId, a.ean), locs = articleLocations(db, a.ean, depotId), { min } = levelOf(db, depotId, a);
+    const seen = Object.hasOwn(counts, a.ean) ? counts[a.ean] : null;
+    if (!qty && !locs.length && !min && !seen) continue;
+    rows.push({ ean: a.ean, name: a.name, qty, locs, low: qty === 0 || isLow(min, qty), old: !seen?.at || Date.parse(seen.at) < since });
+  }
+  return rows;
+}
+
+/**
+ * Pièces d'un périmètre, dans l'ordre où l'on passe devant : 'all', 'low' (sous le seuil), 'old' (pas vérifiées récemment) ou
+ * 'rack' (`racks`). `loc` : là où la compter — dans le rack choisi si la pièce en a plusieurs.
+ */
+export function inventoryScope(rows, scope, racks = []) {
+  const zone = new Set(racks);
+  const at = (r) => (scope === 'rack' ? r.locs.find((l) => zone.has(l.rack)) : r.locs[0]) ?? null;
+  const code = (r) => (r.loc ? locCode(r.loc) : LAST);
+  return rows.filter((r) => (scope === 'all' ? true : scope === 'rack' ? at(r) : r[scope]))
+    .map((r) => ({ ...r, loc: at(r) })).sort((a, b) => nat(code(a), code(b)) || nat(a.name, b.name));
 }
 
 /** Écarts signalés, en attente d'un responsable : le plus ancien d'abord. */

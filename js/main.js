@@ -12,6 +12,7 @@ import { routes, initViews } from './ui/routes.js';
 import { initSite } from './ui/site.js';
 import { initPicker } from './ui/picker.js';
 import { initChecklist } from './ui/checklist.js';
+import { initCounter } from './ui/counter.js';
 import { initKeys } from './ui/keys.js';
 import { initReadout } from './ui/readout.js';
 import { upgradeLegacyPins } from './core/auth.js';
@@ -118,6 +119,7 @@ async function boot() {
   initSite();
   initPicker();
   initChecklist();
+  initCounter();
   initKeys();
   initReadout();
   initViews();

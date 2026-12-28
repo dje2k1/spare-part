@@ -204,7 +204,11 @@ export function back() {
 }
 
 export function startRouter() {
-  const sync = () => { if (location.hash !== lastHash) render(); };
+  const sync = () => {
+    if (location.hash === lastHash) return;
+    if (!history.state) history.replaceState({ i: shown + 1 }, ''); // adresse changée à la main : un écran de plus, dont on revient
+    render();
+  };
   shown = depth();
   scrolls.clear();
   if (!startRouter.bound) {

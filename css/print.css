@@ -12,6 +12,9 @@ html, body { background: #fff !important; color: #000 !important; }
 
 .print-notes { margin-top: 4mm; font-size: 9pt; }
 .print-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 12mm; font-size: 9pt; color: #333; }
+.print-signed { width: 80mm; margin-top: 8mm; break-inside: avoid; font-size: 9pt; }
+.print-signed img { display: block; height: 18mm; }
+.print-signed p { margin: 0; padding-top: 1.5mm; border-top: 0.3mm solid #000; }
 .print-sign div { height: 22mm; border-top: 0.3mm solid #000; padding-top: 1.5mm; }
 
 /* Étiquettes : planche A4 (positions absolues au millimètre) ou rouleau (une page par étiquette) */

@@ -26,7 +26,7 @@ export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit,
 const GAP_LOOSE = 80;
 const GAP_TEXT = 35;
 const isField = (el) => Boolean(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-const isNumeric = (el) => el.type === 'number' || el.inputMode === 'numeric' || el.inputMode === 'decimal';
+const isNumeric = (el) => el.type === 'number' || ['numeric', 'decimal', 'none'].includes(el.inputMode); // 'none' : pavé à l'écran (numpad.js)
 const gapFor = (el) => (!isField(el) || isNumeric(el) ? GAP_LOOSE : GAP_TEXT);
 
 /**

@@ -1,13 +1,14 @@
 // « Votre journée » : à la première ouverture du jour, une feuille récapitule ce qui demande une action
 // (livraisons à réceptionner, commandes à préparer, ruptures prévues, seuils à revoir…). Désactivable
 // pour toute l'organisation (Administration → Réglages) ; rouvrable depuis l'accueil.
-import { html, fmtLongDate, localDay } from '../lib/text.js';
+import { html, fmtInt, fmtLongDate, localDay, plural } from '../lib/text.js';
 import { icon, actions } from './dom.js';
 import { state, db, depot, storage, cached } from './state.js';
 import { briefing } from '../core/planning.js';
 import { KEYS } from '../core/config.js';
 import { openSheet, closeSheet } from './dialogs.js';
 import { navigate } from './router.js';
+import { openInventory } from './views/inventory.js';
 
 const today = () => localDay(); // jour local : « une fois par jour » suit l'horloge de l'atelier, pas UTC
 const seenKey = () => `${state.session.user.id}:${state.session.depotId}`;
@@ -19,8 +20,13 @@ function markSeen(key = seenKey()) {
   try { storage.setItem(KEYS.briefing, JSON.stringify(seen)); } catch { /* quota : sans gravité */ }
 }
 
+/** Inventaire commencé sur cet appareil : rien n'est corrigé tant qu'il n'est pas validé, il passe donc avant le reste. */
+function started() {
+  const inv = openInventory();
+  return inv ? [{ to: 'inventory', icon: 'clipboard', tone: 'gold', title: 'Inventaire en cours', text: `${plural(inv.done, 'pièce comptée', 'pièces comptées')} sur ${fmtInt(inv.total)}` }] : [];
+}
 /** Ce qui demande une action aujourd'hui, pour la personne connectée et son dépôt. */
-export const todo = () => cached('todo', () => briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date(), local: !state.serverMode }));
+export const todo = () => [...started(), ...cached('todo', () => briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date(), local: !state.serverMode }))];
 
 export function openBriefing() {
   const key = seenKey(); // capturée maintenant : la feuille peut se fermer après la fin de la session (verrouillage)

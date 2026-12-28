@@ -1,12 +1,11 @@
 // Gestes rapides communs à plusieurs écrans : mouvement immédiat, comptage d'une pièce. Rien à confirmer avant ; un message
 // avec « Annuler » après. (Commander : voir buying.js.)
-import { fmtInt, toInt } from '../lib/text.js';
-import { db, depot, run } from './state.js';
+import { fmtInt } from '../lib/text.js';
+import { db, run } from './state.js';
 import { reportError } from './dom.js';
 import { moveStock, undoMovement } from '../core/ops.js';
 import { undoBatch, countStock } from '../core/ops-work.js';
-import { stockOf, articleLocations, locCode } from '../core/queries.js';
-import { promptDialog } from './dialogs.js';
+import { askQuantity } from './counter.js';
 import { feedback } from './feedback.js';
 import { toast } from './toast.js';
 
@@ -31,16 +30,9 @@ export function quickMove({ type, ean, qty, reason = '' }) {
 }
 
 /** « Combien en reste-t-il ? » : vérifie le stock d'une pièce. @returns {Promise<object|null>} résultat du comptage */
-export async function askCount(ean) {
-  const a = db().articles[ean];
-  const sys = stockOf(db(), depot().id, ean);
-  const loc = articleLocations(db(), ean, depot().id)[0];
-  const typed = await promptDialog({
-    title: 'Combien en reste-t-il ?', label: a.name, value: String(sys), type: 'number', confirmLabel: 'Valider',
-    hint: `${loc ? `${locCode(loc)} · l` : 'L'}e stock indique ${fmtInt(sys)}. Corrigez si ce n'est pas ce que vous comptez.`,
-    validate: (v) => (toInt(v) >= 0 ? '' : 'Saisissez un nombre entier.'),
-  });
-  return typed === null ? null : recordCount(ean, toInt(typed), sys);
+export async function askCount(ean, options) {
+  const r = await askQuantity(ean);
+  return r && recordCount(ean, r.real, r.sys, options);
 }
 
 /** Enregistre un comptage et dit ce qu'il a changé. `quiet` : pas de message quand le stock était juste. */

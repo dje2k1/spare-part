@@ -111,6 +111,7 @@ export async function typePin(page, pin, { ok = false } = {}) {
 
 /** Dessine un trait sur un canvas (signature). */
 export async function scribble(page, selector) {
+  await page.locator(selector).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = await page.locator(selector).boundingBox();
   await page.mouse.move(box.x + 20, box.y + 30);
   await page.mouse.down();

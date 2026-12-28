@@ -1,12 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, html, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, fmtRelative, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
+import { esc, html, raw, SafeHtml, fold, matches, toInt, intIn, toMoney, sumOf, typeDigit, typedDigits, fmtRelative, fmtInt, initials, plural, clamp, localDay, natCompare } from '../../js/lib/text.js';
 
 test('esc échappe & < > " \' et `', () => {
   assert.equal(esc(`<img src="x" onerror='a'>&\``), '&lt;img src=&quot;x&quot; onerror=&#39;a&#39;&gt;&amp;&#96;');
   assert.equal(esc(null), '');
   assert.equal(esc(undefined), '');
   assert.equal(esc(0), '0');
+});
+
+test('sumOf : des paquets puis le vrac ; vide ou illisible → NaN', () => {
+  assert.deepEqual(['12', '0', '50+50+12', ' 50 + 3 ', '50+', '+7', '007'].map(sumOf), [12, 0, 112, 53, 50, 7, 7]);
+  for (const v of ['', '+', null, undefined, '3.5', '1e3', '-2', 'dix', '5+x']) assert.ok(Number.isNaN(sumOf(v)), String(v));
+});
+
+test('pavé : le premier chiffre remplace la quantité affichée, pas de zéro en tête, « + » entre deux lots seulement', () => {
+  const press = (start, keys, fresh = false) => keys.split(' ').reduce((t, k, i) => typeDigit(t, k, fresh && i === 0), start);
+  assert.equal(press('', '1 2'), '12');
+  assert.equal(press('48', '7', true), '7');
+  assert.equal(press('48', 'back', true), '4', 'corriger la quantité affichée');
+  assert.equal(press('', '+'), '');
+  assert.equal(press('', '5 0 + + 0 7'), '50+7');
+  assert.equal(press('0', '3'), '3');
+  assert.equal(press('', '0'), '0');
+  assert.equal(press('', 'back'), '');
+  assert.equal(press('9'.repeat(30), '1'), '9'.repeat(30));
+  assert.equal(typedDigits('12 a+3-'), '12+3');
 });
 
 test('html`` échappe toute valeur interpolée', () => {

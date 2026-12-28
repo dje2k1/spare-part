@@ -3,7 +3,7 @@
 // conflit entre deux sites, analyse photo relayée par le serveur (API Anthropic simulée).
 import http from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, go, toastText, stockedArticle } from './helpers.js';
+import { test as base, expect, go, toastText, stockedArticle, typePin, scribble } from './helpers.js';
 import { startApp, ORG, depotByCode } from '../server/helpers.js';
 
 const test = base.extend({
@@ -79,7 +79,7 @@ const restoreServer = (srv) => new Promise((resolve) => srv.app.server.listen(Nu
 const articleNamed = (srv, prefix) => Object.values(srv.app.store.db.articles).find((a) => a.name.startsWith(prefix));
 
 test.describe('mode serveur', () => {
-  test.use({ expectedHttpErrors: [/\/api\/(directory|login|pin)$/] }); // code d'accès et PIN faux : refus volontaires
+  test.use({ expectedHttpErrors: [/\/api\/(directory|login|pin|inventory)$/] }); // code d'accès et PIN faux : refus volontaires
 
   test('appareil neuf : code d\'accès, PIN vérifié par le serveur, saisie enregistrée sur le serveur', async ({ page, srv }) => {
     await page.goto(`${srv.base}/`);
@@ -226,6 +226,53 @@ test.describe('mode serveur', () => {
     expect(serverStock(srv, 'DEP-01', nacre.ean)).toBe(1);
     await ctxA.close();
     await ctxB.close();
+  });
+
+  /** Compte 7 la première pièce, s'arrête là, signe. @returns {Promise<string>} code de la pièce comptée */
+  async function countOne(page) {
+    await go(page, '#/inventory');
+    await page.locator('[data-action="inv.start"]').click();
+    const ean = await page.getByTestId('inv-now').getAttribute('data-ean');
+    await page.locator('.numpad [data-digit="7"]').click();
+    await page.locator('[data-action="inv.next"]').click();
+    await page.locator('[data-action="inv.stop"]').click();
+    await scribble(page, '#sig');
+    return ean;
+  }
+
+  test('inventaire : validé hors ligne avec son propre PIN, envoyé au retour du réseau', async ({ page, context, srv }) => {
+    await connect(page, srv, SOPHIE);
+    const ean = await countOne(page);
+    await context.setOffline(true);
+    await page.locator('[data-action="inv.validate"]').click();
+    await typePin(page, '0000');
+    await expect(page.locator('#modal')).toContainText('PIN incorrect');
+    await typePin(page, SOPHIE.pin);
+    await expect(page.locator('#view')).toContainText('Inventaire validé');
+    await context.setOffline(false);
+    await expect.poll(() => serverStock(srv, 'DEP-01', ean), { timeout: 15_000 }).toBe(7);
+    expect(srv.app.store.db.history.find((h) => h.type === 'inv' && h.ean === ean).validatedBy).toBe('Sophie Martin');
+  });
+
+  test('inventaire : un autre responsable valide, son PIN est vérifié par le serveur', async ({ page, context, srv }) => {
+    await connect(page, srv, SOPHIE);
+    const ean = await countOne(page);
+    await page.locator('[data-change="inv.by"]').selectOption({ label: 'Administrateur' });
+    // Sans réseau, personne d'autre ne peut valider : c'est dit, et rien n'est perdu
+    await context.setOffline(true);
+    await page.locator('[data-action="inv.validate"]').click();
+    await typePin(page, '1234');
+    await expect(page.locator('#modal')).toContainText('qu\'en ligne', { timeout: 12_000 });
+    await context.setOffline(false);
+    await typePin(page, SOPHIE.pin); // le PIN de Sophie n'est pas celui de l'administrateur
+    await expect(page.locator('#modal')).toContainText('PIN incorrect', { timeout: 12_000 });
+    await typePin(page, '1234');
+    await expect(page.locator('#view')).toContainText('Validé par Administrateur', { timeout: 12_000 });
+    expect(serverStock(srv, 'DEP-01', ean)).toBe(7);
+    expect(srv.app.store.db.history.find((h) => h.type === 'inv' && h.ean === ean).validatedBy).toBe('Administrateur');
+    // L'appareil est à jour, et n'a pas envoyé l'inventaire une seconde fois
+    expect(await shownStock(page, ean)).toBe(7);
+    expect(srv.app.store.db.history.filter((h) => h.type === 'inv' && h.ean === ean && h.validatedBy === 'Administrateur')).toHaveLength(1);
   });
 
   test('compte supprimé par l\'administrateur : déconnecté de son appareil', async ({ browser, srv }) => {

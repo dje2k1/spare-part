@@ -201,9 +201,9 @@ body.no-tabbar .sticky-action { bottom: 0; padding-bottom: calc(var(--safe-b) + 
 .suggest__text { font-size: var(--fs-sm); color: var(--ink-2); }
 .suggest__list { display: grid; }
 .suggest__list li { display: flex; align-items: center; gap: var(--s2); min-height: 2.75rem; border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); font-size: var(--fs-sm); }
-.supplier-card { display: grid; gap: var(--s3); }
+.supplier-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 .supplier-card .card__title { margin: 0; }
-.supplier-card > .btn--text { justify-self: start; }
+.supplier-card > .btn--text { justify-self: start; margin-left: calc(var(--s2) * -1); }
 .supplier-card__head { display: flex; align-items: center; gap: var(--s3); }
 /* Ligne d'un brouillon fournisseur : la pièce, puis le prix négocié et la quantité */
 .po-line { flex-wrap: wrap; row-gap: var(--s2); }
@@ -325,7 +325,6 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .count-card__what h3 { font-size: var(--fs-xl); overflow-wrap: anywhere; }
 .count-card__ask { font-size: var(--fs-lg); }
 .count-card__ask strong { font-size: 2.5rem; font-weight: 800; font-stretch: var(--narrow-num); line-height: 1; }
-.count-card__gap { margin: var(--s3) 0; min-height: 1.5em; font-size: var(--fs-md); }
 .count-card__go { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .count-card__go .btn { min-height: 3.5rem; padding: 0 var(--s2); }
 .count-card__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); }
@@ -333,11 +332,51 @@ body[data-route='search'] .topbar__search { visibility: hidden; }
 .gap > .row__body { flex: 1 1 14rem; }
 .gap__go { display: flex; gap: var(--s1); margin-left: auto; }
 
+/* ── Inventaire guidé : une pièce à la fois, les chiffres toujours au même endroit ── */
+.inv__progress { padding-top: var(--s4); }
+.inv__line .btn { flex: none; margin: calc(var(--s2) * -1) calc(var(--s2) * -1) calc(var(--s2) * -1) 0; }
+.inv__draft { padding: 0; }
+.inv__hint { padding-top: var(--s2); font-size: var(--fs-sm); }
+.inv .count-card { padding-bottom: var(--s4); }
+.inv__right .list { margin: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.qty__input--long { font-size: 1.375rem; }
+.qty__sum { flex: none; align-self: center; padding-right: var(--s3); font-size: var(--fs-xl); font-weight: 800; font-stretch: var(--narrow-num); color: var(--ink-2); }
+.qty__sum:empty { display: none; }
+.qty .qty__btn--pack { width: 4.25rem; flex: none; align-content: center; font-size: var(--fs-xs); font-weight: 650; }
+.qty__btn--pack strong { font-size: var(--fs-lg); font-weight: 800; font-stretch: var(--narrow-num); line-height: 1.1; }
+.counter__what { display: flex; align-items: center; gap: var(--s2); }
+.counter__what .loc { flex: none; white-space: nowrap; }
+.counter__sys { margin: var(--s1) 0 var(--s3); font-size: var(--fs-md); }
+.modal .numpad { margin-top: var(--s1); }
+.pick-loc--none { background: var(--bg-sunken); color: var(--ink-3); box-shadow: none; }
+.numpad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); touch-action: manipulation; }
+.numpad__key { display: grid; place-items: center; height: 3.25rem; border-radius: var(--r-md); background: var(--bg-soft); color: var(--ink); font-size: 1.75rem; font-weight: 750; font-stretch: var(--narrow-num); }
+.numpad__key--fn { background: transparent; color: var(--f-text); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.numpad__key:active { background: var(--f); color: var(--f-on); } /* sans transition : cent appuis par inventaire */
+@media (hover: hover) and (pointer: fine) { .numpad { display: none; } }
+@media (pointer: coarse) { .qty__input[inputmode='none'] { caret-color: transparent; } } /* le pavé écrit toujours à la fin */
+/* Écran court : la pièce, la quantité et tout le pavé restent visibles ensemble */
+@media (max-height: 46rem) {
+  .inv .count-card { gap: var(--s2); padding: var(--s3) var(--s3) var(--s3); }
+  .inv .plaque { font-size: 1.375rem; }
+  .inv .station__top { min-height: 2.5rem; }
+  .inv .thumb--lg { width: 2.75rem; height: 2.75rem; font-size: var(--fs-xl); border-radius: var(--r-md); }
+  .inv .count-card__what { gap: var(--s3); min-height: 3.25rem; }
+  .inv .count-card__what h3 { font-size: var(--fs-base); line-height: 1.2; }
+  .inv .count-card__what p { font-size: var(--fs-sm); }
+  .inv .qty__input { height: 3.25rem; }
+  .numpad { gap: 0.375rem; }
+  .numpad__key { height: 2.625rem; font-size: 1.5rem; }
+}
+@media (max-height: 38rem) { .inv__progress > .voie { display: none; } .inv__progress { padding-top: var(--s3); } .numpad__key { height: 2.375rem; } }
+
 /* Petits téléphones (320 px) : les gestes tiennent encore sur une ligne */
 @media (max-width: 22.5rem) {
   .station .qty__btn { width: 2.5rem; }
   .station__go .btn > .i { display: none; }
   .job__go .btn { padding-inline: var(--s2); font-size: var(--fs-md); }
+  .inv__zone { display: none; }
+  .count-card__go .btn > .i, .modal__actions--main .btn > .i { display: none; }
 }
 
 @media (min-width: 40rem) {

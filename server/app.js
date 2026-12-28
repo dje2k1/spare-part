@@ -12,6 +12,7 @@
 //   GET  /api/state               version + empreinte (contrôle de divergence)
 //   GET  /api/stream              flux temps réel (Server-Sent Events)
 //   POST /api/ops                 opérations d'un appareil (file d'attente hors ligne)
+//   POST /api/inventory           inventaire validé par un autre responsable, qui donne son PIN
 //   POST /api/ai/analyze          analyse photo (clé API côté serveur)
 //   GET  /api/admin/backup        sauvegarde complète (administrateur)
 //   POST /api/admin/restore       restauration (administrateur)
@@ -48,6 +49,11 @@ const LIMITS = { json: 64 * 1024, ops: SYNC_BYTES, ai: 8 * 1024 * 1024, restore:
  */
 export const SERVER_ONLY_OPS = new Set(['recordAuth', 'changeOwnPin']);
 const SERVER_LOGS = { history: 200_000, audit: 100_000 };
+/**
+ * Un inventaire porte le nom du responsable qui l'a validé. Dans une opération ordinaire, ce ne peut être que la personne
+ * connectée : le nom envoyé par l'appareil n'est pas cru. Un autre responsable donne son PIN au serveur (POST /api/inventory).
+ */
+const signedBy = (params, name) => ({ ...(params && typeof params === 'object' ? params : {}), validator: { name } });
 
 class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -295,12 +301,30 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const results = [];
       for (const op of list) {
         if (SERVER_ONLY_OPS.has(op?.name)) { results.push({ opId: op?.opId, status: 'rejected', code: 'forbidden', message: 'Opération réservée au serveur.' }); continue; }
-        const r = store.apply({ opId: op?.opId, name: op?.name, params: op?.params, depotId: op?.depotId, at: op?.at }, s.user);
+        const params = op?.name === 'commitInventory' ? signedBy(op.params, s.user.name) : op?.params;
+        const r = store.apply({ opId: op?.opId, name: op?.name, params, depotId: op?.depotId, at: op?.at }, s.user);
         if (r.status === 'ok') afterOp(op, s);
         results.push(r.status === 'rejected' ? { opId: op?.opId, status: r.status, code: r.code, message: r.message } : { opId: op?.opId, status: r.status, v: r.v });
       }
       const events = eventsFor(s, store.eventsSince(json.since));
       send(req, res, 200, { results, v: store.version, ...(events === null ? { reset: true } : { events }) });
+    },
+
+    /**
+     * `opId` fixé par l'appareil : un renvoi après une réponse perdue n'applique pas l'inventaire deux fois.
+     * `moved` : pièces dont le stock avait changé depuis qu'elles ont été comptées.
+     */
+    async 'POST /api/inventory'(req, res) {
+      const s = session(req, 'inventory');
+      const { json } = await readJson(req, LIMITS.ops);
+      const params = json?.params && typeof json.params === 'object' ? json.params : {};
+      const r = await auth.approve({ userId: json?.userId, pin: json?.pin, depotId: params.depotId }, 'inventory', ipOf(req));
+      recordLockout(r);
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
+      if (!spendOps(s.user.id, 1)) throw new HttpError(429, 'Trop d\'opérations envoyées en peu de temps : réessayez dans un instant.', { code: 'rate' });
+      const out = store.apply({ opId: json?.opId, name: 'commitInventory', params: signedBy(params, r.user.name), depotId: params.depotId }, s.user);
+      if (out.status === 'rejected') throw new HttpError(400, out.message, { code: out.code });
+      send(req, res, 200, { ok: true, v: store.version, moved: out.result?.conflicts ?? 0 });
     },
 
     async 'POST /api/ai/analyze'(req, res) {

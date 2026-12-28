@@ -135,8 +135,16 @@ for (const scheme of ['light', 'dark']) {
       await audit(page, 'historique de session');
       await page.locator('#sheet [data-action="sheet.close"]').first().click();
       await go(page, '#/inventory');
-      await page.getByRole('button', { name: 'Démarrer l\'inventaire' }).click();
+      await page.locator('[data-action="inv.start"]').click();
       await audit(page, 'comptage d\'inventaire');
+      for (const digit of ['9', '+', '3']) await page.locator(`.numpad [data-digit="${digit}"]`).click();
+      await page.locator('[data-action="inv.next"]').click();
+      await go(page, '#/home');
+      await go(page, '#/inventory');
+      await audit(page, 'inventaire en cours');
+      await page.locator('[data-action="inv.resume"]').click();
+      await page.locator('[data-action="inv.stop"]').click();
+      await audit(page, 'résultat d\'inventaire');
     });
 
     test('connexion d\'un grand site : filtre des profils', async ({ page }) => {

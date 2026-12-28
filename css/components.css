@@ -326,6 +326,7 @@ dialog::backdrop { background: var(--overlay); }
 .pin-error { min-height: 1.4em; }
 .modal__actions { display: flex; gap: var(--s3); margin-top: var(--s5); }
 .modal__actions .btn { flex: 1; }
+.modal__actions--main .btn--secondary { flex: none; } /* la réponse attendue prend la place */
 .modal__choices { display: grid; gap: var(--s2); }
 
 .drawer { margin: 0 0 0 auto; width: min(22rem, 88vw); max-width: none; height: 100dvh; max-height: 100dvh; padding: 0; border: 0; border-radius: var(--r-xl) 0 0 var(--r-xl); background: var(--surface); box-shadow: var(--shadow-3); overflow: hidden; }
