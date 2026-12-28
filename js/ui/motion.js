@@ -8,9 +8,9 @@ const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-
 export const still = () => reduced.matches;
 
 /** Animation ponctuelle ; ne fait rien si le mouvement est réduit ou indisponible. */
-export function animate(el, frames, { ms = 200, delay = 0, easing = EASE, fill = 'backwards' } = {}) {
+export function animate(el, frames, { ms = 200, delay = 0, easing = EASE, fill = 'backwards', pseudo } = {}) {
   if (still() || !el?.animate) return null;
-  return el.animate(frames, { duration: ms, delay, easing, fill });
+  return el.animate(frames, { duration: ms, delay, easing, fill, ...(pseudo && { pseudoElement: pseudo }) });
 }
 
 /** Chaque ligne d'une liste `data-flip` proche de l'écran : 40 au plus, le reste ne se voit pas. */
@@ -105,6 +105,19 @@ export function flap(el, was) {
 }
 
 // ── D'un écran à l'autre ──
+
+/** Connexion réussie : les portes s'ouvrent sur l'atelier, déjà utilisable derrière elles. @returns {Promise<void>} ouvertes */
+export async function openDoors() {
+  if (still()) return;
+  const doors = document.createElement('div');
+  doors.className = 'doors';
+  doors.setAttribute('aria-hidden', 'true');
+  const leaves = [-1, 1].map((side) => { const leaf = document.createElement('span'); doors.append(leaf); return [leaf, side]; });
+  document.body.append(doors);
+  const runs = leaves.map(([leaf, side]) => animate(leaf, [{ transform: 'none' }, { transform: `translateX(${side * 101}%)` }], { ms: 420, easing: 'cubic-bezier(0.7, 0, 0.2, 1)', fill: 'both' }));
+  await Promise.allSettled(runs.map((r) => r?.finished));
+  doors.remove();
+}
 
 const PLATE = '.page-head, .hero__plaque';
 

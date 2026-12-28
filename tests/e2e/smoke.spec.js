@@ -3,7 +3,7 @@ import { test, expect, seedDemo, login, loginDemo, db } from './helpers.js';
 test('première visite : accueil d\'installation, démo, connexion en 3 temps', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'Bienvenue' })).toBeVisible();
-  await page.getByRole('button', { name: /données de démonstration/i }).click();
+  await page.getByRole('button', { name: 'Essayer la démonstration' }).click();
   // choix du dépôt → profil → PIN
   await expect(page.getByRole('heading', { name: 'Où travaillez-vous ?' })).toBeVisible();
   await page.locator('[data-action="login.depot"]').first().click();
@@ -53,6 +53,9 @@ test('captures (design)', async ({ page }, info) => {
   await page.locator('.keypad [data-key="3"]').click();
   await page.locator('.keypad [data-key="4"]').click();
   await expect(page.locator('#app')).toBeVisible();
+  await page.screenshot({ path: `${dir}/03-journee.png` });
+  await page.getByRole('button', { name: 'C\'est parti' }).click();
+  await expect(page.locator('#sheet[open]')).toHaveCount(0);
   await page.screenshot({ path: `${dir}/04-accueil.png` });
   await page.screenshot({ path: `${dir}/04-accueil-full.png`, fullPage: true });
   await page.locator('[data-action="menu.open"]').first().click();

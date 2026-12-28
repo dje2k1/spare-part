@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeText, parseTable, readTable, toTable } from '../../js/lib/tabular.js';
 import { openXlsx, writeXlsx } from '../../js/lib/xlsx.js';
 import { stringify } from '../../js/lib/csv.js';
-import { guessColumns, rowsFor, importCatalogue, importSuggestedParts, catalogueColumns } from '../../js/core/ops-import.js';
+import { guessColumns, rowsFor, importCatalogue, importSuggestedParts, knownParts, catalogueColumns } from '../../js/core/ops-import.js';
 import { saveLocation } from '../../js/core/ops.js';
 import { stockOf, locCode, articleLocations } from '../../js/core/queries.js';
 import { LIMITS } from '../../js/core/config.js';
@@ -276,15 +276,37 @@ test('dates exportées : une vraie date dans Excel, une date lisible dans un CSV
 test('import de pièces suggérées par l\'IA : codes internes, EAN du modèle ignorés', () => {
   const db = smallDb();
   const mgr = ctxFor(db, 'mgrParis');
-  const eans = importSuggestedParts(db, mgr, [
+  const { eans, kitId } = importSuggestedParts(db, mgr, { parts: [
     { name: 'Fermoir', family: 'Fermoirs', typical_ean: '3700089690011', typical_threshold: 7 },
     { name: '<b>Anse</b>', family: 'Anses', typical_threshold: 'x' },
     { name: '' },
-  ]);
+  ] });
+  assert.equal(kitId, '');
   assert.equal(eans.length, 2);
   assert.ok(eans.every((e) => /^200\d{10}$/.test(e)));
   assert.equal(db.articles[EAN.zip].name, 'Zip YKK 20cm', 'l\'article existant n\'est pas écrasé par un EAN halluciné');
   assert.equal(db.articles[eans[0]].threshold, 7);
   assert.equal(db.articles[eans[1]].threshold, 5);
-  expectOpError(() => importSuggestedParts(db, ctxFor(db, 'opParis'), [{ name: 'x' }]), /non autorisée/);
+  expectOpError(() => importSuggestedParts(db, ctxFor(db, 'opParis'), { parts: [{ name: 'x' }] }), /non autorisée/);
+});
+
+test('pièces suggérées : celles du catalogue sont reconnues, et le produit peut devenir une fiche de montage', () => {
+  const db = smallDb();
+  const mgr = ctxFor(db, 'mgrParis');
+  const parts = [{ id: 'p0', name: 'ZIP ykk 20CM ' }, { id: 'p1', name: 'Anse longue', family: 'Anses' }];
+  const known = knownParts(db, parts);
+  assert.deepEqual([...known], [['p0', EAN.zip]], 'même nom, sans tenir compte des majuscules');
+
+  const { eans, kitId } = importSuggestedParts(db, mgr, { parts: [parts[1]], kit: { name: 'Sac cabas', known: [...known.values()] } });
+  assert.deepEqual(db.kits[kitId].lines, [{ ean: EAN.zip, qty: 1 }, { ean: eans[0], qty: 1 }]);
+  assert.equal(db.kits[kitId].name, 'Sac cabas');
+
+  // Une fiche refusée n'ajoute aucune pièce : tout est vérifié avant la première écriture
+  const before = JSON.stringify(db);
+  const refuse = (kit, re, more = [{ name: 'Boucle' }]) => expectOpError(() => importSuggestedParts(db, mgr, { parts: more, kit }), re);
+  refuse({ name: 'sac CABAS' }, /porte déjà ce nom/);
+  refuse({ name: '  ' }, /Donnez un nom/);
+  refuse({ name: 'Autre', known: ['0000000000000'] }, /inconnue du catalogue/);
+  refuse({ name: 'Autre' }, /au moins une pièce/, []);
+  assert.equal(JSON.stringify(db), before);
 });

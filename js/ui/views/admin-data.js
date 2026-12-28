@@ -2,7 +2,7 @@
 // enregistré aussitôt, « Annuler » le reprend. Administration → Données : sauvegarde, stockage, passage en production.
 import { html, fmtInt, fmtDate, fmtDateTime, plural, localDay } from '../../lib/text.js';
 import { icon, actions, val, download } from '../dom.js';
-import { db, run, store, state, storage } from '../state.js';
+import { db, run, store, state, storage, prefs } from '../state.js';
 import { updateSettings } from '../../core/ops.js';
 import { pinPolicy, upgradeLegacyPins } from '../../core/auth.js';
 import { buildFreshDb } from '../../core/seed.js';
@@ -192,6 +192,7 @@ export function initData() {
     async 'adm.wipe'() {
       const word = await promptDialog({ title: 'Effacer toutes les données ?', label: 'Tapez EFFACER pour confirmer', hint: 'Les données de cet appareil seront supprimées définitivement. Exportez une sauvegarde avant.', confirmLabel: 'Effacer', validate: (v) => (v === 'EFFACER' ? '' : 'Tapez exactement EFFACER.') });
       if (word !== 'EFFACER') return;
+      prefs.forgetPeople();
       try { for (const k of [KEYS.db, KEYS.log, KEYS.session]) storage.removeItem(k); } catch { /* ignoré */ }
       location.assign(location.pathname);
     },

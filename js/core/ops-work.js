@@ -71,16 +71,22 @@ export function undoBatch(db, ctx, p) {
 }
 
 // ── Fiches de montage ──
+/** Nom d'une fiche, vérifié : donné, libre, et de la place pour une nouvelle. `id` : fiche modifiée. */
+export function kitName(db, name, id) {
+  const n = clean(name, LIMITS.name);
+  if (!n) fail('Donnez un nom à la fiche.');
+  if (Object.values(db.kits).some((k) => k.id !== id && k.name.toLowerCase() === n.toLowerCase())) fail('Une fiche porte déjà ce nom.');
+  if (!id && Object.keys(db.kits).length >= LIMITS.kits) fail(`${LIMITS.kits} fiches au maximum.`);
+  return n;
+}
+
 /** `{ id?, name, note?, lines: [{ean, qty}] }` */
 export function saveKit(db, ctx, p) {
   const { id, name, note = '', lines } = obj(p);
   need(ctx, 'kit.manage');
-  const n = clean(name, LIMITS.name);
-  if (!n) fail('Donnez un nom à la fiche.');
   const existing = id ? own(db.kits, id) : null;
   if (id && !existing) fail('Fiche introuvable.', 'notfound');
-  if (Object.values(db.kits).some((k) => k.id !== id && k.name.toLowerCase() === n.toLowerCase())) fail('Une fiche porte déjà ce nom.');
-  if (!existing && Object.keys(db.kits).length >= LIMITS.kits) fail(`${LIMITS.kits} fiches au maximum.`);
+  const n = kitName(db, name, existing?.id);
   const parts = readParts(db, lines, LIMITS.kitLines);
   if (!parts.length) fail('Ajoutez au moins une pièce à la fiche.');
   const kit = {

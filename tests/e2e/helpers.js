@@ -46,15 +46,35 @@ export async function seedDemo(page, mutate) {
   }, [KEYS.db, json]);
 }
 
-/** Écrans de connexion : dépôt (si plusieurs) → profil → PIN. */
+/**
+ * Dépôt et profil, quel que soit l'écran de départ : appareil neuf (dépôt), déjà utilisé par plusieurs personnes (profils)
+ * ou par une seule (son PIN est demandé tout de suite).
+ */
+export async function chooseProfile(page, name, depot) {
+  const depots = page.locator('[data-action="login.depot"]'), back = page.locator('[data-action="login.back"]'), who = page.locator('.login__who');
+  const step = async () => { await page.locator('.login__step').first().waitFor(); return page.locator('.login__step').last().getAttribute('data-key'); };
+  if ((await step()).startsWith('pin')) {
+    const shown = await who.innerText();
+    if (shown.includes(name) && (!depot || shown.includes(depot))) return;
+    await back.click();
+    await expect(who).toHaveCount(0);
+  }
+  if ((await step()).startsWith('user') && depot && await back.count() && !(await page.locator('.login__where').innerText()).includes(depot)) {
+    await back.click();
+    await expect(depots.first()).toBeVisible();
+  }
+  if (await depots.count()) await (depot ? depots.filter({ hasText: depot }) : depots.first()).click();
+  await page.locator('[data-action="login.user"]', { hasText: name }).click();
+}
+
+/** Connexion : dépôt et profil si nécessaire, puis PIN. */
 export async function login(page, { name = 'Administrateur', pin = '1234', depot, keepBriefing = false } = {}) {
   await page.goto('./');
-  const depotBtn = page.locator('[data-action="login.depot"]');
-  if (await depotBtn.count()) await (depot ? depotBtn.filter({ hasText: depot }) : depotBtn.first()).click();
-  await page.locator('[data-action="login.user"]', { hasText: name }).click();
+  await chooseProfile(page, name, depot);
   for (const d of pin) await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#view')).toBeVisible();
+  await expect(page.locator('.doors')).toHaveCount(0); // avec les animations, les portes s'ouvrent d'abord
   if (keepBriefing) return;
   // « Votre journée » s'ouvre à la première connexion du jour : on la ferme pour la suite du test
   const sheet = page.locator('#sheet[open]');

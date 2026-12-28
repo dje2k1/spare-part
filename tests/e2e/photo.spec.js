@@ -49,7 +49,7 @@ test.describe('analyse photo', () => {
     await go(page, '#/photo');
     await page.locator('#photo-file').setInputFiles({ name: 'sac.png', mimeType: 'image/png', buffer: PNG });
     await page.getByRole('button', { name: 'Analyser le produit' }).click();
-    await expect(page.locator('#photo-body')).toContainText('Sac cabas cuir');
+    await expect(page.locator('#view h2').first()).toContainText('Sac cabas cuir');
     expect(calls).toHaveLength(1);
     expect(calls[0].headers['x-api-key']).toBe(KEY);
     expect(calls[0].headers['anthropic-dangerous-direct-browser-access']).toBe('true');
@@ -58,13 +58,51 @@ test.describe('analyse photo', () => {
     // les pièces « essentielles » sont présélectionnées ; on ajoute le fermoir
     await expect(page.locator('input[data-change="photo.toggle"]:checked')).toHaveCount(1);
     await page.locator('input[data-change="photo.toggle"]').nth(1).check();
-    await page.getByRole('button', { name: /Importer 2 pièces/ }).click();
+    await page.getByRole('button', { name: 'Ajouter 2 pièces au catalogue' }).click();
     await expect(page).toHaveURL(/#\/articles/);
     const articles = Object.values((await db(page)).articles);
     const anse = articles.find((a) => a.name === 'Anse cuir 60cm');
     expect(anse.ean).toMatch(/^200\d{10}$/); // le EAN « 3700000000017 » proposé par le modèle n'est pas repris
     expect(articles.some((a) => a.name === 'Fermoir magnétique')).toBe(true);
     expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  });
+
+  test('une pièce déjà au catalogue n\'est pas doublonnée ; le produit devient une fiche de montage', async ({ page }) => {
+    const known = Object.values((await db(page)).articles)[0];
+    await mockApi(page, () => ({ json: reply({
+      product_name: 'Sac Mousson', product_description: 'Sac porté épaule', product_category: 'Maroquinerie', confidence: 'low',
+      spare_parts: [{ name: known.name.toUpperCase(), family: known.family, priority: 'high' }, { name: 'Anse tressée', family: 'Anses', description: 'Anse de rechange', priority: 'high' }],
+    }) }));
+    await page.evaluate((k) => localStorage.setItem('mode_anthropic_api_key', k), KEY);
+    await go(page, '#/photo');
+    await page.locator('#photo-file').setInputFiles({ name: 'sac.png', mimeType: 'image/png', buffer: PNG });
+    await page.getByRole('button', { name: 'Analyser le produit' }).click();
+    await expect(page.locator('#photo-body')).toContainText('Identification incertaine');
+    await expect(page.locator('#photo-body [data-action="article.open"]')).toContainText('Déjà au catalogue');
+    await expect(page.locator('input[data-change="photo.toggle"]')).toHaveCount(1);
+    await page.locator('input[data-change="photo.kit"]').check();
+    await page.getByRole('button', { name: 'Ajouter 1 pièce et la fiche' }).click();
+
+    await expect(page).toHaveURL(/#\/kit\//);
+    const after = await db(page);
+    const kit = Object.values(after.kits).find((k) => k.name === 'Sac Mousson');
+    expect(kit.lines.map((l) => after.articles[l.ean].name)).toEqual([known.name, 'Anse tressée']);
+    expect(Object.values(after.articles).filter((a) => a.name.toLowerCase() === known.name.toLowerCase())).toHaveLength(1);
+  });
+
+  test('quitter pendant l\'analyse, puis revenir : l\'écran repart de zéro', async ({ page }) => {
+    let release;
+    await page.route('https://api.anthropic.com/**', async (route) => { await new Promise((ok) => { release = ok; }); await route.abort().catch(() => {}); });
+    await page.evaluate((k) => localStorage.setItem('mode_anthropic_api_key', k), KEY);
+    await go(page, '#/photo');
+    await page.locator('#photo-file').setInputFiles({ name: 'sac.png', mimeType: 'image/png', buffer: PNG });
+    await page.getByRole('button', { name: 'Analyser le produit' }).click();
+    await expect(page.locator('#photo-body')).toContainText('Analyse en cours');
+    await go(page, '#/home');
+    await go(page, '#/photo');
+    await expect(page.locator('.photo-drop')).toBeVisible();
+    await expect(page.locator('#photo-body [role=alert]')).toHaveCount(0);
+    release?.();
   });
 
   test('clé révoquée (401) : effacée ; panne réseau : conservée', async ({ page }) => {

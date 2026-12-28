@@ -72,12 +72,18 @@ export function cached(name, fn) {
 
 // ── Préférences d'appareil (thème, son, dernier dépôt…) ──
 const readPrefs = () => { try { return JSON.parse(storage.getItem(KEYS.prefs)) || {}; } catch { return {}; } };
+const DEVICE_PREFS = ['theme', 'sound', 'printer', 'scanMode', 'scanLot', 'export']; // réglages de l'appareil, pas des personnes
 export const prefs = {
   get: (key, fallback) => readPrefs()[key] ?? fallback,
   set(key, value) {
     const p = readPrefs();
     p[key] = value;
     try { storage.setItem(KEYS.prefs, JSON.stringify(p)); } catch { /* quota : préférence non conservée */ }
+  },
+  /** Oublie qui s'est servi de l'appareil et ce qu'il y a fait (dernier dépôt, pièces récentes, vérifications en cours…). */
+  forgetPeople() {
+    const p = readPrefs();
+    try { storage.setItem(KEYS.prefs, JSON.stringify(Object.fromEntries(DEVICE_PREFS.filter((k) => k in p).map((k) => [k, p[k]])))); } catch { /* ignoré */ }
   },
 };
 

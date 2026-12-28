@@ -236,7 +236,7 @@ export function pinDialog({ title, message = '', verify, expected = 0 }) {
     const dlg = showModal(html`
       <h2 class="modal__title" id="modal-title">${title}</h2>
       ${message ? html`<p class="modal__text modal__text--flush">${message}</p>` : ''}
-      <div data-pin>${dotsHtml(expected || 4)}<p class="field__error pin-error center" data-err role="alert" aria-live="assertive"></p>${keypadHtml()}</div>
+      <div data-pin>${dotsHtml(expected || 4)}<p class="field__error pin-error center" data-err role="alert" aria-live="assertive"></p>${keypadHtml(expected)}</div>
       <div class="modal__actions"><button type="button" class="btn btn--secondary" data-r="no">Annuler</button></div>`);
     let result = null;
     const root = dlg.querySelector('[data-pin]');

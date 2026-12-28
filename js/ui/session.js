@@ -5,7 +5,9 @@ import { isIdle } from '../core/auth.js';
 import { incomingParcels } from '../core/queries.js';
 import { atelierOrders, centralQueue, purchaseOverview } from '../core/planning.js';
 import { plural } from '../lib/text.js';
-import { $, setHtml, html, icon } from './dom.js';
+import { $, html, icon } from './dom.js';
+import { patchHtml } from './patch.js';
+import { openDoors } from './motion.js';
 import { startRouter, stopRouter } from './router.js';
 import { closeTransient } from './dialogs.js';
 import { alone } from './buying.js';
@@ -22,6 +24,10 @@ export const setLogoutHandler = (fn) => { onLogout = fn; };
 /** Marque une activité (touche, toucher, scan) pour repousser le verrouillage. */
 export function touch() { lastActivity = Date.now(); warned = false; }
 
+const PEOPLE = 6;
+/** Personnes déjà connectées sur cet appareil, la dernière d'abord (identifiants). */
+export const knownPeople = () => { const list = prefs.get('people', []); return Array.isArray(list) ? list : []; };
+
 const limitMs = () => (db()?.meta.settings.sessionMinutes ?? 0) * 60_000;
 
 function armIdle() {
@@ -31,7 +37,7 @@ function armIdle() {
     const limit = limitMs();
     if (!limit) return;
     const now = Date.now();
-    if (isIdle(lastActivity, now, limit)) { endSession('Session verrouillée après une période d\'inactivité.'); return; }
+    if (isIdle(lastActivity, now, limit)) { endSession('Session verrouillée après une période d\'inactivité.', { userId: state.session.user.id }); return; }
     if (!warned && limit - (now - lastActivity) <= 30_000) {
       warned = true;
       toast('Verrouillage dans 30 s', { ms: 12_000, action: { label: 'Rester connecté', run: touch } });
@@ -46,20 +52,21 @@ export function startSession(user, depotId) {
   state.session = { user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId, loginAt: Date.now() };
   if (!state.serverMode) run(recordAuth, { kind: 'login' }); // en mode serveur, la connexion est journalisée par le serveur
   prefs.set('lastDepot', depotId);
+  prefs.set('people', [user.id, ...knownPeople().filter((id) => id !== user.id)].slice(0, PEOPLE));
   $('#login').hidden = true;
   $('#app').hidden = false;
   history.replaceState({ i: 0 }, '', '#/home');
   updateChrome();
   startRouter();
   armIdle();
-  maybeShowBriefing();
+  openDoors().then(() => { if (state.session) maybeShowBriefing(); });
   try { navigator.storage?.persist?.(); } catch { /* non supporté */ }
 }
 
 /**
  * Ferme la session. `replaceDb` : base à installer (restauration, passage en production) — elle l'est
  * APRÈS avoir détaché la session, sinon l'écouteur du store reverrait une session dont le compte a disparu.
- * `userId` : compte proposé directement à la reconnexion (mode serveur, session expirée).
+ * `userId` : compte proposé directement à la reconnexion (inactivité, session du serveur expirée).
  * `forget` : déconnexion volontaire (mode serveur : le vérificateur de PIN hors ligne de ce compte est effacé).
  */
 export function endSession(message = '', { replaceDb = null, userId = null, forget = false } = {}) {
@@ -115,9 +122,9 @@ function updateBanners() {
   if (!host) return;
   bannerActions.clear();
   const cls = { warn: '', info: 'banner--info', error: 'banner--error', ok: 'banner--ok' };
-  setHtml(host, html`${[...banners.entries()].map(([id, b]) => {
+  patchHtml(host, html`${[...banners.entries()].map(([id, b]) => {
     if (b.action) bannerActions.set(id, b.action.run);
-    return html`<div class="banner ${cls[b.tone] ?? ''}" role="${b.tone === 'error' ? 'alert' : 'status'}">${icon(b.tone === 'info' ? 'info' : 'alert', 'i--sm')}<span class="banner__text">${b.text}</span>${b.action ? html`<button type="button" class="btn" data-action="banner.run" data-id="${id}">${b.action.label}</button>` : ''}</div>`;
+    return html`<div class="banner ${cls[b.tone] ?? ''}" data-key="${id}" role="${b.tone === 'error' ? 'alert' : 'status'}">${icon(b.tone === 'info' ? 'info' : 'alert', 'i--sm')}<span class="banner__text">${b.text}</span>${b.action ? html`<button type="button" class="btn" data-action="banner.run" data-id="${id}">${b.action.label}</button>` : ''}</div>`;
   })}`);
 }
 export const runBanner = (id) => bannerActions.get(id)?.();

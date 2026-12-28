@@ -75,18 +75,29 @@ body.no-tabbar .tabbar { display: none; }
 .searchbar:has(> .select) { display: flex; gap: var(--s2); }
 .searchbar > .select { flex: none; width: auto; max-width: 42%; }
 
-/* ── Connexion : bleu émail, plaque MODE, le réseau des dépôts en stations ── */
-.login {
-  position: fixed; inset: 0; z-index: 1500; overflow-y: auto; overflow-x: hidden;
-  display: flex; justify-content: center; padding: calc(var(--s8) + var(--safe-t)) var(--s4) calc(var(--s8) + var(--safe-b));
-  background: var(--brand-fill);
+/* ── Connexion : bleu émail, plaque MODE ; le panneau tient au bas de l'écran, sous le pouce ── */
+.login { position: fixed; inset: 0; z-index: 1500; overflow-y: auto; overflow-x: hidden; background: var(--brand-fill); }
+.login__in { display: flex; flex-direction: column; min-height: 100%; }
+.login__brand { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: var(--s3); padding: calc(var(--s5) + var(--safe-t)) var(--s4) var(--s5); color: #fff; text-align: center; font-size: var(--fs-md); font-weight: 600; --f-on: #fff; }
+/* La plaque est une station de la ligne, comme sur un quai */
+.login__sign { position: relative; display: grid; justify-items: center; align-items: center; width: 100vw; }
+.login__sign::before, .login__sign::after { content: ''; position: absolute; background: #fff; }
+.login__sign::before { left: 0; right: 0; height: 4px; }
+.login__sign::after { left: 1.5rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--brand-fill); box-shadow: 0 0 0 4px #fff, calc(100vw - 4rem) 0 0 0 var(--brand-fill), calc(100vw - 4rem) 0 0 4px #fff; }
+.login__logo { position: relative; z-index: 1; background: var(--brand-fill); padding: 0.16em 0.42em 0.12em 0.64em; border: 3px solid #fff; border-radius: var(--r-lg); font-size: var(--fs-4xl); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.22em; line-height: 1.1; color: #fff; }
+.login__panel { position: relative; padding: var(--s6) var(--s5) calc(var(--s5) + var(--safe-b)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface); }
+.login__panel::after { content: ''; position: absolute; inset: calc(100% - 1px) 0 auto; height: 60vh; background: var(--surface); } /* le panneau peut monter : rien ne se découvre dessous */
+.login__panel .banner { margin-top: 0; margin-bottom: var(--s4); }
+.login__h { font-size: 1.5rem; outline: none; }
+.login__where { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 2.5rem; }
+.login__where .btn { flex: none; margin-right: calc(var(--s3) * -1); }
+@media (min-width: 40rem) {
+  .login { display: grid; padding: var(--s8) var(--s4); }
+  .login__in { width: 100%; max-width: 26rem; min-height: 0; margin: auto; }
+  .login__brand { padding: 0 0 var(--s6); }
+  .login__panel { padding: var(--s6) var(--s5); border-radius: var(--r-xl); box-shadow: 0 30px 70px -24px rgba(5, 10, 30, 0.7); }
+  .login__panel::after { content: none; }
 }
-.login__in { position: relative; width: 100%; max-width: 26rem; margin: auto 0; }
-.login__brand { display: grid; justify-items: center; gap: var(--s3); margin-bottom: var(--s6); color: #fff; text-align: center; --f-on: #fff; }
-.login__logo { padding: 0.16em 0.42em 0.12em 0.64em; border: 3px solid #fff; border-radius: var(--r-lg); font-size: var(--fs-4xl); font-weight: 800; font-stretch: var(--narrow); letter-spacing: 0.22em; line-height: 1.1; color: #fff; }
-.login__brand .eyebrow { font-size: var(--fs-md); font-weight: 600; color: #fff; }
-.login__h { font-size: 1.5rem; }
-.login__panel { padding: var(--s6) var(--s5); border-radius: var(--r-xl); background: var(--surface); box-shadow: 0 30px 70px -24px rgba(5, 10, 30, 0.7); animation: rise 280ms var(--ease-out) both; }
 .login__list { position: relative; display: grid; gap: var(--s2); }
 .login__choice { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 4rem; padding: var(--s3); border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line); text-align: left; transition: box-shadow var(--dur), background-color var(--dur), transform 120ms var(--ease); }
 @media (hover: hover) { .login__choice:hover { box-shadow: inset 0 0 0 1.5px var(--f-text); background: var(--bg-soft); } }
@@ -99,18 +110,35 @@ body.no-tabbar .tabbar { display: none; }
 /* Dépôts : stations reliées par un rail (le réseau de l'entreprise) */
 .login__ico { position: relative; z-index: 1; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: 50%; background: var(--h, var(--brand-fill)); color: #fff; box-shadow: inset 0 0 0 2px var(--h, var(--brand-fill)), inset 0 0 0 3.5px rgba(255, 255, 255, 0.85), 0 0 0 3px var(--surface); }
 .login__ico .i { width: 1.15rem; height: 1.15rem; stroke-width: 2; }
-.login__list:has(.login__ico)::before { content: ''; position: absolute; left: calc(var(--s3) + 1.375rem - 2px); top: 2rem; bottom: 2rem; width: 4px; border-radius: 2px; background: var(--line-strong); }
-.login__who { display: flex; flex-direction: column; align-items: center; gap: var(--s2); margin-bottom: var(--s1); text-align: center; }
-.login__who strong { font-size: var(--fs-lg); }
-.login__who .avatar { width: 4rem; height: 4rem; font-size: var(--fs-xl); }
-.login__back { margin-top: var(--s4); }
+.login__list--line::before { content: ''; position: absolute; left: calc(var(--s3) + 1.375rem - 2px); top: 2rem; bottom: 2rem; width: 4px; border-radius: 2px; background: var(--line-strong); }
+.login__who { display: flex; align-items: center; justify-content: center; gap: var(--s3); margin-bottom: var(--s3); }
+.login__who .avatar { width: 3.5rem; height: 3.5rem; font-size: var(--fs-lg); }
+.login__who .login__h { font-size: var(--fs-xl); }
+.login__who p { font-size: var(--fs-sm); }
+.login__back { margin-top: var(--s2); }
 .login__note { font-size: var(--fs-sm); color: var(--ink-3); text-align: center; }
-.login__demo { margin-top: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--amber-bg); font-size: var(--fs-sm); color: var(--ink-2); }
-.login__demo summary { cursor: pointer; font-weight: 700; color: var(--amber); }
-.login__demo ul { margin-top: var(--s2); display: grid; gap: 2px; }
-.login__demo li { display: flex; justify-content: space-between; }
-.login__demo code { font-family: var(--font); font-weight: 750; font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.15em; }
-.login__welcome-art { display: grid; place-items: center; width: 4.5rem; height: 4.5rem; margin: 0 auto var(--s2); border-radius: 50%; background: var(--brand-fill); color: #fff; box-shadow: inset 0 0 0 3px var(--brand-fill), inset 0 0 0 5px #fff; }
+.login__demo { margin-top: var(--s4); padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--amber-bg); font-size: var(--fs-sm); color: var(--ink-2); text-align: center; }
+.login__demo strong { font-size: var(--fs-md); letter-spacing: 0.1em; color: var(--ink); }
+/* Écran court : la plaque se fait petite, tout le clavier reste visible */
+@media (max-height: 46rem) and (max-width: 39.99rem) {
+  .login__brand { gap: var(--s2); padding: calc(var(--s3) + var(--safe-t)) var(--s4) var(--s3); font-size: var(--fs-sm); }
+  .login__logo { border-width: 2px; border-radius: var(--r-md); font-size: var(--fs-2xl); }
+  .login__panel { padding-top: var(--s5); }
+  .login .keypad { row-gap: var(--s2); }
+  .login .keypad__key { height: 3.75rem; border-radius: var(--r-pill); }
+}
+@media (max-height: 40rem) and (max-width: 39.99rem) {
+  .login__brand p { display: none; }
+  .login .keypad__key { height: 3.125rem; font-size: 1.625rem; }
+  .login .pin-dots { margin: var(--s2) 0; }
+}
+
+/* Connexion réussie : les portes s'ouvrent (motion.js) */
+.doors { position: fixed; inset: 0; z-index: 1600; display: flex; overflow: hidden; pointer-events: none; }
+.doors span { position: relative; flex: 1; margin: 0 -0.5px; background: var(--brand-fill); will-change: transform; }
+.doors span::before { content: ''; position: absolute; inset: 9% 16% 46%; border: 3px solid #fff; border-radius: 2.25rem; background: rgba(255, 255, 255, 0.12); }
+.doors span::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 5px; background: #0f1631; }
+.doors span + span::after { inset: 0 auto 0 0; }
 
 .select--plain { width: auto; min-height: 2.5rem; border-color: var(--line-strong); font-size: var(--fs-md); }
 .kpis--3 { grid-template-columns: repeat(3, 1fr); padding: 0 var(--s4); gap: var(--s2); }
@@ -279,6 +307,14 @@ body.no-tabbar .tabbar { display: none; }
 .photo-drop__title { font-size: var(--fs-xl); font-weight: 750; color: var(--ink); }
 .photo-big { width: 100%; max-height: 22rem; object-fit: contain; border-radius: var(--r-lg); background: var(--bg-sunken); }
 .photo-model { font-size: var(--fs-xs); }
+.photo-wait { display: flex; align-items: center; justify-content: center; gap: var(--s4); padding: var(--s3) 0; }
+.photo-wait .spinner { width: 2rem; height: 2rem; border-width: 3px; }
+.photo-found { display: grid; grid-template-columns: 7rem 1fr; gap: var(--s4); align-items: center; }
+.photo-found .photo-big { height: 7rem; object-fit: cover; }
+.photo-found .text-amber { display: flex; gap: var(--s1); margin-top: var(--s2); font-size: var(--fs-sm); font-weight: 650; }
+.photo-group { padding: var(--s3) 0 var(--s2); }
+.photo-known { display: grid; place-items: center; flex: none; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--green-fill); color: #fff; }
+.photo-known .i { width: 0.875rem; height: 0.875rem; stroke-width: 3; }
 .row--check { cursor: pointer; }
 .row--check input { width: 1.375rem; height: 1.375rem; accent-color: var(--f); flex: none; }
 

@@ -7,7 +7,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
 const ROUTES = [
   ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/order', 'Panier'], ['#/plan', 'Emplacements'],
   ['#/transfers', 'Transferts'], ['#/journal', 'Journal'], ['#/inventory', 'Inventaire guidé'],
-  ['#/dashboard', 'Tableau de bord'], ['#/admin', 'Administration'], ['#/photo', 'Analyser une pièce'],
+  ['#/dashboard', 'Tableau de bord'], ['#/admin', 'Administration'], ['#/photo', 'Analyser un produit'],
 ];
 
 /** Aucun défilement horizontal : rien ne dépasse la largeur du téléphone (390 px). */

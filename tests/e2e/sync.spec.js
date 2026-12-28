@@ -3,7 +3,7 @@
 // conflit entre deux sites, analyse photo relayée par le serveur (API Anthropic simulée).
 import http from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, go, toastText, stockedArticle, typePin, scribble } from './helpers.js';
+import { chooseProfile, test as base, expect, go, toastText, stockedArticle, typePin, scribble } from './helpers.js';
 import { startApp, ORG, depotByCode } from '../server/helpers.js';
 
 const test = base.extend({
@@ -25,14 +25,14 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function connect(page, srv, { name, pin, depot }) {
   await page.goto(`${srv.base}/`);
   const org = page.locator('[data-submit="login.org"]');
-  const choice = page.locator('[data-action="login.depot"], [data-action="login.user"]').first();
+  const choice = page.locator('[data-action="login.depot"], [data-action="login.user"], .login__who').first();
   await expect(org.or(choice)).toBeVisible();
   if (await org.isVisible()) {
     await org.locator('[name=org]').fill(ORG);
     await org.getByRole('button', { name: 'Continuer' }).click();
   }
-  await page.locator('[data-action="login.depot"]', { hasText: depot }).click();
-  await page.locator('[data-action="login.user"]', { hasText: name }).click();
+  await expect(choice).toBeVisible();
+  await chooseProfile(page, name, depot);
   for (const d of pin) await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
   const sheet = page.locator('#sheet[open]');
@@ -287,6 +287,20 @@ test.describe('mode serveur', () => {
   });
 });
 
+test('appareil partagé : la personne connue n\'a que son PIN à taper ; « Oublier cet appareil » efface toute trace d\'elle', async ({ page, srv }) => {
+  await connect(page, srv, SOPHIE);
+  await page.reload();
+  await expect(page.locator('.login__who')).toContainText('Sophie Martin');
+  await page.getByRole('button', { name: 'Ce n\'est pas moi' }).click();
+  await page.locator('[data-action="sync.forget"]').click();
+  await page.locator('#modal').getByRole('button', { name: 'Oublier' }).click();
+  await expect(page.locator('[data-submit="login.org"]')).toBeVisible();
+  const left = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+  const { id } = Object.values(srv.app.store.db.users).find((u) => u.name === SOPHIE.name);
+  expect(left).not.toContain(id);
+  expect(left).not.toContain(ORG);
+});
+
 for (const scheme of ['light', 'dark']) {
   test(`accessibilité du mode serveur (${scheme}) : code d'accès, synchronisation, données`, async ({ page, srv }) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -364,8 +378,12 @@ test.describe('analyse photo relayée par le serveur', () => {
     await expect(page.locator('#photo-body')).toContainText('Sac cabas');
     expect(calls.at(-1).headers['x-api-key']).toBe('sk-ant-serveur-0000000000000000000000');
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('sk-ant-');
-    await page.getByRole('button', { name: /Importer 1 pièce/ }).click();
-    await expect(toastText(page)).toContainText('1 pièce ajoutée');
+    await page.locator('input[data-change="photo.kit"]').check();
+    await page.getByRole('button', { name: 'Ajouter 1 pièce et la fiche' }).click();
+    await expect(toastText(page)).toContainText('1 pièce ajoutée au catalogue, fiche de montage créée');
     await expect.poll(() => Object.values(srv.app.store.db.articles).some((x) => x.name === 'Anse cuir 60cm')).toBe(true);
+    // Même fiche des deux côtés : l'adresse ouverte sur l'appareil est celle du serveur
+    const kit = srv.app.store.db.kits[new URL(page.url()).hash.split('/').at(-1)];
+    expect(kit.lines.map((l) => srv.app.store.db.articles[l.ean].name)).toEqual(['Anse cuir 60cm']);
   });
 });

@@ -8,8 +8,6 @@ import { importCatalogue, importSuggestedParts } from './ops-import.js';
 
 /** Import du catalogue : `{ rows, dryRun?, applyStock?, applyPlaces?, makeCodes?, makeSuppliers? }`. */
 export const importCatalogueOp = (db, ctx, p) => importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true, applyPlaces: p?.applyPlaces === true, makeCodes: p?.makeCodes === true, makeSuppliers: p?.makeSuppliers === true });
-/** Pièces suggérées par l'analyse photo : `{ parts }`. */
-export const importSuggestedPartsOp = (db, ctx, p) => importSuggestedParts(db, ctx, p?.parts);
 
 export const OPS = Object.freeze({
   recordAuth: stock.recordAuth,
@@ -34,7 +32,7 @@ export const OPS = Object.freeze({
   changeOwnPin: stock.changeOwnPin,
   updateSettings: stock.updateSettings,
   importCatalogue: importCatalogueOp,
-  importSuggestedParts: importSuggestedPartsOp,
+  importSuggestedParts,
   saveSupplier: orders.saveSupplier,
   deleteSupplier: orders.deleteSupplier,
   setLevels: orders.setLevels,

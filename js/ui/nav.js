@@ -29,7 +29,7 @@ const ALL = [
   ['Pilotage', 'dashboard', 'chart', 'Tableau de bord', always, 'statistiques indicateurs valeur graphique'],
   ['Pilotage', 'reports', 'file', 'Rapport hebdomadaire', () => can('reports'), 'semaine imprimer bilan'],
   ['Pilotage', 'journal', 'clock', () => (can('audit.view') ? 'Journal et audit' : 'Historique'), always, 'mouvements passé qui quand'],
-  ['Pilotage', 'photo', 'sparkles', 'Analyser une pièce (photo)', () => can('article.edit'), 'identifier reconnaître image'],
+  ['Pilotage', 'photo', 'sparkles', 'Analyser un produit (photo)', () => can('article.edit'), 'pièces identifier reconnaître image'],
   ['Gestion', 'admin', 'settings', 'Administration', () => can('import'), 'paramètres comptes sauvegarde import export dépôts'],
 ];
 

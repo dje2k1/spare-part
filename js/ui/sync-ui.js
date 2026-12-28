@@ -3,7 +3,7 @@
 import { KEYS } from '../core/config.js';
 import { createSyncEngine } from '../core/sync-engine.js';
 import { verifyPin, hashPin } from '../core/auth.js';
-import { store, storage, state, setEngine, lockout } from './state.js';
+import { store, storage, state, prefs, setEngine, lockout } from './state.js';
 import { api, apiFetch, apiUrl } from './net.js';
 import { idbReplica } from './idb.js';
 import { html, fmtRelative, fmtDateTime, plural } from '../lib/text.js';
@@ -355,9 +355,10 @@ export async function restoreOnServer(text) {
   return r.json;
 }
 
-/** Oublie cet appareil : code d'accès, comptes connus, copie locale, file d'attente. */
+/** Oublie cet appareil : code d'accès, comptes connus, copie locale, file d'attente, inventaire commencé, clé API. */
 async function forgetDevice() {
-  for (const k of [KEYS.orgCode, KEYS.knownUsers, KEYS.syncState, KEYS.syncQueue, KEYS.syncRejected, KEYS.lock]) { try { storage.removeItem(k); } catch { /* ignoré */ } }
+  prefs.forgetPeople();
+  for (const k of [KEYS.orgCode, KEYS.knownUsers, KEYS.syncState, KEYS.syncQueue, KEYS.syncRejected, KEYS.lock, KEYS.session, KEYS.briefing, KEYS.apiKey]) { try { storage.removeItem(k); } catch { /* ignoré */ } }
   await idbReplica.clear();
 }
 

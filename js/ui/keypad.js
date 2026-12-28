@@ -1,13 +1,15 @@
 // Clavier numérique pour les PIN : gros boutons tactiles + saisie au clavier physique.
 import { html } from '../lib/text.js';
 import { icon } from './dom.js';
+import { haptic } from './feedback.js';
 
-export const keypadHtml = () => html`
+/** `expected` : longueur du PIN, si elle est connue (il part tout seul au dernier chiffre : pas besoin de « OK »). « Effacer » est à droite, comme sur le pavé de comptage. */
+export const keypadHtml = (expected = 0) => html`
   <div class="keypad" role="group" aria-label="Clavier numérique">
     ${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => html`<button type="button" class="keypad__key" data-key="${d}">${d}</button>`)}
-    <button type="button" class="keypad__key keypad__key--fn" data-key="back" aria-label="Effacer le dernier chiffre">${icon('back')}</button>
+    ${expected ? html`<span></span>` : html`<button type="button" class="keypad__key keypad__key--fn" data-key="ok">OK</button>`}
     <button type="button" class="keypad__key" data-key="0">0</button>
-    <button type="button" class="keypad__key keypad__key--fn" data-key="ok">OK</button>
+    <button type="button" class="keypad__key keypad__key--fn" data-key="back" aria-label="Effacer le dernier chiffre">${icon('back')}</button>
   </div>`;
 
 export const dotsHtml = (n = 4) => html`<div class="pin-dots" role="img" aria-label="Saisie du PIN">${Array.from({ length: n }, () => html`<span class="pin-dot"></span>`)}</div>`;
@@ -34,7 +36,8 @@ export function bindKeypad(root, { max = 8, expected = 0, onSubmit }) {
   async function submit() {
     if (busy || pin.length < 4) return;
     busy = true;
-    try { await onSubmit(pin); } finally { busy = false; }
+    dots?.classList.add('is-busy');
+    try { await onSubmit(pin); } finally { busy = false; dots?.classList.remove('is-busy'); }
   }
   function press(key) {
     if (busy) return;
@@ -46,7 +49,7 @@ export function bindKeypad(root, { max = 8, expected = 0, onSubmit }) {
     else if (key === 'ok') submit();
   }
 
-  const onClick = (e) => { const k = e.target.closest?.('[data-key]'); if (k && root.contains(k)) press(k.dataset.key); };
+  const onClick = (e) => { const k = e.target.closest?.('[data-key]'); if (k && root.contains(k)) { haptic('tick'); press(k.dataset.key); } };
   const onKey = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^\d$/.test(e.key)) { press(e.key); e.preventDefault(); }

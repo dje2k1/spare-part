@@ -145,7 +145,7 @@ test('grand site : un champ filtre la liste des profils à la connexion', async 
   await page.goto('./');
   await page.locator('[data-action="login.depot"]', { hasText: 'Paris' }).click();
   const filter = page.getByRole('searchbox', { name: 'Rechercher votre nom' });
-  await expect(filter).toBeFocused();
+  await expect(filter).not.toBeFocused(); // au doigt, le clavier ne s'ouvre pas sans qu'on le demande
   await filter.fill('chloe');
   await expect(page.locator('[data-action="login.user"]:visible')).toHaveCount(1);
   await expect(page.locator('[data-action="login.user"]:visible')).toContainText('Chloé Garnier');

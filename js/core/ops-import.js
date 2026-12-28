@@ -6,7 +6,8 @@ import { locCode, stockOf, resolveEan, articleLocations } from './queries.js';
 import { isCode, hasValidCheck, internalEan, nextInternalEan } from '../lib/ean.js';
 import { intIn, toMoney, fold, plural } from '../lib/text.js';
 import { normHeader } from '../lib/csv.js';
-import { fail, own, obj, need, depotFor, clean, newId, audit, logMove, setStock, parseLocCode, initStocks } from './ops-kit.js';
+import { fail, own, obj, need, depotFor, clean, newId, audit, logMove, setStock, parseLocCode, initStocks, readParts } from './ops-kit.js';
+import { kitName, saveKit } from './ops-work.js';
 
 /** Ce qu'une colonne peut contenir : [rôle, libellé, titres reconnus (en-tête normalisé : voir csv.js)]. */
 export const COLUMNS = [
@@ -225,22 +226,39 @@ export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = fa
   return report;
 }
 
-/** Pièces suggérées par l'IA → nouveaux articles (codes internes ; les EAN proposés par le modèle sont ignorés). */
-export function importSuggestedParts(db, ctx, parts) {
+/** Suggestions qui sont déjà au catalogue, au même nom : identifiant de la suggestion → code-barres. */
+export function knownParts(db, parts) {
+  const names = new Map(Object.values(db.articles).map((a) => [fold(a.name).trim(), a.ean]));
+  return new Map(parts.map((p) => [p.id, names.get(fold(p.name).trim())]).filter(([, ean]) => ean));
+}
+
+/**
+ * Pièces suggérées par l'analyse photo : `{ parts, kit? }`. Les codes-barres proposés par le modèle sont ignorés.
+ * `kit` : `{ name, known }`, pour en faire aussi la fiche de montage du produit, avec celles déjà au catalogue (`known`).
+ * @returns {{eans:string[], kitId:string}}
+ */
+export function importSuggestedParts(db, ctx, p) {
+  const { parts, kit } = obj(p);
   need(ctx, 'article.edit');
   depotFor(db, ctx, ctx.depotId);
   if (!Array.isArray(parts)) fail('Liste de pièces invalide.');
-  const created = [];
-  for (const raw of parts.slice(0, 50)) {
-    const p = obj(raw);
-    const name = clean(p.name, LIMITS.name);
-    if (!name) continue;
-    const ean = nextInternalEan(Object.keys(db.articles));
-    const threshold = Math.max(0, intIn(p.typical_threshold ?? p.threshold, 0, 100000, 5));
-    db.articles[ean] = { ean, name, family: clean(p.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} };
-    initStocks(db, ean);
-    created.push(ean);
+  const wanted = parts.slice(0, 50).map(obj).map((x) => ({ ...x, name: clean(x.name, LIMITS.name) })).filter((x) => x.name);
+  let name = '', known = [];
+  if (kit) {
+    need(ctx, 'kit.manage');
+    name = kitName(db, obj(kit).name);
+    const list = obj(kit).known;
+    known = readParts(db, Array.isArray(list) ? list.map((ean) => ({ ean, qty: 1 })) : [], LIMITS.kitLines);
+    if (!known.length && !wanted.length) fail('Ajoutez au moins une pièce à la fiche.');
+    if (known.length + wanted.length > LIMITS.kitLines) fail(`${LIMITS.kitLines} pièces au maximum par fiche.`);
   }
-  audit(db, ctx, 'admin', `Import de ${plural(created.length, 'pièce suggérée', 'pièces suggérées')} par l'analyse photo`, { count: created.length });
-  return created;
+  const eans = wanted.map((x) => {
+    const ean = nextInternalEan(Object.keys(db.articles));
+    const threshold = Math.max(0, intIn(x.typical_threshold ?? x.threshold, 0, 100000, 5));
+    db.articles[ean] = { ean, name: x.name, family: clean(x.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, note: '', locations: {} };
+    initStocks(db, ean);
+    return ean;
+  });
+  if (eans.length) audit(db, ctx, 'admin', `Import de ${plural(eans.length, 'pièce suggérée', 'pièces suggérées')} par l'analyse photo`, { count: eans.length });
+  return { eans, kitId: kit ? saveKit(db, ctx, { name, lines: [...known.map((l) => l.ean), ...eans].map((ean) => ({ ean, qty: 1 })) }).id : '' };
 }
