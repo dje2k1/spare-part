@@ -10,7 +10,7 @@ import { reorderList, planModel, kpis } from '../../js/core/queries.js';
 import { searchArticles } from '../../js/core/find.js';
 import { briefing, levelProposals, stockoutForecast, purchaseSuggestions } from '../../js/core/planning.js';
 import { openJobs, kitList, abcClasses, dormantStock, usefulElsewhere, countPlan } from '../../js/core/work.js';
-import { NOW } from './helpers.js';
+import { NOW, fastest } from './helpers.js';
 
 function bigDb({ articles = 3000, orders = 1200 } = {}) {
   const db = emptyDb(NOW);
@@ -55,8 +55,6 @@ function bigDb({ articles = 3000, orders = 1200 } = {}) {
   return db;
 }
 
-const timed = (fn) => { const t = performance.now(); fn(); return performance.now() - t; };
-
 test('montée en charge : chaque écran se calcule en bien moins d\'une seconde', () => {
   const db = bigDb();
   const budgets = [
@@ -78,8 +76,7 @@ test('montée en charge : chaque écran se calcule en bien moins d\'une seconde'
     ['indicateurs', () => kpis(db, 'depatelier01', { now: NOW }), 400],
   ];
   for (const [label, fn, budget] of budgets) {
-    fn(); // premier passage (compilation, caches)
-    const ms = timed(fn);
+    const ms = fastest(fn);
     assert.ok(ms < budget, `${label} : ${Math.round(ms)} ms (budget ${budget} ms)`);
   }
 });

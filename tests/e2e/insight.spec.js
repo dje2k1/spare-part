@@ -93,6 +93,26 @@ test('tableau de bord : commander une rupture annoncée, ouvrir une classe, suiv
   await expect(page.getByTestId('dash-asleep')).toContainText('sans aucun mouvement depuis six mois');
 });
 
+test('tableau de bord : une longue classe s\'ouvre par nom, et la suite arrive en faisant défiler', async ({ page }) => {
+  await loginDemo(page, { ...SOPHIE, mutate(d) {
+    const base = Object.values(d.articles)[0];
+    for (let k = 0; k < 90; k++) {
+      const ean = `29${String(k).padStart(11, '0')}`;
+      d.articles[ean] = { ...base, ean, ref: '', name: `Zeste ${(k * 37) % 90}` }; // rangées dans le désordre
+      d.stocks[paris(d)][ean] = 3;
+    }
+  } });
+  await go(page, '#/dashboard');
+  await page.locator('[data-action="dash.class"][data-value="D"]').click();
+  const rows = page.locator('#sheet .list [data-ean]');
+  await expect(rows).toHaveCount(60);
+  await page.locator('#sheet [data-more]').scrollIntoViewIfNeeded();
+  await expect(page.locator('#sheet [data-more]')).toHaveCount(0);
+  const { articles } = await db(page), names = await rows.evaluateAll((list) => list.map((x) => x.dataset.ean)).then((eans) => eans.map((e) => articles[e].name));
+  expect(names.length).toBeGreaterThanOrEqual(90);
+  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })));
+});
+
 test('tableau de bord (administration) : toucher un dépôt affiche ses chiffres', async ({ page }) => {
   await loginDemo(page, { name: 'Administrateur', pin: '1234', depot: 'Paris' });
   await go(page, '#/dashboard');

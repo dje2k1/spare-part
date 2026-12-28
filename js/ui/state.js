@@ -3,6 +3,8 @@ import { createStore } from '../core/store.js';
 import { createLockout, can as canRole } from '../core/auth.js';
 import { KEYS } from '../core/config.js';
 import { OPS, opName } from '../core/registry.js';
+import { reorderList } from '../core/queries.js';
+import { countPlan } from '../core/work.js';
 
 /** localStorage si disponible, sinon mémoire (navigation privée stricte) — l'application reste utilisable. */
 function pickStorage() {
@@ -70,6 +72,10 @@ export function cached(name, fn) {
   if (!memo.has(name)) memo.set(name, fn());
   return memo.get(name);
 }
+
+/** Ce que l'accueil, le menu et les écrans concernés demandent chacun : pièces à commander, pièces à vérifier aujourd'hui. */
+export const toOrder = () => cached('to-order', () => reorderList(db(), depot().id, { withDraft: true }));
+export const countToday = () => cached('count:0', () => countPlan(db(), depot().id));
 
 // ── Préférences d'appareil (thème, son, dernier dépôt…) ──
 const readPrefs = () => { try { return JSON.parse(storage.getItem(KEYS.prefs)) || {}; } catch { return {}; } };

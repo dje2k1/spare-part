@@ -346,7 +346,8 @@ body.no-tabbar .tabbar { display: none; }
 .legend__dot--empty { background: var(--bg-soft); }
 .legend__sw--in { background: var(--green-fill); box-shadow: none; }
 .legend__sw--out { background: var(--red-fill); box-shadow: none; }
-.rack { margin: var(--s5) var(--s4) 0; padding: var(--s4) 0 var(--s2); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
+/* Un rack hors de l'écran n'est mis en page qu'en approchant ; sa hauteur est connue d'avance (`--rows` allées) */
+.rack { margin: var(--s5) var(--s4) 0; padding: var(--s4) 0 var(--s2); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); content-visibility: auto; contain-intrinsic-block-size: auto calc(4.0625rem + var(--rows) * (4.25rem + 6px)); }
 .rack__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding: 0 var(--s4) var(--s3); }
 .rack__head h3 { font-size: var(--fs-xl); font-weight: 800; font-stretch: var(--narrow); text-transform: uppercase; letter-spacing: 0.03em; line-height: 1; }
 .rack__head .muted { font-size: var(--fs-sm); }

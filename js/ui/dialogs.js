@@ -11,6 +11,7 @@ import { $, setHtml, icon, actions, whenReleased } from './dom.js';
 import { patchHtml } from './patch.js';
 import { animate, ghostOut } from './motion.js';
 import { dockToasts } from './toast.js';
+import { watchMore } from './more.js';
 import { keypadHtml, dotsHtml, bindKeypad } from './keypad.js';
 import { isWide, hasRoom, onWidth } from './wide.js';
 
@@ -65,6 +66,7 @@ export function openSheet({ view = null, enter, mount, onClose, ...content }) {
   dlg.querySelector('.sheet__body')?.scrollTo?.(0, 0);
   dockToasts();
   mount?.(dlg);
+  watchMore(dlg);
 }
 
 /** La fiche est ouverte à côté de l'écran, qui reste utilisable. */

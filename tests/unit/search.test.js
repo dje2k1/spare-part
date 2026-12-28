@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildIndex, searchIndex, typoDistance, words, marks, parseCommand, asCode } from '../../js/core/search.js';
+import { fastest } from './helpers.js';
 
 const P = [
   ['Bandoulière cuir naturel 120cm', 'Bandoulières', 'BND-CN-120', '3700089690011', 'R1-A1-E1-C1'],
@@ -109,12 +110,9 @@ test('commandes rapides', () => {
 
 test('vitesse : 3 000 pièces indexées et cherchées à chaque frappe', () => {
   const big = Array.from({ length: 3000 }, (_, i) => ({ id: String(i), kind: 'piece', title: `Pièce ${P[i % 9][0]} ${i}`, fields: [[`Pièce ${P[i % 9][0]} ${i}`, 1], [P[i % 9][1], 0.5]], codes: [[`REF-${i}`, 1], [String(3000000000000 + i * 7), 1], [`R${i % 10}-A${i % 7}-E${i % 5}`, 0.7]] }));
-  let t = performance.now();
-  const idx = buildIndex(big);
-  const build = performance.now() - t;
-  t = performance.now();
-  for (const q of ['b', 'ba', 'ban', 'band', 'bandouliere cuir', 'bandoulire curi', 'ref-2999', '20993', 'r1-a3']) searchIndex(idx, q);
-  const search = (performance.now() - t) / 9;
+  let idx;
+  const build = fastest(() => { idx = buildIndex(big); });
+  const search = fastest(() => { for (const q of ['b', 'ba', 'ban', 'band', 'bandouliere cuir', 'bandoulire curi', 'ref-2999', '20993', 'r1-a3']) searchIndex(idx, q); }) / 9;
   assert.ok(build < 400, `index : ${Math.round(build)} ms`);
   assert.ok(search < 80, `recherche : ${Math.round(search)} ms`);
 });

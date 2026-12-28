@@ -31,19 +31,33 @@ export function zFor(serviceLevel) {
 export function usageStats(db, depotId, ean, now = new Date(), { weeks = 13 } = {}) {
   const map = db.usage?.[depotId]?.[ean] ?? {};
   const cur = weekOf(now);
-  const keys = Object.keys(map).map(Number).filter((w) => w <= cur);
-  const first = keys.length ? Math.min(...keys) : cur;
+  let first = cur;
+  for (const w in map) if (Number(w) < first) first = Number(w);
   const span = Math.max(4, Math.min(weeks, cur - first + 1));
-  const series = [];
-  for (let w = cur - span; w < cur; w++) series.push(map[w] ?? 0);
+  const series = [], current = map[cur] ?? 0;
+  let past = 0, activeWeeks = current > 0 ? 1 : 0, spread = 0;
+  for (let w = cur - span; w < cur; w++) {
+    const n = map[w] ?? 0;
+    series.push(n);
+    past += n;
+    if (n > 0) activeWeeks++;
+  }
   const elapsed = ((new Date(now).getUTCDay() + 6) % 7) + 1; // jours écoulés dans la semaine en cours (1..7)
-  const total = series.reduce((a, b) => a + b, 0) + (map[cur] ?? 0);
+  const total = past + current;
   const avgDaily = total / (span * 7 + elapsed);
-  const mean = series.reduce((a, b) => a + b, 0) / series.length;
-  const sdWeekly = Math.sqrt(series.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, series.length - 1));
-  const activeWeeks = series.filter((x) => x > 0).length + ((map[cur] ?? 0) > 0 ? 1 : 0);
+  for (const n of series) spread += (n - past / span) ** 2;
+  const sdWeekly = Math.sqrt(spread / (span - 1));
   const confidence = activeWeeks >= 6 ? 'high' : activeWeeks >= 3 ? 'medium' : activeWeeks >= 1 ? 'low' : 'none';
   return { avgDaily, sdDaily: sdWeekly / Math.sqrt(7), total, weeks: span, activeWeeks, confidence, series };
+}
+
+/** Lecteur de consommation partagé par plusieurs calculs d'un même instant : chaque pièce n'est lue qu'une fois. */
+function usageReader(db, depotId, now) {
+  const seen = new Map();
+  return (ean) => {
+    if (!seen.has(ean)) seen.set(ean, usageStats(db, depotId, ean, now));
+    return seen.get(ean);
+  };
 }
 
 /** Délai moyen constaté, de l'envoi à la réception, sur les 10 dernières commandes livrées (null : moins de 3). */
@@ -80,15 +94,15 @@ const roundPack = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
  * Seuils proposés : point de commande = consommation pendant le délai + stock de sécurité
  * (z × écart-type journalier × √délai, z selon le niveau de service) ; maximum = point de commande
  * + N jours de couverture (réglage), arrondi au conditionnement. null si aucune consommation observée.
- * `measured` : voir leadDaysFor.
+ * `measured` : voir leadDaysFor. `usage` : voir usageReader. `z` : coefficient de sécurité du niveau de service réglé.
  */
-export function proposeLevel(db, depot, article, now = new Date(), { measured } = {}) {
-  const st = usageStats(db, depot.id, article.ean, now);
+export function proposeLevel(db, depot, article, now = new Date(), { measured, usage = usageReader(db, depot.id, now), z = zFor(db.meta.settings.serviceLevel) } = {}) {
+  const st = usage(article.ean);
   if (st.confidence === 'none') return null;
   const s = db.meta.settings;
   const lead = leadDaysFor(db, depot, article, measured);
   const cover = depot.kind === 'central' ? s.coverDaysCentral : s.coverDaysAtelier;
-  const safety = zFor(s.serviceLevel) * st.sdDaily * Math.sqrt(Math.max(1, lead));
+  const safety = z * st.sdDaily * Math.sqrt(Math.max(1, lead));
   const min = Math.max(1, Math.ceil(st.avgDaily * lead + safety));
   const max = roundPack(Math.max(min + 1, Math.ceil(min + st.avgDaily * cover)), article.pack || 1);
   return { min, max, lead, safety: Math.round(safety * 10) / 10, avgDaily: st.avgDaily, confidence: st.confidence, stats: st };
@@ -96,20 +110,18 @@ export function proposeLevel(db, depot, article, now = new Date(), { measured } 
 
 export const daysLeft = (qty, avgDaily) => (avgDaily > 0 ? qty / avgDaily : Infinity);
 
-/**
- * Tableau des seuils : actuel vs proposé pour chaque article consommé dans le dépôt.
- * `changedOnly` : seulement les écarts significatifs (≥ 20 % ou ≥ 2 unités).
- */
-export function levelProposals(db, depotId, now = new Date(), { changedOnly = false, q = '' } = {}) {
+/** Seuil actuel et seuil proposé de chaque article consommé dans le dépôt, sans ordre (voir levelProposals). */
+function proposals(db, depotId, now, { changedOnly = false, q = '', usage = usageReader(db, depotId, now) } = {}) {
   const depot = db.depots[depotId];
   if (!depot) return [];
   const rows = [];
+  const z = zFor(db.meta.settings.serviceLevel);
   const measured = buysDirect(db, depot) ? null : measuredLeadDays(db, depot.id);
   const used = db.usage?.[depotId] ?? {};
   for (const article of Object.values(db.articles)) {
     if (!used[article.ean]) continue; // jamais consommé ici : aucune proposition (voir proposeLevel)
     if (q && !matches(q, article.name, article.ean, article.family, article.ref)) continue;
-    const proposed = proposeLevel(db, depot, article, now, { measured });
+    const proposed = proposeLevel(db, depot, article, now, { measured, usage, z });
     if (!proposed) continue;
     const current = levelOf(db, depotId, article);
     const qty = stockOf(db, depotId, article.ean);
@@ -118,17 +130,24 @@ export function levelProposals(db, depotId, now = new Date(), { changedOnly = fa
     if (changedOnly && !significant) continue;
     rows.push({ article, current, proposed, qty, significant, daysLeft: daysLeft(qty, proposed.avgDaily), trend: proposed.min > current.min ? 'up' : proposed.min < current.min ? 'down' : 'same' });
   }
-  return rows.sort((a, b) => Number(b.significant) - Number(a.significant) || a.daysLeft - b.daysLeft || nat(a.article.name, b.article.name));
+  return rows;
 }
 
+/**
+ * Tableau des seuils, le plus pressé d'abord : actuel vs proposé pour chaque article consommé dans le dépôt.
+ * `changedOnly` : seulement les écarts significatifs (≥ 20 % ou ≥ 2 unités).
+ */
+export const levelProposals = (db, depotId, now = new Date(), opt = {}) => proposals(db, depotId, now, opt)
+  .sort((a, b) => Number(b.significant) - Number(a.significant) || a.daysLeft - b.daysLeft || nat(a.article.name, b.article.name));
+
 /** Ruptures prévues sous `horizon` jours (en comptant ce qui est déjà en route). */
-export function stockoutForecast(db, depotId, now = new Date(), { horizon = 7 } = {}) {
+export function stockoutForecast(db, depotId, now = new Date(), { horizon = 7, usage = usageReader(db, depotId, now) } = {}) {
   const out = [];
   const route = incomingIndex(db, depotId);
   const used = db.usage?.[depotId] ?? {};
   for (const a of Object.values(db.articles)) {
     if (!used[a.ean]) continue; // aucune consommation enregistrée : pas de prévision
-    const { avgDaily } = usageStats(db, depotId, a.ean, now);
+    const { avgDaily } = usage(a.ean);
     if (avgDaily <= 0) continue;
     const qty = stockOf(db, depotId, a.ean);
     const incoming = route.get(a.ean) ?? 0;
@@ -206,10 +225,11 @@ export function purchaseSuggestions(db, depotId) {
 // ── Briefing du jour (A12) ──
 /**
  * « Votre journée » : ce qui demande une action aujourd'hui, selon le dépôt et le rôle. `local` : les données ne vivent que
- * sur cet appareil, l'administrateur est prévenu quand leur sauvegarde date.
+ * sur cet appareil, l'administrateur est prévenu quand leur sauvegarde date. `toOrder`, `toCount` : listes que l'appelant a
+ * peut-être déjà sous la main (l'accueil les affiche aussi).
  * Chaque élément : { key, tone, icon, title, text, to, count }. Les plus urgents d'abord.
  */
-export function briefing(db, { depotId, role, now = new Date(), local = false }) {
+export function briefing(db, { depotId, role, now = new Date(), local = false, toOrder = () => reorderList(db, depotId, { withDraft: true }), toCount = () => countPlan(db, depotId, now) }) {
   const depot = db.depots[depotId];
   if (!depot) return [];
   const manager = role === 'manager' || role === 'admin';
@@ -234,8 +254,8 @@ export function briefing(db, { depotId, role, now = new Date(), local = false })
     add({ key: 'receive', tone: 'info', icon: 'truck', to: 'orders', count: o.toReceive.length, title: `${plural(o.toReceive.length, 'livraison')} à réceptionner`, text: o.toReceive.slice(0, 2).map((x) => `${orderLabel(x)} · ${plural(orderUnits(x, 'shipped'), 'pièce')}`).join(', ') });
     const refused = o.past.filter((x) => x.status === 'cancelled' && x.reason && days(x.cancelledAt, now) <= 2);
     add({ key: 'refused', tone: 'low', icon: 'alert', to: 'orders', count: refused.length, title: `${plural(refused.length, 'commande refusée', 'commandes refusées')} par l'entrepôt`, text: refused[0]?.reason ?? '' });
-    const toOrder = reorderList(db, depot.id, { withDraft: true }).length;
-    add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: toOrder, title: `${plural(toOrder, 'pièce')} à commander`, text: 'Sous le seuil, rien en route' });
+    const n = toOrder().length;
+    add({ key: 'order', tone: 'gold', icon: 'cart', to: 'order', count: n, title: `${plural(n, 'pièce')} à commander`, text: 'Sous le seuil, rien en route' });
   }
   if (direct) {
     const p = purchaseOverview(db, depot.id, now);
@@ -259,20 +279,21 @@ export function briefing(db, { depotId, role, now = new Date(), local = false })
     add({ key: 'count-gaps', tone: 'low', icon: 'eye', to: 'count', count: open.length, title: `${plural(open.length, 'écart')} de comptage à trancher`, text: some(open, (g) => g.article.name) });
   }
   if (db.meta.settings.countPerDay) {
-    const { rows } = countPlan(db, depot.id, now);
+    const { rows } = toCount();
     add({ key: 'count', tone: 'gold', icon: 'eye', to: 'count', count: rows.length, title: `${plural(rows.length, 'pièce')} à vérifier`, text: 'Comptage du jour, deux minutes' });
   }
   const transfers = Object.values(db.transfers).filter((t) => t.status === 'pending' && t.toDepotId === depot.id).length;
   add({ key: 'transfers', tone: 'info', icon: 'swap', to: 'transfers', count: transfers, title: `${plural(transfers, 'transfert')} à réceptionner`, text: '' });
   const zeros = Object.values(db.articles).filter((a) => levelOf(db, depot.id, a).min > 0 && stockOf(db, depot.id, a.ean) === 0).length;
   add({ key: 'zero', tone: 'low', icon: 'alert', to: 'articles?f=zero', count: zeros, title: `${plural(zeros, 'pièce')} en rupture`, text: '' });
-  const soon = stockoutForecast(db, depot.id, now, { horizon: 7 }).filter((r) => r.qty > 0);
+  const usage = usageReader(db, depot.id, now);
+  const soon = stockoutForecast(db, depot.id, now, { horizon: 7, usage }).filter((r) => r.qty > 0);
   add({ key: 'soon', tone: 'low', icon: 'clock', to: manager ? 'levels' : 'articles?f=alert', count: soon.length, title: `${plural(soon.length, 'rupture prévue', 'ruptures prévues')} sous 7 jours`, text: soon.slice(0, 2).map((r) => r.article.name).join(', ') });
   if (manager) {
     const since = new Date(now).getTime() - 7 * DAY;
     const gaps = Object.values(db.orders).filter((x) => x.kind === 'internal' && x.gaps > 0 && x.receivedAt && new Date(x.receivedAt).getTime() >= since && (x.depotId === depot.id || x.sourceId === depot.id));
     add({ key: 'gaps', tone: 'low', icon: 'alert', to: 'orders', count: gaps.length, title: `${plural(gaps.length, 'réception')} avec écart cette semaine`, text: gaps.slice(0, 2).map(orderLabel).join(', ') });
-    const review = levelProposals(db, depot.id, now, { changedOnly: true }).length;
+    const review = proposals(db, depot.id, now, { changedOnly: true, usage }).length;
     add({ key: 'levels', tone: 'gold', icon: 'chart', to: 'levels', count: review, title: `${plural(review, 'seuil')} à revoir`, text: 'Selon la consommation réelle' });
   }
   if (local && role === 'admin') {

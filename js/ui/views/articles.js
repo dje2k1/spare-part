@@ -50,7 +50,8 @@ const sortOptions = () => html`${sorts().map(([v, l]) => html`<option value="${v
 function paintList() {
   const host = $('#articles-list');
   if (!host) return;
-  const rows = searchArticles(db(), depot().id, { q: A.q, filter: A.filter, family: A.family, sort: sort() });
+  const plain = !A.q.trim() && A.filter === 'all' && !A.family && sort() === 'loc';
+  const rows = plain ? allRows() : searchArticles(db(), depot().id, { q: A.q, filter: A.filter, family: A.family, sort: sort() });
   if (!rows.length) {
     patchHtml(host, emptyState({ icon: 'search', title: A.q || A.family || A.filter !== 'all' ? 'Aucune pièce trouvée' : 'Catalogue vide',
       text: A.q || A.family || A.filter !== 'all' ? 'Modifiez la recherche ou les filtres.' : 'Ajoutez votre première pièce, ou importez votre catalogue depuis Excel.',

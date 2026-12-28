@@ -6,8 +6,8 @@ import { html, fmtInt, fmtDay, fmtLongDate, localDay, plural } from '../../lib/t
 import { columnChart } from '../../lib/charts.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
-import { state, db, depot, can, cached, prefs } from '../state.js';
-import { incomingParcels, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
+import { state, db, depot, can, cached, prefs, toOrder } from '../state.js';
+import { incomingParcels, kpis, flow, resolveEan } from '../../core/queries.js';
 import { atelierOrders, centralQueue, purchaseOverview, elapsed, orderLabel } from '../../core/planning.js';
 import { setupSteps } from '../../core/setup.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
@@ -33,11 +33,11 @@ const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 /** Tuiles du dépôt actif : [{to, icon, fam, title, sub, count}]. Un dépôt qui achète en direct reçoit de ses fournisseurs. */
 function tiles() {
   const d = depot(), central = d.kind === 'central', bought = direct() ? purchaseOverview(db(), d.id).open : [];
-  const parcels = incomingParcels(db(), d.id), low = (opt) => reorderList(db(), d.id, opt).length;
+  const parcels = incomingParcels(db(), d.id);
   const out = { to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' };
   const entry = { to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' };
   const receive = (list, one, all, sub) => ({ to: list.length === 1 && !parcels ? `${one}/${list[0].id}` : all, icon: 'inbox', fam: 'green', title: 'Réceptionner', sub, count: list.length + parcels, testid: 'tile-receive' });
-  const order = (to, sub) => ({ to, icon: 'cart', fam: 'amber', title: 'Commander', sub, count: low({ withDraft: true }), testid: 'tile-order' });
+  const order = (to, sub) => ({ to, icon: 'cart', fam: 'amber', title: 'Commander', sub, count: toOrder().length, testid: 'tile-order' });
   const supply = direct() ? receive(bought, 'preceive', 'purchases?tab=open', 'Livraisons fournisseurs') : receive(atelierOrders(db(), d.id).toReceive, 'receive', 'orders', 'Livraisons de l\'entrepôt');
   const last = direct() ? (can('purchase.manage') ? order('purchases?tab=buy', 'Aux fournisseurs') : entry) : can('order.request') ? order('order', 'À l\'entrepôt central') : entry;
   if (central) {

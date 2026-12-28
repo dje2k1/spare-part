@@ -3,8 +3,8 @@
 // direct commande depuis purchases.js.
 import { html, fmtInt, fmtEur, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
-import { reorderList, centralDepot } from '../../core/queries.js';
+import { db, depot, can, run, toOrder } from '../state.js';
+import { centralDepot } from '../../core/queries.js';
 import { draftFor, orderLabel } from '../../core/planning.js';
 import { setDraftLines, submitOrder, recallOrder, discardDraft } from '../../core/ops-orders.js';
 import { pageHead, emptyState, miniQty } from '../components.js';
@@ -23,7 +23,6 @@ let stopWedge = null;
 
 const draft = () => draftFor(db(), depot().id);
 const packOf = (ean) => db().articles[ean]?.pack || 1;
-const suggestions = () => cached('to-order', () => reorderList(db(), depot().id, { withDraft: true }));
 
 function lineRow(l) {
   const a = db().articles[l.ean];
@@ -45,7 +44,7 @@ function suggested(rows) {
 }
 
 function render() {
-  const o = draft(), lines = o?.lines ?? [], sugg = suggestions(), units = lines.reduce((n, l) => n + l.qty, 0);
+  const o = draft(), lines = o?.lines ?? [], sugg = toOrder(), units = lines.reduce((n, l) => n + l.qty, 0);
   const cost = lines.reduce((n, l) => n + l.qty * (db().articles[l.ean]?.price ?? 0), 0);
   return html`<section class="cart">
     ${pageHead({ title: 'Panier', sub: `${depot().name} → ${centralDepot(db()).name}` })}
@@ -84,7 +83,7 @@ export function initCart() {
     'cart.addone': (el) => add(el.dataset.ean, Number(el.dataset.qty)),
     'cart.addall'() {
       const have = new Set((draft()?.lines ?? []).map((l) => l.ean));
-      const lines = suggestions().filter((r) => !have.has(r.article.ean)).map((r) => ({ ean: r.article.ean, qty: r.suggested }));
+      const lines = toOrder().filter((r) => !have.has(r.article.ean)).map((r) => ({ ean: r.article.ean, qty: r.suggested }));
       if (!lines.length) return;
       run(setDraftLines, { lines });
       doneWithUndo(`${plural(lines.length, 'pièce ajoutée', 'pièces ajoutées')} au panier.`, () => run(setDraftLines, { lines: lines.map((l) => ({ ean: l.ean, qty: 0 })) }), { after: 'Pièces retirées du panier.', key: 'cart' });
@@ -119,6 +118,6 @@ export function initCart() {
       { label: 'EAN', get: (r) => r.article.ean }, { label: 'Désignation', get: (r) => r.article.name }, { label: 'Famille', get: (r) => r.article.family }, { label: 'Référence', get: (r) => r.article.ref },
       { label: 'Stock', get: (r) => r.qty }, { label: 'Seuil', get: (r) => r.min }, { label: 'Maximum', get: (r) => r.max }, { label: 'À commander', get: (r) => r.suggested },
       { label: 'Prix unitaire', get: (r) => r.article.price }, { label: 'Coût estimé', get: (r) => Math.round(r.cost * 100) / 100 },
-    ], suggestions(), 'À commander'),
+    ], toOrder(), 'À commander'),
   });
 }

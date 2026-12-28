@@ -1,6 +1,6 @@
 // Tableau de bord : chaque carte répond d'abord par une phrase, puis montre. Courbes et colonnes se lisent au doigt ; les
 // chiffres exacts sont à un appui. Une seule période, choisie en haut, vaut pour tout l'écran.
-import { html, fmtInt, fmtEur, fmtDate, fmtDay, localDay, plural } from '../../lib/text.js';
+import { html, fmtInt, fmtEur, fmtDate, fmtDay, localDay, natCompare, plural } from '../../lib/text.js';
 import { lineChart, columnChart } from '../../lib/charts.js';
 import { icon, actions, cssVars } from '../dom.js';
 import { db, depot, can, cached } from '../state.js';
@@ -10,14 +10,15 @@ import { dormantStock, stockReliability } from '../../core/work.js';
 import { stockoutForecast } from '../../core/planning.js';
 import { pieceRow } from '../../core/find.js';
 import { pageHead, segmented, kpi, avatar, voie, bars, articleRow } from '../components.js';
-import { openSheet } from '../dialogs.js';
+import { openSheet, refreshSheet } from '../dialogs.js';
+import { PAGE, moreButton } from '../more.js';
 import { readouts } from '../readout.js';
 import { addToCart, inCart, canOrder, cartName } from '../buying.js';
 import { switchDepot, updateChrome } from '../session.js';
 import { isWide } from '../wide.js';
 import { refresh, navigate } from '../router.js';
 
-const D = { days: 30, figures: new Set() }; // `figures` : cartes affichées en tableau
+const D = { days: 30, figures: new Set(), limit: PAGE }; // `figures` : cartes affichées en tableau ; `limit` : lignes de la classe ouverte
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 const SOON = 14; // ruptures annoncées à deux semaines
 const CLASSES = { A: 'Les plus consommées', B: 'Courantes', C: 'Occasionnelles', D: 'Sans sortie depuis six mois' };
@@ -187,10 +188,18 @@ function render() {
 
 export const dashboardRoute = { title: 'Tableau de bord', back: true, render };
 
-const classSheet = (name) => ({
-  title: `${name} · ${CLASSES[name]}`,
-  body: html`<div class="list">${data().abc.find((c) => c.name === name).rows.map((r) => articleRow(pieceRow(db(), depot().id, r.article)))}</div>`,
+/** Pièces d'une classe, la plus consommée d'abord ; celles qui ne sortent plus sont rangées par nom. */
+const classRows = (name) => cached(`class:${name}`, () => {
+  const { rows } = data().abc.find((c) => c.name === name);
+  return name === 'D' ? [...rows].sort((a, b) => natCompare(a.article.name, b.article.name)) : rows;
 });
+function classSheet(name) {
+  const rows = classRows(name), shown = rows.slice(0, D.limit);
+  return {
+    title: `${name} · ${CLASSES[name]}`,
+    body: html`<div class="list list--long" data-key="rows">${shown.map((r) => articleRow(pieceRow(db(), depot().id, r.article)))}</div>${moreButton('dash.more', shown.length, rows.length)}`,
+  };
+}
 
 export function initDashboard() {
   readouts({
@@ -202,7 +211,8 @@ export function initDashboard() {
     'dash.days': (el) => { D.days = Number(el.dataset.value); refresh(); },
     'dash.figures': (el) => { if (!D.figures.delete(el.dataset.id)) D.figures.add(el.dataset.id); refresh(); },
     'dash.count': () => navigate('count'),
-    'dash.class': (el) => openSheet({ view: () => classSheet(el.dataset.value) }),
+    'dash.class'(el) { const name = el.dataset.value; D.limit = PAGE; openSheet({ view: () => classSheet(name) }); },
+    'dash.more': () => { D.limit += PAGE; refreshSheet(); },
     'dash.depot': (el) => { switchDepot(el.dataset.ean); updateChrome(); refresh(); window.scrollTo({ top: 0 }); },
     'dash.order'(el) {
       const a = db().articles[el.dataset.ean], r = data().soon.find((x) => x.article === a), { max } = levelOf(db(), depot().id, a), pack = a.pack || 1;

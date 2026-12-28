@@ -6,6 +6,20 @@ import { localDay, natCompare as nat } from '../lib/text.js';
 const DAY = 86_400_000;
 const LAST = '\uffff'; // sans emplacement : en fin de tournée
 
+/** Les `n` premiers dans l'ordre de `compare` : le même résultat que trier puis couper, sans classer tout le catalogue. */
+export function firstOf(list, n, compare) {
+  const top = [];
+  if (n < 1) return top;
+  for (const x of list) {
+    if (top.length >= n && compare(x, top.at(-1)) >= 0) continue;
+    let lo = 0, hi = top.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (compare(x, top[mid]) < 0) hi = mid; else lo = mid + 1; }
+    top.splice(lo, 0, x);
+    if (top.length > n) top.pop();
+  }
+  return top;
+}
+
 // ── Équivalences ──
 /** Pièces qui peuvent remplacer `ean`, la mieux fournie d'abord. `free` : stock non promis à une réparation. */
 export function alternatives(db, depotId, ean, held = reservedIndex(db, depotId)) {
@@ -100,21 +114,22 @@ export const kitsWith = (db, ean) => Object.values(db.kits).filter((k) => k.line
  */
 export function abcClasses(db, depotId) {
   const usage = db.usage[depotId] ?? {};
-  const rows = Object.values(db.articles).map((article) => {
+  const rows = [], idle = []; // jamais sorties d'ici : classe D, à la suite, sans les trier
+  for (const article of Object.values(db.articles)) {
     let units = 0;
     for (const q of Object.values(usage[article.ean] ?? {})) units += q;
-    return { article, units, value: units * (article.price || 0), qty: stockOf(db, depotId, article.ean), class: 'D', share: 0 };
-  });
+    (units > 0 ? rows : idle).push({ article, units, value: units * (article.price || 0), qty: stockOf(db, depotId, article.ean), class: 'D', share: 0 });
+  }
   const by = rows.some((r) => r.value > 0) ? 'value' : 'units';
   rows.sort((a, b) => b[by] - a[by] || b.units - a.units || nat(a.article.name, b.article.name));
   const all = rows.reduce((s, r) => s + r[by], 0);
   let before = 0;
   for (const r of rows) {
-    if (r.units > 0) r.class = before < 0.8 * all ? 'A' : before < 0.95 * all ? 'B' : 'C';
-    r.share = all ? r[by] / all : 0;
+    r.class = before < 0.8 * all ? 'A' : before < 0.95 * all ? 'B' : 'C';
+    r.share = r[by] / all;
     before += r[by];
   }
-  return rows;
+  return rows.concat(idle);
 }
 
 /** Pièces en stock que le dépôt n'a ni consommées ni reçues depuis six mois, la plus coûteuse d'abord. */
@@ -165,22 +180,21 @@ const FIRST = { A: 3, B: 2.5, C: 2, D: 1.5 }; // jamais comptée : d'autant plus
 export function countPlan(db, depotId, now = new Date(), { more = 0 } = {}) {
   const perDay = db.meta.settings.countPerDay ?? 0;
   const counts = db.counts[depotId] ?? {};
-  const today = localDay(now);
-  const done = Object.values(counts).filter((c) => localDay(c.gap?.at ?? c.at) === today).length;
+  const time = new Date(now).getTime(), from = new Date(now).setHours(0, 0, 0, 0), to = new Date(now).setHours(24, 0, 0, 0);
+  const done = Object.values(counts).filter((c) => { const t = Date.parse(c.gap?.at ?? c.at); return t >= from && t < to; }).length;
   const due = [];
   for (const { article, class: cls, units, qty } of abcClasses(db, depotId)) {
     const c = Object.hasOwn(counts, article.ean) ? counts[article.ean] : null;
     if (c?.gap || (!c && !qty && !units)) continue; // déjà signalée, ou jamais passée par ce dépôt
-    const score = c?.at ? (new Date(now).getTime() - Date.parse(c.at)) / DAY / COUNT_DAYS[cls] : FIRST[cls];
+    const score = c?.at ? (time - Date.parse(c.at)) / DAY / COUNT_DAYS[cls] : FIRST[cls];
     if (score < 1) continue;
     const low = isLow(levelOf(db, depotId, article).min, qty);
     due.push({ article, qty, class: cls, last: c?.at ?? null, by: c?.by ?? '', score: Math.round(score * 4) / 4 + (low ? 0.25 : 0), loc: articleLocations(db, article.ean, depotId)[0] ?? null });
   }
   const place = (r) => (r.loc ? locCode(r.loc) : LAST);
   const walk = (a, b) => nat(place(a), place(b)) || nat(a.article.name, b.article.name);
-  due.sort((a, b) => b.score - a.score || walk(a, b));
   const target = perDay ? perDay + more : more;
-  return { rows: due.slice(0, Math.max(0, target - done)).sort(walk), due: due.length, done, target, perDay };
+  return { rows: firstOf(due, target - done, (a, b) => b.score - a.score || walk(a, b)).sort(walk), due: due.length, done, target, perDay };
 }
 
 // ── Inventaire guidé ──

@@ -9,7 +9,7 @@ import { stockOf, reservedIndex, reorderList, flowOf } from '../../js/core/queri
 import { weekOf } from '../../js/core/ops-kit.js';
 import {
   openJobs, jobDetail, pastJobs, jobsWaitingFor, kitState, kitMissing, kitList, kitsWith, alternatives,
-  abcClasses, dormantStock, usefulElsewhere, countPlan, gapsToSettle, stockReliability, journalDays, inventoryRows, inventoryScope, COUNT_DAYS, STALE_DAYS,
+  abcClasses, dormantStock, usefulElsewhere, countPlan, firstOf, gapsToSettle, stockReliability, journalDays, inventoryRows, inventoryScope, COUNT_DAYS, STALE_DAYS,
 } from '../../js/core/work.js';
 import { weeklyReport } from '../../js/core/planning.js';
 import { NOW, IDS, EAN, ORG, orgDb, smallDb, ctxFor, expectOpError } from './helpers.js';
@@ -364,6 +364,36 @@ test('plan du jour : jamais comptées et importantes d\'abord, présentées dans
   assert.equal(countPlan(db, IDS.paris, at((COUNT_DAYS.A + 1) * DAY)).rows.some((r) => r.article.ean === zip), true);
   db.meta.settings.countPerDay = 0;
   assert.equal(countPlan(db, IDS.paris, NOW).rows.length, 0, 'comptage désactivé');
+});
+
+test('les premiers d\'une liste : le même résultat, égalités comprises, que trier puis couper', () => {
+  let seed = 7;
+  const random = (n) => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed % n; };
+  for (let k = 0; k < 200; k++) {
+    const list = Array.from({ length: random(60) }, (_, id) => ({ id, rank: random(6) })), n = random(12) - 2;
+    const compare = (a, b) => a.rank - b.rank;
+    assert.deepEqual(firstOf(list, n, compare), [...list].sort(compare).slice(0, Math.max(0, n)), `${list.length} éléments, ${n} demandés`);
+  }
+});
+
+test('plan du jour : les pièces les plus urgentes, puis par emplacement et par nom, même à grande échelle', () => {
+  const db = smallDb();
+  db.meta.settings.countPerDay = 5;
+  const base = db.articles[zip];
+  for (let k = 0; k < 40; k++) {
+    const ean = `29${String(k).padStart(11, '0')}`;
+    db.articles[ean] = { ...base, ean, name: `Pièce ${(k * 7) % 40}`, price: 0 };
+    db.stocks[IDS.paris][ean] = 5 + (k % 3);
+    if (k % 4 === 0) db.counts[IDS.paris] = { ...db.counts[IDS.paris], [ean]: { at: at(-(k + 1) * 9 * DAY).toISOString(), by: 'x', ok: true } };
+  }
+  const every = countPlan(db, IDS.paris, NOW, { more: 1000 });
+  assert.equal(every.rows.length, every.due, 'sans limite : toutes les pièces à vérifier');
+  const five = countPlan(db, IDS.paris, NOW), floor = Math.min(...five.rows.map((r) => r.score));
+  assert.equal(five.rows.length, 5);
+  assert.equal(five.due, every.due);
+  const chosen = new Set(five.rows.map((r) => r.article.ean));
+  assert.ok(every.rows.every((r) => chosen.has(r.article.ean) || r.score <= floor), 'aucune pièce plus urgente n\'est laissée de côté');
+  assert.deepEqual(five.rows.map((r) => r.article.ean), every.rows.filter((r) => chosen.has(r.article.ean)).map((r) => r.article.ean), 'la tournée garde l\'ordre des rayons');
 });
 
 // ── Dormant, partage entre dépôts ──

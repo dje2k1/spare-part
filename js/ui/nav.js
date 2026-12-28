@@ -1,10 +1,10 @@
 // Destinations de l'application, filtrées selon le rôle et le type de dépôt : une seule liste pour le menu « Plus », la
 // recherche et le rail des grands écrans.
-import { db, depot, can, cached } from './state.js';
+import { db, depot, can, cached, countToday } from './state.js';
 import { incomingParcels } from '../core/queries.js';
 import { direct } from './buying.js';
 import { aiReady } from './ai.js';
-import { openJobs, countPlan, gapsToSettle } from '../core/work.js';
+import { openJobs, gapsToSettle } from '../core/work.js';
 import { buildIndex } from '../core/search.js';
 
 const central = () => depot().kind === 'central';
@@ -14,7 +14,7 @@ const always = () => true;
 const ALL = [
   ['Atelier', 'jobs', 'wrench', 'Réparations', () => can('job'), 'dossier client monter prélever', () => openJobs(db(), depot().id).filter((v) => v.late || v.today).length],
   ['Atelier', 'kits', 'layers', 'Fiches de montage', always, 'kit nomenclature assembler composants'],
-  ['Atelier', 'count', 'eye', 'Comptage du jour', () => can('count'), 'compter vérifier tournant stock', () => (db().meta.settings.countPerDay ? countPlan(db(), depot().id).rows.length : 0) + (can('stock.adjust') ? gapsToSettle(db(), depot().id).length : 0)],
+  ['Atelier', 'count', 'eye', 'Comptage du jour', () => can('count'), 'compter vérifier tournant stock', () => (db().meta.settings.countPerDay ? countToday().rows.length : 0) + (can('stock.adjust') ? gapsToSettle(db(), depot().id).length : 0)],
   ['Stock', 'articles', 'box', 'Articles et stock', always, 'catalogue pièce liste'],
   ['Stock', 'scan/in', 'in', 'Entrée de stock', () => can('move'), 'ranger recevoir ajouter'],
   ['Stock', 'scan/out', 'out', 'Sortie de stock', () => can('move'), 'prélever consommer casse'],

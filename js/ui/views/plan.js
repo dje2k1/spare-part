@@ -1,6 +1,6 @@
 // Plan des emplacements : racks → allées × étagères, avec l'état de chaque case (vide, rempli, alerte, épuisé).
 import { html, fmtInt, plural } from '../../lib/text.js';
-import { icon, actions } from '../dom.js';
+import { icon, actions, cssVars } from '../dom.js';
 import { db, depot, can } from '../state.js';
 import { planModel, articlesAt, locCode, levelOf, stockStatus, depotPlaces } from '../../core/queries.js';
 import { pageHead, kpi, emptyState, articleRow } from '../components.js';
@@ -24,7 +24,7 @@ function render() {
         <div class="kpis kpis--3">${kpi({ label: 'Emplacements', value: fmtInt(m.total) })}${kpi({ label: 'Occupés', value: `${fmtInt(m.occupied)}`, sub: `${rate} %` })}${kpi({ label: 'Avec alerte', value: fmtInt(m.alerts), tone: m.alerts ? 'amber' : 'green' })}</div>
         <ul class="legend pad" aria-label="Légende">${['ok', 'alert', 'zero', 'empty'].map((s) => html`<li><i class="legend__dot legend__dot--${s}"></i>${STATE_LABEL[s]}</li>`)}</ul>
         <div class="racks">${m.racks.map((rack) => html`
-          <section class="rack ${rack.columns.length > HALF ? 'rack--long' : ''}" aria-label="Rack ${rack.name}">
+          <section class="rack ${rack.columns.length > HALF ? 'rack--long' : ''}" style="${cssVars({ rows: rack.rows.length })}" aria-label="Rack ${rack.name}">
             <header class="rack__head"><h3>Rack ${rack.name}</h3><span class="muted">${plural(rack.occupied, 'case')} occupée${rack.occupied > 1 ? 's' : ''} sur ${rack.total}</span></header>
             <div class="rack__scroll"><div class="rack__grid" role="table">
               <div class="rack__row rack__row--head" role="row"><span class="rack__aisle"></span>${rack.columns.map((c) => html`<span class="rack__colhead" role="columnheader">${c}</span>`)}</div>

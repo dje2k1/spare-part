@@ -85,3 +85,10 @@ export function orgDb(now = NOW) {
   IDS.karim = ORG.karim; IDS.lea = ORG.lea;
   return db;
 }
+
+/** Durée (ms) du plus rapide de trois passages : le code, sans la charge du moment (les fichiers de test tournent ensemble). */
+export function fastest(fn) {
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) { const t = performance.now(); fn(); best = Math.min(best, performance.now() - t); }
+  return best;
+}

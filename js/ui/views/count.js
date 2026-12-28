@@ -3,7 +3,7 @@
 // tranche ici même. Le stock reste fiable sans jamais fermer l'atelier pour un inventaire.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
+import { db, depot, can, run, cached, countToday } from '../state.js';
 import { countPlan, gapsToSettle, stockReliability, COUNT_DAYS } from '../../core/work.js';
 import { settleCount } from '../../core/ops-work.js';
 import { locCode } from '../../core/queries.js';
@@ -18,9 +18,9 @@ import { toast } from '../toast.js';
 const N = { more: 0, later: [], depotId: null };
 let stopWedge = null;
 
-const plan = () => cached(`count:${N.more}`, () => countPlan(db(), depot().id, new Date(), { more: N.more }));
+const plan = () => (N.more ? cached(`count:${N.more}`, () => countPlan(db(), depot().id, new Date(), { more: N.more })) : countToday());
 /** Cette pièce fait-elle partie de celles à vérifier aujourd'hui ? */
-export const dueForCount = (ean) => cached('count:0', () => countPlan(db(), depot().id)).rows.some((r) => r.article.ean === ean);
+export const dueForCount = (ean) => countToday().rows.some((r) => r.article.ean === ean);
 /** Pièces du jour ; celles qu'on a passées attendent la fin de la tournée. */
 function queue() {
   const { rows } = plan();

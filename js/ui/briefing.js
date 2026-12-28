@@ -3,7 +3,7 @@
 // pour toute l'organisation (Administration → Réglages) ; rouvrable depuis l'accueil.
 import { html, fmtInt, fmtLongDate, localDay, plural } from '../lib/text.js';
 import { icon, actions } from './dom.js';
-import { state, db, depot, storage, cached } from './state.js';
+import { state, db, depot, storage, cached, toOrder, countToday } from './state.js';
 import { briefing } from '../core/planning.js';
 import { KEYS } from '../core/config.js';
 import { openSheet, closeSheet } from './dialogs.js';
@@ -26,7 +26,7 @@ function started() {
   return inv ? [{ to: 'inventory', icon: 'clipboard', tone: 'gold', title: 'Inventaire en cours', text: `${plural(inv.done, 'pièce comptée', 'pièces comptées')} sur ${fmtInt(inv.total)}` }] : [];
 }
 /** Ce qui demande une action aujourd'hui, pour la personne connectée et son dépôt. */
-export const todo = () => [...started(), ...cached('todo', () => briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date(), local: !state.serverMode }))];
+export const todo = () => [...started(), ...cached('todo', () => briefing(db(), { depotId: depot().id, role: state.session.user.role, now: new Date(), local: !state.serverMode, toOrder, toCount: countToday }))];
 
 export function openBriefing() {
   const key = seenKey(); // capturée maintenant : la feuille peut se fermer après la fin de la session (verrouillage)
