@@ -3,7 +3,7 @@
 import { html, fmtInt, fmtEur, fmtDate, fmtDay, localDay, natCompare, plural } from '../../lib/text.js';
 import { lineChart, columnChart } from '../../lib/charts.js';
 import { icon, actions, cssVars } from '../dom.js';
-import { db, depot, can, cached } from '../state.js';
+import { db, depot, can, cached, screenState } from '../state.js';
 import { kpis, evolution, flow, topArticles, operatorStats, depotComparison, levelOf } from '../../core/queries.js';
 import { periodFlow, jobStats, abcSummary, busyHours } from '../../core/insight.js';
 import { dormantStock, stockReliability } from '../../core/work.js';
@@ -18,7 +18,7 @@ import { switchDepot, updateChrome } from '../session.js';
 import { isWide } from '../wide.js';
 import { refresh, navigate } from '../router.js';
 
-const D = { days: 30, figures: new Set(), limit: PAGE }; // `figures` : cartes affichées en tableau ; `limit` : lignes de la classe ouverte
+const D = screenState(() => ({ days: 30, figures: new Set(), limit: PAGE })); // `figures` : cartes affichées en tableau ; `limit` : lignes de la classe ouverte
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 const SOON = 14; // ruptures annoncées à deux semaines
 const CLASSES = { A: 'Les plus consommées', B: 'Courantes', C: 'Occasionnelles', D: 'Sans sortie depuis six mois' };

@@ -3,7 +3,7 @@
 import { html, fmtInt, fold, plural, clamp } from '../../lib/text.js';
 import { series, countFrom } from '../../lib/series.js';
 import { icon, actions, val } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
+import { db, depot, can, run, cached, screenState } from '../state.js';
 import { saveLocation, saveLocations, dropLocations, deleteLocation } from '../../core/ops.js';
 import { placeStats, locCode } from '../../core/queries.js';
 import { LIMITS } from '../../core/config.js';
@@ -19,7 +19,7 @@ import { openPlace } from './plan.js';
 
 /** Niveaux d'un emplacement : [clé, libellé, exemple]. */
 const LEVELS = [['rack', 'Rack', 'R1'], ['allee', 'Allée', 'A1'], ['etagere', 'Étagère', 'E1'], ['case', 'Case', 'C1']];
-const P = { q: '', filter: 'all', limit: PAGE, depotId: null };
+const P = screenState(() => ({ q: '', filter: 'all', limit: PAGE, depotId: null }));
 let S = null; // série en préparation : [{ first, count }] par niveau
 
 const places = () => cached('places', () => placeStats(db(), depot().id));
@@ -128,7 +128,7 @@ export function initPlaces() {
       const { loc, refs } = places().find((p) => p.loc.id === el.dataset.id);
       if (refs && !(await confirmDialog({ title: `Supprimer ${locCode(loc)} ?`, message: `${plural(refs, 'pièce rangée ici perd', 'pièces rangées ici perdent')} cet emplacement.`, confirmLabel: 'Supprimer', danger: true }))) return;
       run(deleteLocation, { id: loc.id });
-      await closeSheet();
+      await closeSheet({ drop: true });
       if (refs) toast('Emplacement supprimé.');
       else doneWithUndo(`Emplacement ${locCode(loc)} supprimé.`, () => run(saveLocation, { ...loc, id: undefined }), { after: 'Emplacement rétabli.' });
     },

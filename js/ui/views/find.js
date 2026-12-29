@@ -5,7 +5,7 @@ import { html, fmtInt, plural } from '../../lib/text.js';
 import { icon, actions, $, $$, val } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { PAGE, moreButton } from '../more.js';
-import { db, depot, can, cached } from '../state.js';
+import { db, depot, can, cached, screenState } from '../state.js';
 import { searchIndex, parseCommand, asCode } from '../../core/search.js';
 import { searchArticles, restIndex, pieceRow } from '../../core/find.js';
 import { resolveEan, articlesAt, articleLocations, locCode } from '../../core/queries.js';
@@ -28,7 +28,7 @@ import { statusPill as orderPill } from './orders.js';
 import { jobPill } from './jobs.js';
 import { aiReady, photoRow } from '../ai.js';
 
-const F = { q: '', scope: 'all', limit: PAGE, done: new Set() };
+const F = screenState(() => ({ q: '', scope: 'all', limit: PAGE, done: new Set() }));
 let timer = null;
 let stopWedge = null;
 

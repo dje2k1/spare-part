@@ -3,7 +3,7 @@
 // valider ; à la fin, où ranger chaque pièce.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run } from '../state.js';
+import { db, depot, can, run, screenState } from '../state.js';
 import { articleLocations, locCode } from '../../core/queries.js';
 import { orderLabel, atelierOrders } from '../../core/planning.js';
 import { receiveOrder, receivePurchase } from '../../core/ops-orders.js';
@@ -16,7 +16,7 @@ import { listenWedge } from '../codebar.js';
 import { openCheck, closeCheck, forgetCheck, checkStatus, checkView, checkCode } from '../checklist.js';
 import { presetLabels } from './labels.js';
 
-const R = { id: null, done: null }; // `done` : livraison qui vient d'être rangée au stock { units, gaps, rest, lines }
+const R = screenState(() => ({ id: null, done: null })); // `done` : livraison qui vient d'être rangée au stock { units, gaps, rest, lines }
 let stopWedge = null;
 const walk = new Intl.Collator('fr', { numeric: true });
 

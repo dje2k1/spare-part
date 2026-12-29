@@ -218,7 +218,7 @@ autres lors de la passe 6. Le déploiement durci a été monté pour de vrai (im
 
 Refonte de l'application entière : nouveau modèle de données (réparations, fiches de montage, équivalences, comptages),
 tous les écrans refaits, moteur d'affichage et stockage réécrits. Chaque défaut ci-dessous a été cherché dans le code de la
-version 3.3 et y était bien ; V1 et V9 ont en plus été reproduits en faisant tourner cette version.
+version 3.3 et y était bien ; V1, V9 et V13 à V17 ont en plus été reproduits en faisant tourner cette version.
 
 ### Défauts de la version 3.3 corrigés
 
@@ -236,6 +236,11 @@ version 3.3 et y était bien ; V1 et V9 ont en plus été reproduits en faisant 
 | V10 | L'inactivité n'était contrôlée que par une minuterie, suspendue quand l'appareil dort | Un appui assez rapide au réveil évitait le verrouillage | contrôle au premier appui |
 | V11 | « Oublier cet appareil » laissait le brouillon d'inventaire, les préférences et la clé d'analyse | Traces d'une personne sur un appareil rendu | tout est effacé |
 | V12 | Un fichier lâché sur l'application la remplaçait ; au clavier, rien ne montrait qu'un bouton de fichier était actif | Saisie en cours perdue ; écran inutilisable au clavier | fichier accepté là où il convient, ignoré ailleurs ; anneau de focus |
+| V13 | Les messages s'affichaient derrière l'écran de connexion | Sauvegarde restaurée ou refusée, démonstration chargée : rien ne le disait | messages au-dessus de tout, en haut de cet écran ; effacés à la fin de la session |
+| V14 | Fermer une fiche, ou changer d'onglet, effaçait sans rien dire ce qu'on venait d'y écrire | Prix, photo ou nouvelle pièce à ressaisir | « Saisie non enregistrée · Reprendre » ; d'un onglet à l'autre, la saisie reste |
+| V15 | Un seul brouillon d'inventaire par appareil | Sur une tablette partagée, commencer un inventaire effaçait celui d'une autre personne | un brouillon par personne |
+| V16 | La connexion menait toujours à l'accueil | Les raccourcis de l'icône (« Sortie de stock »…) et les liens restaient sans effet ; après un verrouillage, il fallait retrouver son écran | l'écran demandé s'ouvre ; la même personne retrouve le sien pendant deux heures, avec la fiche qu'elle remplissait si la session n'a été que verrouillée |
+| V17 | Filtres, sélections et brouillons d'écran restaient en place pour la personne suivante | Un catalogue encore filtré paraissait incomplet | chaque écran repart de zéro pour une autre personne |
 
 ### Fluidité mesurée
 
@@ -295,7 +300,12 @@ version 4.0 refusera une base faite par une version plus récente. Retour en arr
 
 * Tests contrôlés en remettant le défaut : les 14 tests de sécurité de la passe 5, la recherche, la reconnaissance par photo,
   Face ID, les fichiers glissés ou collés, l'ordre des quantités saisies au scan, la mise à jour à la première visite, la
-  copie locale du mode serveur, la conversion et le refus d'une base d'une autre version.
+  copie locale du mode serveur, la conversion et le refus d'une base d'une autre version, la reprise d'une saisie et de
+  l'écran quitté.
+* Suite de navigateur rejouée à huit dates : les sept jours de la semaine, à l'aube, en soirée, juste après minuit, la nuit
+  du 1er janvier, en heure d'été, trois jours avant un 29 février. Ce qui échouait venait des tests ou de la démonstration,
+  incomplète certains jours ; corrigé, puis rejoué aux dates concernées.
+* Chaque message affiché pendant les tests de navigateur est contrôlé : visible, au-dessus de tout le reste.
 * Mise en page contrôlée sur tous les écrans, de 320 à 1 920 px, pour un atelier et pour un entrepôt ; accessibilité
   axe-core en clair et en sombre.
 * ⚠️ Non vérifié sur matériel réel : Face ID et empreinte (authentificateur virtuel de Chromium), Safari sur iPhone, douchettes,

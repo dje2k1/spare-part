@@ -77,6 +77,19 @@ export function cached(name, fn) {
 export const toOrder = () => cached('to-order', () => reorderList(db(), depot().id, { withDraft: true }));
 export const countToday = () => cached('count:0', () => countPlan(db(), depot().id));
 
+// ── Écrans : ce que chacun y a choisi ──
+const screens = [];
+/**
+ * État d'un écran : filtres, onglet, sélection, brouillon. Il reste d'une visite à l'autre, mais pas d'une personne à l'autre.
+ * @template T @param {() => T} blank @returns {T}
+ */
+export function screenState(blank) {
+  const s = blank();
+  screens.push(() => Object.assign(s, blank()));
+  return s;
+}
+export const resetScreens = () => { for (const reset of screens) reset(); };
+
 // ── Préférences d'appareil (thème, son, dernier dépôt…) ──
 const readPrefs = () => { try { return JSON.parse(storage.getItem(KEYS.prefs)) || {}; } catch { return {}; } };
 const DEVICE_PREFS = ['theme', 'sound', 'printer', 'scanMode', 'scanLot', 'export']; // réglages de l'appareil, pas des personnes

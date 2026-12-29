@@ -4,7 +4,7 @@
 import { html, fmtInt, plural } from '../../lib/text.js';
 import { readTable, parseTable } from '../../lib/tabular.js';
 import { icon, actions, $ } from '../dom.js';
-import { db, depot, can, run, preview, prefs, store, state } from '../state.js';
+import { db, depot, can, run, preview, prefs, store, state, screenState } from '../state.js';
 import { importCatalogueOp } from '../../core/registry.js';
 import { COLUMNS, guessColumns, rowsFor, catalogueColumns } from '../../core/ops-import.js';
 import { locCode } from '../../core/queries.js';
@@ -20,7 +20,7 @@ import { toast } from '../toast.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const EMPTY = { name: '', file: null, table: null, roles: null, depotId: '', stock: true, places: true, codes: false, suppliers: true, pasting: false, done: null };
-const I = { ...EMPTY };
+const I = screenState(() => ({ ...EMPTY }));
 const LABEL = Object.fromEntries(COLUMNS.map(([role, label]) => [role, label]));
 
 // ── Importer ──
@@ -82,6 +82,7 @@ function workbench() {
   const extra = I.table.columns.filter((c, i) => !Object.values(I.roles).includes(i)).length;
   const ready = r.created + r.updated + r.stockSet + r.placed > 0;
   const inside = depot().name;
+  const also = [r.unchanged && `${plural(r.unchanged, 'pièce')} déjà à jour`, r.stockSet && plural(r.stockSet, 'quantité'), r.placed && plural(r.placed, 'rangement'), r.newPlaces && plural(r.newPlaces, 'nouvel emplacement', 'nouveaux emplacements')].filter(Boolean);
   return html`<div class="pad stack">
     <section class="card filecard"><span class="disc">${icon('file')}</span><span class="grow"><strong>${I.name}</strong><span class="muted block">${plural(I.table.rows.length, 'ligne')}</span></span>
       ${filePick({ ...PICK, cls: 'btn btn--secondary btn--sm', label: 'Changer' })}
@@ -92,7 +93,7 @@ function workbench() {
         <div class="kpi"><span class="kpi__value num kpi__value--${r.created ? 'green' : ''}" data-flap>${fmtInt(r.created)}</span><span class="kpi__label">À créer</span></div>
         <div class="kpi"><span class="kpi__value num" data-flap>${fmtInt(r.updated)}</span><span class="kpi__label">À modifier</span></div>
         <div class="kpi"><span class="kpi__value num kpi__value--${r.skipped.length ? 'red' : ''}" data-flap>${fmtInt(r.skipped.length)}</span><span class="kpi__label">Laissées de côté</span></div></div>
-      <p class="muted import__also">${[r.unchanged && `${plural(r.unchanged, 'pièce')} déjà à jour`, r.stockSet && plural(r.stockSet, 'quantité'), r.placed && plural(r.placed, 'rangement'), r.newPlaces && plural(r.newPlaces, 'nouvel emplacement', 'nouveaux emplacements')].filter(Boolean).join(' · ')}</p>
+      <p class="muted import__also">${also.map((x, i) => html`${i ? ' · ' : ''}<span class="nowrap">${x}</span>`)}</p>
       ${r.skipped.length ? html`<details class="explain"><summary>${icon('alert', 'i--sm')}Pourquoi ${r.skipped.length > 1 ? 'ces lignes sont laissées' : 'cette ligne est laissée'} de côté</summary>
         <ul class="plain-list plain-list--tight">${r.skipped.slice(0, 50).map((s) => html`<li data-key="${s.line}"><span class="num">Ligne ${s.line}</span><span class="muted">${s.reason}</span></li>`)}${r.skipped.length > 50 ? html`<li class="muted" data-key="more">… et ${fmtInt(r.skipped.length - 50)} autres</li>` : ''}</ul></details>` : ''}</section>
     ${I.roles.stock >= 0 || I.roles.place >= 0 || r.codeless || r.coded.length || r.newSuppliers.length ? html`<section class="card">

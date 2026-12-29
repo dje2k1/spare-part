@@ -29,6 +29,10 @@ function reflow(host, change) {
 }
 
 const keyed = new Map(); // clé → fermeture du message affiché
+const shown = new Set(); // fermetures de tous les messages affichés
+
+/** Fin de session : les messages d'une personne, et leur « Annuler », ne restent pas pour la suivante. */
+export const clearToasts = () => { for (const close of [...shown]) close(); };
 
 /** Referme le message affiché sous cette clé. */
 export const dismissToast = (key) => keyed.get(key)?.();
@@ -59,11 +63,12 @@ export function toast(message, { tone = 'info', ms, key = '', action } = {}) {
     clearTimeout(timer);
     if (gone) return;
     gone = true;
+    shown.delete(close);
     if (keyed.get(key) === close) keyed.delete(key);
     const remove = () => reflow(host, () => el.remove());
     const from = el.style.transform || 'none';
     if (stub) animate(stub, [{ transform: 'none' }, { transform: 'translate(10px, 16px) rotate(9deg)' }], { ms: 200, fill: 'forwards' });
-    const out = stub ? animate(el, [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { ms: 200, fill: 'forwards' }) : animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : 'translateY(10px)', opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
+    const out = stub ? animate(el, [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { ms: 200, fill: 'forwards' }) : animate(el, [{ transform: from, opacity: 1 }, { transform: dx ? `translateX(${Math.sign(dx) * 120}%)` : `translateY(${host.getBoundingClientRect().top < innerHeight / 2 ? -10 : 10}px)`, opacity: 0 }], { ms: dx ? 180 : 140, fill: 'forwards' });
     if (out) out.finished.then(remove, remove); else remove();
   };
   if (action) {
@@ -72,6 +77,7 @@ export function toast(message, { tone = 'info', ms, key = '', action } = {}) {
     b.addEventListener('click', () => { close(0, b); action.run(); });
     el.append(b);
   }
+  shown.add(close);
   const last = keyed.get(key);
   if (key) keyed.set(key, close);
   last?.();

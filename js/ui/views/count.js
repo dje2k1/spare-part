@@ -3,7 +3,7 @@
 // tranche ici même. Le stock reste fiable sans jamais fermer l'atelier pour un inventaire.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, cached, countToday } from '../state.js';
+import { db, depot, can, run, cached, countToday, screenState } from '../state.js';
 import { countPlan, gapsToSettle, stockReliability, COUNT_DAYS } from '../../core/work.js';
 import { settleCount } from '../../core/ops-work.js';
 import { locCode } from '../../core/queries.js';
@@ -15,7 +15,7 @@ import { refresh } from '../router.js';
 import { feedback } from '../feedback.js';
 import { toast } from '../toast.js';
 
-const N = { more: 0, later: [], depotId: null };
+const N = screenState(() => ({ more: 0, later: [], depotId: null }));
 let stopWedge = null;
 
 const plan = () => (N.more ? cached(`count:${N.more}`, () => countPlan(db(), depot().id, new Date(), { more: N.more })) : countToday());

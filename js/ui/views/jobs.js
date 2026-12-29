@@ -4,7 +4,7 @@
 import { html, fmtInt, fmtEur, fmtDate, fmtDateTime, localDay, plural, toInt } from '../../lib/text.js';
 import { icon, actions, val } from '../dom.js';
 import { PAGE, moreButton } from '../more.js';
-import { state, db, depot, can, run, cached } from '../state.js';
+import { state, db, depot, can, run, cached, screenState } from '../state.js';
 import { openJobs, jobDetail, pastJobs, jobName } from '../../core/work.js';
 import { saveJob, takeForJob, returnFromJob, closeJob, cancelJob, reopenJob } from '../../core/ops-work.js';
 import { stockOf, incomingQty, locCode } from '../../core/queries.js';
@@ -20,7 +20,7 @@ import { navigate, refresh, route } from '../router.js';
 import { feedback } from '../feedback.js';
 import { toast } from '../toast.js';
 
-const R = { tab: 'open', limit: PAGE };
+const R = screenState(() => ({ tab: 'open', limit: PAGE }));
 let stopWedge = null;
 
 /** Réparations en cours du dépôt, la plus pressée d'abord (une seule lecture par état de la base). */

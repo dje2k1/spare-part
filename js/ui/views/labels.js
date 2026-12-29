@@ -4,7 +4,7 @@
 import { html, fmtInt, plural, localDay } from '../../lib/text.js';
 import { LABEL_FORMATS, PRINTER_TYPES, normalizePrinter, toZpl } from '../../lib/labels.js';
 import { icon, actions, val, download } from '../dom.js';
-import { db, depot, can, prefs } from '../state.js';
+import { db, depot, can, prefs, screenState } from '../state.js';
 import { articleLocations, depotPlaces, locCode, reorderList, resolveEan } from '../../core/queries.js';
 import { pageHead, segmented, emptyState, miniQty } from '../components.js';
 import { picker, resetPicker } from '../picker.js';
@@ -15,7 +15,7 @@ import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { listenWedge } from '../codebar.js';
 
-const L = { tab: 'articles', picks: new Map(), rack: '', skip: 0 };
+const L = screenState(() => ({ tab: 'articles', picks: new Map(), rack: '', skip: 0 }));
 let stopWedge = null;
 
 export const printerLabel = () => {

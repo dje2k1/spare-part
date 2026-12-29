@@ -3,7 +3,7 @@
 // avec reliquat automatique, puis la commande suivante.
 import { html, fmtInt, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { state, db, can, run } from '../state.js';
+import { state, db, can, run, screenState } from '../state.js';
 import { locCode } from '../../core/queries.js';
 import { pickList, orderLabel, centralQueue } from '../../core/planning.js';
 import { claimOrder, releaseOrder, shipOrder, cancelOrder } from '../../core/ops-orders.js';
@@ -15,7 +15,7 @@ import { feedback } from '../feedback.js';
 import { listenWedge } from '../codebar.js';
 import { openCheck, closeCheck, forgetCheck, checkStatus, checkView, checkCode } from '../checklist.js';
 
-const P = { id: null, backorder: true, gone: null }; // `gone` : commande qui vient de partir
+const P = screenState(() => ({ id: null, backorder: true, gone: null })); // `gone` : commande qui vient de partir
 let stopWedge = null;
 
 const order = () => db().orders[P.id];

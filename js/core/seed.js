@@ -109,7 +109,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   const rnd = prng(20260101);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const start = new Date(now.getTime() - SIM_DAYS * DAY);
+  // Jours simulés de 24 h pile, comptés depuis midi aujourd'hui : la même situation à toute heure d'une même journée, à
+  // l'aube comme à minuit, changement d'heure ou non
+  const start = new Date(new Date(now).setHours(12, 0, 0, 0) - SIM_DAYS * DAY);
   const db = emptyDb(start);
   db.meta.demo = true;
 
@@ -167,9 +169,8 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   // Horloge de simulation strictement croissante : l'ordre des dates = l'ordre d'exécution (historique cohérent).
   let clock = start.getTime();
   const openDay = (day) => {
-    const d = new Date(start.getTime() + day * DAY);
-    d.setHours(7, 0, 0, 0);
-    clock = Math.max(clock, day === SIM_DAYS ? Math.min(d.getTime(), now.getTime() - 4 * 3600_000) : d.getTime());
+    const opening = start.getTime() + day * DAY - 5 * 3600_000; // 7 h
+    clock = Math.max(clock, day === SIM_DAYS ? Math.min(opening, now.getTime() - 4 * 3600_000) : opening);
   };
   const tick = (day) => {
     clock += (day === SIM_DAYS ? int(1, 3) : int(2, 9)) * 60_000 + int(0, 59) * 1000;
@@ -270,9 +271,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
         if (draft?.orderId) tryOp(() => submitOrder(db, c, { id: draft.orderId }));
       }
     }
-    // 6. Commandes fournisseurs de l'entrepôt (le lundi)
+    // 6. Commandes fournisseurs de l'entrepôt (le lundi ; un mardi de démonstration, il en reste une à passer)
     if (dow === 1 && !last) {
-      for (const g of purchaseSuggestions(db, central.id)) {
+      for (const g of purchaseSuggestions(db, central.id).slice(day === SIM_DAYS - 1 ? 1 : 0)) {
         if (!g.supplier) continue;
         const c = ctxFor(karim, central, tick(day));
         const r = tryOp(() => savePurchaseDraft(db, c, { supplierId: g.supplier.id, lines: g.rows.map((x) => ({ ean: x.article.ean, qty: x.suggested })) }));
@@ -299,9 +300,15 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       tryOp(() => createParcel(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { toDepotId: depots.paris.id, lines: most.map((a, i) => ({ ean: a.ean, qty: [8, 4, 6][i] })) }));
     }
     // Aujourd'hui : une production annulée laisse à Paris plus que son maximum de pièces qui manquent à Nice
-    // (sauf la chaîne : la série « VITRINE-12 » doit l'attendre)
+    // (sauf la chaîne : la série « VITRINE-12 » doit l'attendre). Il lui en manque toujours une : au besoin, une production la vide.
     if (last) {
-      for (const r of reorderList(db, depots.nice.id, { withDraft: true }).filter((x) => x.article.ref !== 'BND-CD-110').slice(0, 3)) {
+      const lacking = () => reorderList(db, depots.nice.id, { withDraft: true }).filter((x) => x.article.ref !== 'BND-CD-110');
+      for (const a of arts) {
+        if (lacking().length) break;
+        const left = stockOf(db, depots.nice.id, a.ean);
+        if (left > 1) tryOp(() => moveStock(db, ctxFor(users['Pierre Blanc'], depots.nice, tick(day)), { type: 'out', ean: a.ean, qty: left - 1, reason: 'Production' }));
+      }
+      for (const r of lacking().slice(0, 3)) {
         const { max } = levelOf(db, depots.paris.id, r.article);
         const over = max + 2 * r.article.pack - stockOf(db, depots.paris.id, r.article.ean);
         if (over > 0) tryOp(() => moveStock(db, ctxFor(users['Julie Laurent'], depots.paris, tick(day)), { type: 'in', ean: r.article.ean, qty: over, reason: 'Retour atelier' }));

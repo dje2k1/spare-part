@@ -3,7 +3,7 @@
 // Fournisseurs : contact, délai annoncé et délai constaté.
 import { html, fmtInt, fmtEur, fmtDateTime, fmtDayMonth, fmtLongDate, fmtRelative, localDay, plural, toMoney, clamp } from '../../lib/text.js';
 import { icon, actions, val, reportError } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
+import { db, depot, can, run, cached, screenState } from '../state.js';
 import { purchaseOverview, purchaseSuggestions, purchaseDraft, dueDate, elapsed, supplierLeadDays, orderLabel, orderUnits } from '../../core/planning.js';
 import { setPurchaseLines, savePurchaseDraft, deletePurchaseDraft, sendPurchase, recallPurchase, closePurchase, assignSupplier, saveSupplier, deleteSupplier } from '../../core/ops-orders.js';
 import { pageHead, chips, emptyState, avatar, thumb, miniQty, voie, ligne } from '../components.js';
@@ -22,7 +22,7 @@ import { hueClass } from '../look.js';
 import { statusPill } from './orders.js';
 
 const FEW = 5; // lignes montrées avant « Voir les N autres »
-const PU = { tab: null, depotId: null, limit: PAGE, open: new Set(), off: new Set() }; // `open` : listes dépliées ; `off` : pièces décochées
+const PU = screenState(() => ({ tab: null, depotId: null, limit: PAGE, open: new Set(), off: new Set() })); // `open` : listes dépliées ; `off` : pièces décochées
 let stopWedge = null;
 const DAY = 86_400_000;
 
@@ -359,7 +359,7 @@ export function initPurchases() {
       const n = Object.values(db().articles).filter((a) => a.supplierId === el.dataset.id).length;
       if (!(await confirmDialog({ title: `Supprimer ${db().suppliers[el.dataset.id].name} ?`, message: n ? `${plural(n, 'pièce')} n'${n > 1 ? 'auront' : 'aura'} plus de fournisseur.` : 'Ses anciennes commandes restent dans l\'historique.', confirmLabel: 'Supprimer', danger: true }))) return;
       try { run(deleteSupplier, { id: el.dataset.id }); } catch (e) { reportError(e); return; }
-      await closeSheet();
+      await closeSheet({ drop: true });
     },
   });
 }

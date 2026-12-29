@@ -390,8 +390,8 @@ export function makeBackup(db, now = new Date()) {
 export function parseBackup(text, now = new Date(), { limits = LIMITS, maxBytes = LIMITS.backupBytes } = {}) {
   if (typeof text !== 'string' || text.length > maxBytes) throw new Error('Fichier trop volumineux ou illisible');
   let json;
-  try { json = JSON.parse(text); } catch { throw new Error('Ce fichier n\'est pas une sauvegarde valide (JSON illisible)'); }
-  if (json?.app !== 'mode-stock' || !isObj(json.data)) throw new Error('Ce fichier n\'est pas une sauvegarde MODE Stock');
+  try { json = JSON.parse(text); } catch { throw new Error('Ce fichier n\'est pas une sauvegarde valide (JSON illisible).'); }
+  if (json?.app !== 'mode-stock' || !isObj(json.data)) throw new Error('Ce fichier n\'est pas une sauvegarde MODE Stock.');
   if (!Number.isInteger(json.schema) || json.schema > DB_VERSION) throw new Error('Sauvegarde créée par une version plus récente de l\'application');
   const { db, notes } = normalizeDb(json.data, now, { limits });
   if (!Object.keys(db.depots).length) throw new Error('La sauvegarde ne contient aucun dépôt');

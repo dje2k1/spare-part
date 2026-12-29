@@ -5,7 +5,7 @@
 import { html, fmtInt, plural } from '../../lib/text.js';
 import { $, icon, actions } from '../dom.js';
 import { PAGE, moreButton } from '../more.js';
-import { db, depot, run, cached } from '../state.js';
+import { db, depot, run, cached, screenState } from '../state.js';
 import { levelProposals, measuredLeadDays } from '../../core/planning.js';
 import { setLevels } from '../../core/ops-orders.js';
 import { pageHead, segmented, emptyState } from '../components.js';
@@ -13,7 +13,7 @@ import { doneWithUndo } from '../quick.js';
 import { direct } from '../buying.js';
 import { refresh } from '../router.js';
 
-const V = { filter: 'changed', q: '', picks: new Map(), depotId: null, limit: PAGE }; // `picks` : cases touchées (sinon : cochée si le seuil change)
+const V = screenState(() => ({ filter: 'changed', q: '', picks: new Map(), depotId: null, limit: PAGE })); // `picks` : cases touchées (sinon : cochée si le seuil change)
 const CONF = { high: ['pill--ok', 'Fiable'], medium: ['pill--info', 'Correct'], low: ['pill--low', 'Peu de données'] };
 const fmtRate = (r) => (r >= 10 ? fmtInt(Math.round(r)) : r.toLocaleString('fr-FR', { maximumFractionDigits: 1 }));
 const fmtDays = (d) => (Number.isFinite(d) ? `${fmtInt(Math.floor(d))} j` : '—');

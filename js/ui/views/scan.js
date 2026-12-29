@@ -7,7 +7,7 @@ import { html, fmtInt, toInt, fmtRelative, plural } from '../../lib/text.js';
 import { isCode, hasValidCheck, nextInternalEan } from '../../lib/ean.js';
 import { parseLocationPayload } from '../../lib/qr.js';
 import { icon, actions, $, val } from '../dom.js';
-import { db, depot, can, run, prefs } from '../state.js';
+import { db, depot, can, run, prefs, screenState } from '../state.js';
 import { moveStock, createTransfer, undoMovement, cancelTransfer, createParcel, settleParcel } from '../../core/ops.js';
 import { moveBatch, takeForJob } from '../../core/ops-work.js';
 import { stockOf, articleLocations, locCode, families, depotLocationCodes, levelOf, stockStatus, resolveEan } from '../../core/queries.js';
@@ -38,7 +38,7 @@ const GLANCE = 20;
 
 const blank = () => ({ ean: null, qty: 1, reason: '', jobId: '', loc: '', draft: { name: '', family: '', threshold: '' } });
 // `done` : opérations de la session (récapitulatif, annulation après la disparition du message)
-const S = { mode: 'out', ...blank(), toDepotId: '', done: [], q: '', cam: 'idle', camError: '', torch: false, check: null, last: '', focus: '' };
+const S = screenState(() => ({ mode: 'out', ...blank(), toDepotId: '', done: [], q: '', cam: 'idle', camError: '', torch: false, check: null, last: '', focus: '' }));
 let scanner = null;
 let stopWedge = null;
 let searchTimer = null;

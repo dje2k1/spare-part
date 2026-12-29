@@ -12,6 +12,20 @@ export async function demoJson() {
   return cachedDemo;
 }
 
+/** Dans la page : un message affiché doit être visible et sous le doigt, jamais recouvert ni inerte. Sinon, erreur de console. */
+function watchToasts() {
+  addEventListener('DOMContentLoaded', () => {
+    const host = document.getElementById('toasts');
+    if (!host) return;
+    const check = (el) => {
+      if (!el.isConnected || el.getAnimations().some((a) => a.playState === 'running')) return;
+      const r = el.getBoundingClientRect(), over = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (!el.contains(over)) console.error(`Message recouvert par ${over ? `${over.tagName}.${over.className}` : 'rien (hors écran ou inerte)'} : ${el.textContent}`);
+    };
+    new MutationObserver((changes) => { for (const el of changes.flatMap((c) => [...c.addedNodes])) setTimeout(check, 400, el); }).observe(host, { childList: true });
+  });
+}
+
 export const test = base.extend({
   /** Réponses HTTP ≥ 400 attendues (ex. API simulée renvoyant 401) : liste d'expressions régulières d'URL. */
   expectedHttpErrors: [[], { option: true }],
@@ -27,6 +41,7 @@ export const test = base.extend({
       if (/^Failed to load resource/.test(t)) return; // déjà signalé (ou attendu) via l'écouteur « response »
       problems.push(`console.error: ${t}`);
     });
+    await page.addInitScript(watchToasts);
     await use(page);
     const appErrors = await page.evaluate(() => window.__errors ?? []).catch(() => []);
     expect([...problems, ...appErrors.map((e) => `__errors: ${e}`)], 'erreurs JS / CSP pendant le test').toEqual([]);
@@ -40,7 +55,7 @@ export async function seedDemo(page, mutate) {
   if (mutate) { const d = JSON.parse(json); mutate(d); json = JSON.stringify(d); }
   // Une seule fois par onglet : un effacement volontaire (ou une restauration) ne doit pas être « réparé » par le test.
   await page.addInitScript(([key, value]) => {
-    if (sessionStorage.getItem('__seeded')) return;
+    if (location.protocol === 'about:' || sessionStorage.getItem('__seeded')) return; // page vide : l'application est refermée
     sessionStorage.setItem('__seeded', '1');
     if (!localStorage.getItem(key)) localStorage.setItem(key, value);
   }, [KEYS.db, json]);

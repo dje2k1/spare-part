@@ -2,7 +2,7 @@
 // leur fichier : admin-places.js, admin-catalogue.js, admin-data.js.
 import { html, fmtInt, fmtRelative, fold, plural } from '../../lib/text.js';
 import { icon, actions, val } from '../dom.js';
-import { db, depot, can, run, state, cached } from '../state.js';
+import { db, depot, can, run, state, cached, screenState } from '../state.js';
 import { saveUser, deleteUser, saveDepot, deleteDepot } from '../../core/ops.js';
 import { hashPin, pinPolicy, ADMIN_PIN_MIN } from '../../core/auth.js';
 import { depotPlaces } from '../../core/queries.js';
@@ -64,7 +64,7 @@ export const adminRoute = {
 
 // ── Comptes ──
 const FILTER_FROM = 9; // au-delà, une barre de recherche
-const U = { q: '' };
+const U = screenState(() => ({ q: '' }));
 /** Dernière trace de chacun dans l'historique : un compte qui ne sert plus se repère d'un coup d'œil. */
 const lastSeen = () => cached('last-seen', () => {
   const m = new Map();
@@ -168,7 +168,7 @@ export function initAdmin() {
     async 'adm.user.delete'(el) {
       if (!(await confirmDialog({ title: 'Supprimer ce compte ?', message: `${db().users[el.dataset.id].name} ne pourra plus se connecter. Son historique reste.`, confirmLabel: 'Supprimer', danger: true }))) return;
       run(deleteUser, { id: el.dataset.id });
-      await closeSheet();
+      await closeSheet({ drop: true });
       toast('Compte supprimé.');
     },
     'adm.depot': (el) => depotSheet(el.dataset.id || null),
@@ -176,7 +176,7 @@ export function initAdmin() {
     async 'adm.depot.delete'(el) {
       if (!(await confirmDialog({ title: 'Supprimer ce dépôt ?', message: 'Ses emplacements seront supprimés. L\'opération est refusée s\'il reste du stock.', confirmLabel: 'Supprimer', danger: true }))) return;
       run(deleteDepot, { id: el.dataset.id });
-      await closeSheet();
+      await closeSheet({ drop: true });
       toast('Dépôt supprimé.');
     },
   });

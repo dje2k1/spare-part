@@ -2,6 +2,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
+process.env.TZ = 'Europe/Paris'; // le fuseau du navigateur : la démonstration préparée par le test et l'application sont au même jour
+
 const executablePath = process.env.CHROMIUM_PATH || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const PORT = Number(process.env.PW_PORT || 4173);
 const PREFIX = process.env.PW_PREFIX ?? '/spare-part/'; // PW_PREFIX=/ : vérifie que l'application ne dépend pas du sous-chemin GitHub Pages

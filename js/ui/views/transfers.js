@@ -2,7 +2,7 @@
 // Pour un responsable, « Utile ailleurs » : ce qui dort ici et manque dans un autre atelier, colis prêt à scanner.
 import { html, fmtInt, fmtDateTime, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, state, run, cached, prefs } from '../state.js';
+import { db, depot, can, state, run, cached, prefs, screenState } from '../state.js';
 import { transferOverview, parcels, articleLocations, locCode } from '../../core/queries.js';
 import { usefulElsewhere } from '../../core/work.js';
 import { createParcel, settleParcel, receiveTransfer, refuseTransfer, cancelTransfer } from '../../core/ops.js';
@@ -15,7 +15,7 @@ import { PAGE, moreButton } from '../more.js';
 import { refresh, navigate } from '../router.js';
 import { toast } from '../toast.js';
 
-const T = { tab: '', limit: PAGE };
+const T = screenState(() => ({ tab: '', limit: PAGE }));
 
 const mine = (depotId) => can('depot.any') || state.session.user.depotId === depotId;
 const overview = () => cached('transfers', () => {

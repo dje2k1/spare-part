@@ -2,7 +2,7 @@
 // écarts), ruptures ; détail par atelier pour l'entrepôt central. Imprimable et exportable.
 import { html, fmtInt, fmtEur, fmtSpan, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot } from '../state.js';
+import { db, depot, screenState } from '../state.js';
 import { weeklyReport } from '../../core/planning.js';
 import { pageHead, segmented, kpi, bars } from '../components.js';
 import { printDocument } from '../print.js';
@@ -11,7 +11,7 @@ import { refresh } from '../router.js';
 import { alone } from '../buying.js';
 import { isWide } from '../wide.js';
 
-const RP = { days: 7 };
+const RP = screenState(() => ({ days: 7 }));
 const pct = (v) => (v === null ? '—' : `${v} %`);
 
 function render() {

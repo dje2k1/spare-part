@@ -4,7 +4,7 @@ import { html, fmtInt, fmtEur, fmtDate, plural } from '../../lib/text.js';
 import { columnChart } from '../../lib/charts.js';
 import { nextInternalEan } from '../../lib/ean.js';
 import { shrink, isImageDataUrl } from '../../lib/image.js';
-import { icon, actions, val } from '../dom.js';
+import { icon, actions, val, unsent } from '../dom.js';
 import { state, db, depot, can, run, cached } from '../state.js';
 import { setLevels } from '../../core/ops-orders.js';
 import { linkEquivalent, unlinkEquivalent } from '../../core/ops-work.js';
@@ -27,7 +27,7 @@ import { addToCart, canOrder } from '../buying.js';
 import { picker, resetPicker } from '../picker.js';
 import { readouts } from '../readout.js';
 
-const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draft: {}, linking: false }; // `draft` : valeurs proposées pour une nouvelle pièce
+const SH = { ean: null, tab: 'stock', photo: undefined, isNew: false, draft: {}, linking: false, typing: false }; // `draft` : valeurs proposées pour une nouvelle pièce ; `typing` : fiche modifiée, quittée pour un autre onglet
 
 const TABS = [{ value: 'stock', label: 'Stock' }, { value: 'form', label: 'Fiche' }, { value: 'locs', label: 'Rangement' }, { value: 'history', label: 'Historique' }];
 
@@ -186,8 +186,17 @@ function body() {
   if (SH.isNew) return html`${formTab(null)}`;
   const a = db().articles[SH.ean];
   if (!a) return emptyState({ icon: 'box', title: 'Pièce introuvable' });
-  const panel = { stock: stockTab, form: formTab, locs: locsTab, history: historyTab }[SH.tab](a);
-  return html`${header(a)}<div class="tabs">${segmented({ action: 'art.tab', value: SH.tab, items: TABS, label: 'Sections de la fiche' })}</div><div class="sheet-panel">${panel}</div>`;
+  const panel = { stock: stockTab, form: formTab, locs: locsTab, history: historyTab }, tabs = SH.typing && SH.tab !== 'form' ? [SH.tab, 'form'] : [SH.tab];
+  return html`${header(a)}<div class="tabs">${segmented({ action: 'art.tab', value: SH.tab, items: TABS, label: 'Sections de la fiche' })}</div>
+    ${tabs.map((t) => html`<div class="sheet-panel" data-key="${t}" ${t === SH.tab ? '' : 'hidden'}>${panel[t](a)}</div>`)}`;
+}
+
+/** Hors des champs : la photo choisie, le code d'une nouvelle pièce, l'onglet. Une pièce supprimée ne se reprend pas. */
+function keep() {
+  const was = { ...SH }, a = db().articles[was.ean];
+  if (!was.isNew && !a) return null;
+  const changed = was.photo !== undefined && was.photo !== (was.isNew ? was.draft.photo : a.photo ?? '');
+  return { changed, back: () => Object.assign(SH, was, { tab: changed || was.typing ? 'form' : was.tab, typing: false }) };
 }
 
 const view = () => ({ title: SH.isNew ? 'Nouvelle pièce' : db().articles[SH.ean]?.name ?? 'Pièce', body: body() });
@@ -200,8 +209,8 @@ const view = () => ({ title: SH.isNew ? 'Nouvelle pièce' : db().articles[SH.ean
 export function openArticle(ean, tab = isBeside() && SH.ean && ean ? SH.tab : 'stock', draft = {}) { // d'une pièce à l'autre, l'onglet reste
   if (ean) remember(ean);
   openSheet({
-    view,
-    enter() { Object.assign(SH, { isNew: !ean, ean, tab, photo: draft.photo, draft, linking: false }); state.shown = hasRoom() ? ean : null; },
+    view, keep,
+    enter() { Object.assign(SH, { isNew: !ean, ean, tab, photo: draft.photo, draft, linking: false, typing: false }); state.shown = hasRoom() ? ean : null; },
     onClose() { resetPicker('alt'); Object.assign(SH, { ean: null, photo: undefined, isNew: false, linking: false }); state.shown = null; if (hasRoom()) refresh(); },
   });
   if (hasRoom()) refresh(); // la ligne ouverte est repérée dans la liste
@@ -231,7 +240,7 @@ export function initArticleSheet() {
   } });
   actions({
     'article.open': (el) => openArticle(el.dataset.ean),
-    'art.tab': (el) => { SH.tab = el.dataset.value; reopen(); },
+    'art.tab'(el) { if (SH.tab === 'form') SH.typing = unsent(document.getElementById('sheet')).length > 0; SH.tab = el.dataset.value; reopen(); },
     'art.fav': () => { const on = toggleFavorite(SH.ean); feedback('ok'); toast(on ? 'Ajoutée à vos favoris : en tête de la recherche.' : 'Retirée de vos favoris.'); reopen(); },
     'art.count': () => askCount(SH.ean),
     'art.alt.add': () => { SH.linking = true; reopen(); setTimeout(() => document.getElementById('alt-q')?.focus(), 30); },
@@ -264,7 +273,7 @@ export function initArticleSheet() {
         const r = run(upsertArticle, fields);
         if (r.created) SH.draft.created?.(r.ean);
         toast(r.created ? 'Pièce créée.' : 'Pièce enregistrée.', { tone: 'ok' });
-        Object.assign(SH, { isNew: false, ean: r.ean, tab: r.created ? 'stock' : 'form', photo: undefined, draft: {} });
+        Object.assign(SH, { isNew: false, ean: r.ean, tab: r.created ? 'stock' : 'form', photo: undefined, draft: {}, typing: false });
         remember(r.ean);
         reopen();
       } catch (e) { if (e.isOpError) { err.textContent = e.message; } else throw e; }
@@ -273,7 +282,7 @@ export function initArticleSheet() {
       const a = db().articles[SH.ean];
       if (!(await confirmDialog({ title: 'Supprimer cette pièce ?', message: `« ${a.name} » sera retirée du catalogue. Son historique est conservé.`, confirmLabel: 'Supprimer', danger: true }))) return;
       run(deleteArticle, { ean: a.ean });
-      await closeSheet();
+      await closeSheet({ drop: true });
       toast('Pièce supprimée.', { tone: 'ok' });
     },
     'art.label': () => {

@@ -2,7 +2,7 @@
 // combien puis-je en assembler, et qu'est-ce qui bloque ? — puis sort les pièces, ou ouvre une réparation, d'un appui.
 import { html, fmtInt, fmtEur, plural, toInt } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, cached } from '../state.js';
+import { db, depot, can, run, cached, screenState } from '../state.js';
 import { kitList, kitState, kitMissing } from '../../core/work.js';
 import { saveKit, deleteKit, moveBatch } from '../../core/ops-work.js';
 import { locCode } from '../../core/queries.js';
@@ -17,7 +17,7 @@ import { navigate, back, refresh, route } from '../router.js';
 import { toast } from '../toast.js';
 import { jobForm } from './jobs.js';
 
-const K = { times: 1, draft: null };
+const K = screenState(() => ({ times: 1, draft: null }));
 let stopWedge = null;
 const walk = new Intl.Collator('fr', { numeric: true });
 const place = (l) => (l.loc ? locCode(l.loc) : '￿');

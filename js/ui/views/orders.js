@@ -4,7 +4,7 @@
 // Toucher une commande ouvre directement le bon écran de travail (réception, préparation) ou son détail.
 import { html, fmtInt, fmtDateTime, fmtRelative, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { state, db, depot, can, run } from '../state.js';
+import { state, db, depot, can, run, screenState } from '../state.js';
 import { stockOf, incomingParcels } from '../../core/queries.js';
 import { atelierOrders, centralQueue, purchaseOverview, draftFor, orderLabel, orderUnits } from '../../core/planning.js';
 import { cancelOrder, recallOrder } from '../../core/ops-orders.js';
@@ -18,7 +18,7 @@ import { printDocument } from '../print.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 
-const O = { tab: null, depotId: null, limit: PAGE };
+const O = screenState(() => ({ tab: null, depotId: null, limit: PAGE }));
 const TONE = { draft: '', submitted: 'pill--info', picking: 'pill--info', shipped: 'pill--low', received: 'pill--ok', cancelled: 'pill--zero', sent: 'pill--info', partial: 'pill--low', closed: 'pill--ok' };
 export const statusPill = (o) => html`<span class="pill ${TONE[o.status] ?? ''}">${ORDER_STATUS[o.status]}</span>`;
 

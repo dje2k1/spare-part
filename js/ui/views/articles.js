@@ -3,13 +3,13 @@ import { html, plural } from '../../lib/text.js';
 import { icon, actions, $ } from '../dom.js';
 import { patchHtml } from '../patch.js';
 import { PAGE, moreButton } from '../more.js';
-import { db, depot, can, cached } from '../state.js';
+import { db, depot, can, cached, screenState } from '../state.js';
 import { families, isLow } from '../../core/queries.js';
 import { searchArticles } from '../../core/find.js';
 import { pageHead, articleRow, chips, emptyState } from '../components.js';
 import { openArticle } from './article-sheet.js';
 
-const A = { q: '', filter: 'all', family: '', sort: 'loc', qsort: '', limit: PAGE }; // `qsort` : tri pendant une recherche (vide : pertinence)
+const A = screenState(() => ({ q: '', filter: 'all', family: '', sort: 'loc', qsort: '', limit: PAGE })); // `qsort` : tri pendant une recherche (vide : pertinence)
 const SORTS = [['loc', 'Par emplacement'], ['name', 'Par nom'], ['qty-asc', 'Stock croissant'], ['qty-desc', 'Stock décroissant']];
 const sorts = () => (A.q.trim() ? [['', 'Pertinence'], ...SORTS] : SORTS);
 const sort = () => (A.q.trim() ? A.qsort : A.sort);

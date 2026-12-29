@@ -97,7 +97,7 @@ d'un titre : un titre parle seul ; une catégorie se place après lui.
 | Ligne de progression | préparation, réception, réparation, comptage, inventaire : une station par étape, le rail se colore | `.voie` |
 | Rame | commande en cours sur l'accueil ; **fin d'un travail** : la rame part, le résultat est écrit dessous | `.ligne__train`, `.terminus`, `.trip` |
 | Palettes | un chiffre qui change bascule comme sur un tableau de gare | `data-flap`, `.flap` |
-| Ticket | tous les messages ; poinçonné quand c'est réussi, « Annuler » est la souche qui se détache | `.toast`, `.toast__action` |
+| Ticket | tous les messages, en bas ; en haut sur l'écran de connexion, où le bas est au pavé du PIN. Poinçonné quand c'est réussi ; « Annuler » est la souche qui se détache | `.toast`, `.toast__action` |
 | Portes | connexion réussie : elles s'ouvrent sur l'accueil, déjà utilisable derrière | `.doors` |
 | Zone de fichier | import, photo : un cadre en pointillés, le seul de la charte ; il se remplit d'émail doux quand un fichier passe au-dessus | `.photo-drop`, `fileZone()` |
 | Viseur | sur l'image de la caméra, et sur la photo tant qu'elle est comparée au catalogue | `.reticle`, `.photo-look` |
@@ -120,6 +120,10 @@ vermillon quand il est dépassé.
 * **La caméra cède la place** : dès qu'une question ou une liste demande de la place, le viseur se réduit à une bande.
 * **Une proposition se fait une fois**, avec deux réponses (`.offer`) ; refusée, elle ne revient pas et reste dans le menu.
 * **Ce qu'on tape n'est jamais remplacé** : une donnée qui arrive met l'écran à jour autour du champ, sans le toucher.
+* **Une saisie ne se perd pas** : fermer une fiche à moitié remplie ne pose pas de question ; un ticket le dit, et sa souche
+  « Reprendre » la rouvre telle quelle (`openSheet`, option `keep`). Enregistrée ou supprimée, il n'y a rien à reprendre.
+* **On revient où l'on en était** : après un verrouillage, la même personne retrouve son écran, sa place dans la liste, ses
+  filtres et la fiche qu'elle remplissait (`js/ui/session.js`). La personne suivante trouve un écran neuf (`screenState`).
 * **Un fichier se donne comme on veut** : choisi, glissé n'importe où sur l'écran, ou collé (`filePick`, `js/ui/drop.js`).
   Là où aucun fichier n'est attendu, il est ignoré ; il ne remplace jamais l'application.
 

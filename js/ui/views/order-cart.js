@@ -3,7 +3,7 @@
 // direct commande depuis purchases.js.
 import { html, fmtInt, fmtEur, plural } from '../../lib/text.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, toOrder } from '../state.js';
+import { db, depot, can, run, toOrder, screenState } from '../state.js';
 import { centralDepot } from '../../core/queries.js';
 import { draftFor, orderLabel } from '../../core/planning.js';
 import { setDraftLines, submitOrder, recallOrder, discardDraft } from '../../core/ops-orders.js';
@@ -18,7 +18,7 @@ import { listenWedge } from '../codebar.js';
 import { showPending } from './orders.js';
 
 const FEW = 5;
-const C = { all: false };
+const C = screenState(() => ({ all: false }));
 let stopWedge = null;
 
 const draft = () => draftFor(db(), depot().id);

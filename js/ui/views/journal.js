@@ -3,7 +3,7 @@
 import { html, fmtInt, fmtTime, fmtDay, localDay, plural } from '../../lib/text.js';
 import { isImageDataUrl } from '../../lib/image.js';
 import { icon, actions } from '../dom.js';
-import { db, depot, can, run, state, cached } from '../state.js';
+import { db, depot, can, run, state, cached, screenState } from '../state.js';
 import { movements, auditEntries, flowOf } from '../../core/queries.js';
 import { journalDays, jobName } from '../../core/work.js';
 import { checkUndo } from '../../core/ops-kit.js';
@@ -19,7 +19,7 @@ import { toast } from '../toast.js';
 
 const DAY = 86_400_000;
 const STEP = 80;
-const J = { tab: 'moves', q: '', type: 'all', days: 30, all: false, aType: 'all', limit: STEP };
+const J = screenState(() => ({ tab: 'moves', q: '', type: 'all', days: 30, all: false, aType: 'all', limit: STEP }));
 let timer = null;
 
 const TYPES = { all: ['Tout'], in: ['Entrées', ['in']], out: ['Sorties', ['out']], job: ['Réparations'], transfer: ['Transferts', ['transfer', 'transfer_in', 'transfer_cancel']], inv: ['Inventaires', ['inv']] };

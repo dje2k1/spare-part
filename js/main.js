@@ -4,7 +4,7 @@ import { initDelegation, actions, $ } from './ui/dom.js';
 import { initDialogs, refreshSheet } from './ui/dialogs.js';
 import { defineRoutes, back, refresh, onScreen } from './ui/router.js';
 import { initLogin, showLogin } from './ui/views/login.js';
-import { setLogoutHandler, setBanner, clearBanner, runBanner, updateChrome, endSession } from './ui/session.js';
+import { setLogoutHandler, setBanner, clearBanner, runBanner, updateChrome, endSession, rememberPlace } from './ui/session.js';
 import { initMenu, setInstallPrompt } from './ui/menu.js';
 import { initUnlock } from './ui/unlock.js';
 import { initBriefing } from './ui/briefing.js';
@@ -87,7 +87,7 @@ function wireGlobal() {
     if (state.session) toast('Une erreur inattendue est survenue.', { tone: 'error' });
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
-  onScreen(paintRail);
+  onScreen(() => { paintRail(); rememberPlace(); });
   onWidth(() => { if (state.session) { paintRail(); refresh(); } });
 }
 

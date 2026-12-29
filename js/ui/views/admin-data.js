@@ -2,7 +2,7 @@
 // enregistré aussitôt, « Annuler » le reprend. Administration → Données : sauvegarde, stockage, passage en production.
 import { html, fmtInt, fmtDate, fmtDateTime, plural, localDay } from '../../lib/text.js';
 import { icon, actions, val, download } from '../dom.js';
-import { db, run, store, state, storage, prefs } from '../state.js';
+import { db, run, store, state, storage, prefs, screenState } from '../state.js';
 import { updateSettings } from '../../core/ops.js';
 import { pinPolicy, upgradeLegacyPins } from '../../core/auth.js';
 import { buildFreshDb } from '../../core/seed.js';
@@ -58,7 +58,7 @@ function setTo(key, value) {
 }
 
 // ── Données ──
-const D = { backups: null, disk: null }; // lus de façon asynchrone à l'ouverture de l'écran
+const D = screenState(() => ({ backups: null, disk: null })); // lus de façon asynchrone à l'ouverture de l'écran
 const mb = (n) => `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
 
 /** À l'ouverture de « Données » : place disponible et, en mode serveur, sauvegardes quotidiennes conservées. */

@@ -3,6 +3,7 @@
 // / `data-submit` / `data-enter`, ce qui permet une CSP sans 'unsafe-inline' pour les scripts.
 import { SafeHtml, raw, html } from '../lib/text.js';
 import { toast } from './toast.js';
+import { isChanged } from './morph.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -39,12 +40,42 @@ export function parse(safe) {
 // formulaire vient de partir suit, lui, la valeur du modèle.
 const typed = new WeakSet();
 const settled = new WeakSet();
+const sent = new WeakSet(); // formulaires envoyés, sans retouche depuis
 const bound = (el) => el.hasAttribute('data-input') || el.hasAttribute('data-change');
 export const isEditing = (el) => typed.has(el) || (el === document.activeElement && !settled.has(el));
 function trackTyping(root) {
-  root.addEventListener('input', ({ target: el }) => { settled.delete(el); if (el instanceof Element && !bound(el)) typed.add(el); }, true);
+  root.addEventListener('input', ({ target: el }) => { settled.delete(el); if (el.form) sent.delete(el.form); if (el instanceof Element && !bound(el)) typed.add(el); }, true);
   root.addEventListener('change', ({ target: el }) => { if (el instanceof Element && bound(el)) settled.add(el); }, true);
-  root.addEventListener('submit', ({ target: form }) => { for (const el of form.elements ?? []) { typed.delete(el); settled.add(el); } }, true);
+  root.addEventListener('submit', ({ target: form }) => { sent.add(form); for (const el of form.elements ?? []) { typed.delete(el); settled.add(el); } }, true);
+}
+
+/** Champs dont on garde la saisie : jamais un PIN ni une clé. */
+const keepable = (form) => [...form.elements].filter((el) => el.name && el.matches('input, select, textarea') && !/^(password|file|hidden)$/.test(el.type) && el.autocomplete !== 'new-password');
+
+/**
+ * Formulaires remplis mais pas enregistrés dans `root`, avec leurs valeurs. Une recherche n'est pas une saisie à garder ; un
+ * envoi refusé (message d'erreur affiché) n'a rien enregistré.
+ */
+export function unsent(root) {
+  return $$('form[data-submit]:not([role="search"])', root).filter((form) => (!sent.has(form) || form.querySelector('[data-err]')?.textContent) && keepable(form).some(isChanged))
+    .map((form) => ({ name: form.dataset.submit, values: keepable(form).filter((el) => el.type !== 'radio' || el.checked).map((el) => [el.name, el.type === 'checkbox' ? el.checked : el.value]) }));
+}
+
+/** Remet ces valeurs dans les mêmes formulaires, le premier champ rempli sous les yeux : la saisie reprend où elle en était. */
+export function refill(root, forms) {
+  let first = null;
+  for (const { name, values } of forms) {
+    const form = $(`form[data-submit="${name}"]`, root);
+    for (const [key, value] of form ? values : []) {
+      const el = form.elements[key]; // plusieurs boutons radio du même nom : la valeur choisit le bon
+      if (el) el[value === true || value === false ? 'checked' : 'value'] = value;
+    }
+    for (const el of form ? keepable(form).filter(isChanged) : []) {
+      if (!bound(el)) typed.add(el);
+      first ??= el;
+    }
+  }
+  first?.scrollIntoView({ block: 'center' });
 }
 
 // ── Jamais de nouveau rendu sous le doigt ──

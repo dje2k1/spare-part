@@ -146,3 +146,29 @@ test.describe('inventaire guidé', () => {
     await expect(page.locator('.plaque')).toHaveText(new RegExp(`^${rack}-`));
   });
 });
+
+test('tablette partagée : verrouillé en plein comptage, on reprend à la même pièce ; une autre personne compte sans rien effacer', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-10T09:00:00Z') });
+  await loginDemo(page, { ...SOPHIE, mutate: threeLow });
+  const lock = async () => { await page.clock.fastForward('16:00'); await page.clock.runFor(6000); await expect(page.locator('#login')).toContainText('inactivité'); };
+  await start(page);
+  await digits(page, '41');
+  await next(page);
+  await expect(count(page)).toHaveText('1 / 3');
+  const second = await shownEan(page);
+  await digits(page, '42'); // écrit, pas encore validé
+  await lock();
+  await login(page, { ...SOPHIE, stay: true });
+  await expect(page.getByTestId('inv-now')).toHaveAttribute('data-ean', second);
+  await expect(page.locator('#inv-qty')).toHaveValue('42');
+  await lock();
+  await login(page, { depot: 'Paris', stay: true }); // l'administrateur commence le sien
+  await start(page);
+  await expect(count(page)).toHaveText('0 / 3');
+  await lock();
+  await login(page, { ...SOPHIE, stay: true });
+  await go(page, '#/inventory');
+  await expect(page.locator('.inv__draft')).toContainText('2 / 3');
+  await page.locator('[data-action="inv.resume"]').click();
+  await expect(count(page)).toHaveText('2 / 3');
+});

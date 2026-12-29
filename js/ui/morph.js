@@ -92,18 +92,21 @@ function morphChildren(from, to) {
   while (cur) drop();
 }
 
+// Ce que le modèle donne à un champ (ses attributs), face à ce qu'il contient
+const ticks = (f) => f.type === 'checkbox' || f.type === 'radio';
+const firstChoice = (f) => Math.max(0, [...f.options].findIndex((o) => o.defaultSelected));
+/** Champ dont le contenu n'est plus celui du modèle. */
+export const isChanged = (f) => (f.nodeName === 'SELECT' ? f.selectedIndex !== firstChoice(f) : ticks(f) ? f.checked !== f.defaultChecked : f.type !== 'file' && f.value !== f.defaultValue);
+
 /**
- * Champs : la valeur affichée redevient celle du modèle (attributs), sauf saisie en cours.
+ * Champs : la valeur affichée redevient celle du modèle, sauf saisie en cours.
  * @param {(field: Element) => boolean} editing champ que la personne est en train de remplir
  */
 export function syncFields(root, editing) {
   for (const f of root.querySelectorAll('input, select, textarea')) {
-    if (editing(f)) continue;
-    if (f.nodeName === 'SELECT') {
-      const i = Math.max(0, [...f.options].findIndex((o) => o.defaultSelected));
-      if (f.selectedIndex !== i) f.selectedIndex = i;
-    } else if (f.type === 'checkbox' || f.type === 'radio') {
-      if (f.checked !== f.defaultChecked) f.checked = f.defaultChecked;
-    } else if (f.type !== 'file' && f.value !== f.defaultValue) f.value = f.defaultValue;
+    if (editing(f) || !isChanged(f)) continue;
+    if (f.nodeName === 'SELECT') f.selectedIndex = firstChoice(f);
+    else if (ticks(f)) f.checked = f.defaultChecked;
+    else f.value = f.defaultValue;
   }
 }

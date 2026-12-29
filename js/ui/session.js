@@ -1,5 +1,5 @@
 // Session utilisateur : connexion, déconnexion, verrouillage après inactivité, bandeaux d'état, pastilles.
-import { state, store, run, depot, db, prefs } from './state.js';
+import { state, store, run, depot, db, prefs, resetScreens } from './state.js';
 import { recordAuth } from '../core/ops.js';
 import { isIdle } from '../core/auth.js';
 import { incomingParcels } from '../core/queries.js';
@@ -8,11 +8,11 @@ import { plural } from '../lib/text.js';
 import { $, html, icon } from './dom.js';
 import { patchHtml } from './patch.js';
 import { openDoors } from './motion.js';
-import { startRouter, stopRouter } from './router.js';
-import { closeTransient } from './dialogs.js';
+import { startRouter, stopRouter, canOpen } from './router.js';
+import { closeTransient, takeEntry, offerBack } from './dialogs.js';
 import { alone } from './buying.js';
 import { maybeShowBriefing } from './briefing.js';
-import { toast } from './toast.js';
+import { toast, clearToasts, dismissToast } from './toast.js';
 import { serverLogout, paint as paintSync } from './sync-ui.js';
 import { paintRail } from './rail.js';
 import { onReturn } from './presence.js';
@@ -58,6 +58,25 @@ onReturn(() => { if (idleTimer) checkIdle({ ask: true }); });
 
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) document.addEventListener(ev, touch, { passive: true, capture: true });
 
+// ── Là où l'on en était ──
+// La même personne revient à l'écran qu'elle a laissé : session verrouillée, application refermée par le téléphone, page
+// rechargée. Un raccourci de l'icône ou un lien, lui, ouvre son écran dès la connexion.
+const AWAY_MS = 2 * 3600_000; // au-delà, c'est une nouvelle visite : elle commence à l'accueil
+let locked = null; // session verrouillée sur cette page : { user, depot, back } ; `back` rouvre la fiche qu'elle remplissait
+
+/** Retient l'écran affiché, à chaque changement d'écran. */
+export function rememberPlace() {
+  if (state.session) prefs.set('place', { user: state.session.user.id, depot: state.session.depotId, hash: location.hash, at: Date.now() });
+}
+
+/** Écran où commencer. `again` : celui que cette personne a laissé. */
+function startAt(user, depotId) {
+  const asked = history.state ? '' : location.hash, last = prefs.get('place', {}); // une adresse sans état ne vient pas de l'application
+  if (canOpen(asked)) return { hash: asked };
+  const mine = last.user === user.id && last.depot === depotId && Date.now() - last.at < AWAY_MS;
+  return mine && canOpen(String(last.hash)) ? { hash: last.hash, again: true } : { hash: '#/home' };
+}
+
 /** `key` : reconnue par l'appareil (Face ID, empreinte), sans taper son PIN. */
 export function startSession(user, depotId, { key = false } = {}) {
   state.session = { user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId, loginAt: Date.now() };
@@ -67,29 +86,41 @@ export function startSession(user, depotId, { key = false } = {}) {
   prefs.set('people', [user.id, ...knownPeople().filter((id) => id !== user.id)].slice(0, PEOPLE));
   $('#login').hidden = true;
   $('#app').hidden = false;
-  history.replaceState({ i: 0 }, '', '#/home');
+  const held = locked?.user === user.id && locked.depot === depotId ? locked : null, { hash, again = false } = startAt(user, depotId);
+  locked = null;
+  if (!held) resetScreens(); // ni les filtres, ni les brouillons de la personne d'avant
+  history.replaceState({ i: 0 }, '', hash);
   updateChrome();
-  startRouter();
+  startRouter({ resume: Boolean(held) && again });
   armIdle();
-  openDoors().then(() => { if (state.session) maybeShowBriefing(); });
+  openDoors().then(() => {
+    if (!state.session) return;
+    if (held?.back && again) held.back();
+    else if (held?.back) offerBack(held.back);
+    else if (hash === '#/home') maybeShowBriefing();
+  });
   try { navigator.storage?.persist?.(); } catch { /* non supporté */ }
 }
 
 /**
  * Ferme la session. `replaceDb` : base à installer (restauration, passage en production) — elle l'est
  * APRÈS avoir détaché la session, sinon l'écouteur du store reverrait une session dont le compte a disparu.
- * `userId` : compte proposé directement à la reconnexion (inactivité, session du serveur expirée).
+ * `userId` : compte proposé directement à la reconnexion (inactivité, session du serveur expirée) ; elle retrouvera son écran.
  * `forget` : déconnexion volontaire (mode serveur : le vérificateur de PIN hors ligne de ce compte est effacé).
  * `ask` : la personne est devant l'écran, Face ID ou l'empreinte peut lui être demandé tout de suite.
  */
 export function endSession(message = '', { replaceDb = null, userId = null, forget = false, ask = false } = {}) {
   if (!state.session) return;
+  const { user, depotId } = state.session, back = takeEntry();
+  locked = userId === user.id ? { user: user.id, depot: depotId, back } : null;
+  if (locked) rememberPlace(); else prefs.set('place', null);
+  stopRouter(); // tant que la session est là : l'écran enregistre ce qu'il a en cours
   if (state.serverMode) serverLogout({ forget, userId: state.session.user.id }); // saisies envoyées, puis session serveur fermée (et journalisée)
   else if (!replaceDb) try { run(recordAuth, { kind: 'logout' }); } catch { /* base indisponible : on déconnecte quand même */ }
   state.session = null; // avant tout remplacement : les écouteurs du store (revalidation) ne doivent plus voir de session
   if (replaceDb) store.replace(replaceDb);
-  stopRouter();
   closeTransient();
+  clearToasts();
   disarmIdle();
   badge(0);
   $('#app').hidden = true;
@@ -102,6 +133,8 @@ export function switchDepot(depotId) {
   if (!db().depots[depotId]) return;
   state.session.depotId = depotId;
   prefs.set('lastDepot', depotId);
+  rememberPlace();
+  dismissToast('draft'); // une saisie s'enregistre dans le dépôt où elle a commencé
   updateChrome();
 }
 

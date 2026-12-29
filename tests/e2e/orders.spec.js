@@ -222,6 +222,8 @@ test('seuils intelligents : ce qui change est déjà coché, un appui applique, 
   await page.getByRole('button', { name: 'Toutes les pièces' }).click();
   const every = page.getByRole('checkbox', { name: /^Tout cocher/ });
   await expect(every).toBeVisible();
+  await rows.first().locator('input').uncheck();
+  await rows.last().locator('input').check();
   expect(await every.evaluate((el) => [el.checked, el.indeterminate])).toEqual([false, true]); // une partie seulement
   await every.check();
   await expect(page.locator('.levels__row input:not(:checked)')).toHaveCount(0);

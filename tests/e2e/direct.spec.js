@@ -108,6 +108,7 @@ test('pièces sans fournisseur : cochées ensemble, attribuées d\'un geste', as
 test('livraison en retard : signalée partout ; un opérateur la réceptionne sans pouvoir commander', async ({ page }) => {
   let late;
   await loginDemo(page, { ...JULIE, mutate: noCentral((d) => {
+    for (const o of Object.values(d.orders)) if (o.kind === 'supplier' && ['sent', 'partial'].includes(o.status)) o.sentAt = new Date().toISOString(); // à certaines dates, la démonstration a déjà un retard
     late = Object.values(d.orders).find((o) => o.status === 'sent');
     late.sentAt = new Date(Date.now() - 60 * DAY).toISOString();
   }) });

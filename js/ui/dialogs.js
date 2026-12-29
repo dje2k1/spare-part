@@ -7,10 +7,10 @@
 // Grands écrans : la feuille arrive par la droite. S'il y a la place (wide.js), elle s'ouvre à côté de l'écran, sans le
 // bloquer ni toucher à l'historique : la ligne suivante de la liste s'y affiche d'un clic.
 import { html } from '../lib/text.js';
-import { $, setHtml, icon, actions, whenReleased } from './dom.js';
+import { $, setHtml, icon, actions, whenReleased, unsent, refill } from './dom.js';
 import { patchHtml } from './patch.js';
 import { animate, ghostOut } from './motion.js';
-import { dockToasts } from './toast.js';
+import { toast, dockToasts } from './toast.js';
 import { watchMore } from './more.js';
 import { keypadHtml, dotsHtml, bindKeypad } from './keypad.js';
 import { isWide, hasRoom, onWidth } from './wide.js';
@@ -24,6 +24,7 @@ let sheetOnClose = null;
 let sheetClosing = [];
 let sheetGen = 0; // incrémenté à chaque ouverture : un délai de fermeture ne vise que SA feuille
 let sheetView = null; // feuille « vivante » : la fonction qui décrit son contenu
+let sheetSpec = null; // de quoi la rouvrir telle quelle
 let turning = false; // la feuille passe de « à côté » à « par-dessus » (ou l'inverse) sans se fermer pour l'application
 
 // ── Feuille ──
@@ -47,15 +48,18 @@ const sheetHtml = ({ title, body, foot }) => html`
  * alors les données pendant qu'elle est ouverte (refreshSheet), sans perdre ni défilement ni saisie.
  * @param {{title?:string, body?:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml,
  *          view?:() => {title:string, body:import('../lib/text.js').SafeHtml, foot?:import('../lib/text.js').SafeHtml},
- *          enter?:()=>void, mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void}} opt
+ *          enter?:()=>void, mount?:(dlg:HTMLDialogElement)=>void, onClose?:()=>void, keep?:()=>({changed?:boolean, back:()=>void}|null)}} opt
  *   `enter` prépare l'état de la feuille, une fois la précédente rangée (elle peut être remplacée sans être refermée).
+ *   `keep` : ce qui a été saisi hors des champs d'un formulaire, et comment le retrouver ; null s'il n'y a plus rien à reprendre.
  */
-export function openSheet({ view = null, enter, mount, onClose, ...content }) {
-  const dlg = sheet();
-  if (dlg.open) { const left = sheetOnClose; sheetOnClose = null; left?.(); }
+export function openSheet(spec) {
+  const { view = null, enter, mount, onClose, ...content } = spec, dlg = sheet();
+  let resume = null;
+  if (dlg.open) { resume = leftover(); const left = sheetOnClose; sheetOnClose = null; left?.(); }
   enter?.();
   fill(dlg, sheetHtml(view ? view() : content));
   sheetView = view;
+  sheetSpec = spec;
   sheetOnClose = onClose ?? null;
   sheetGen++;
   dlg.style.removeProperty('--drag');
@@ -67,7 +71,27 @@ export function openSheet({ view = null, enter, mount, onClose, ...content }) {
   dockToasts();
   mount?.(dlg);
   watchMore(dlg);
+  offerBack(resume);
 }
+
+/** Saisie pas encore enregistrée de la feuille qu'on quitte. @returns {(() => void)|null} de quoi la rouvrir telle quelle */
+function leftover() {
+  if (!sheetSpec) return null;
+  const spec = sheetSpec, forms = unsent(sheet()), own = spec.keep?.();
+  if (own === null || !(forms.length || own?.changed)) return null;
+  return () => {
+    openSheet({ ...spec, enter() { spec.enter?.(); own?.back(); } });
+    refill(sheet(), forms);
+  };
+}
+/** La même, reprise à la feuille : sa fermeture n'en proposera rien (fin de session). */
+export function takeEntry() {
+  const resume = leftover();
+  sheetSpec = null;
+  return resume;
+}
+/** Fermer une feuille ne pose pas de question : ce qui n'était pas enregistré se reprend d'un appui. */
+export const offerBack = (resume) => { if (resume) toast('Saisie non enregistrée.', { ms: 10_000, key: 'draft', action: { label: 'Reprendre', run: resume } }); };
 
 /** La fiche est ouverte à côté de l'écran, qui reste utilisable. */
 export const isBeside = () => sheet().open && !sheet().matches(':modal');
@@ -110,10 +134,11 @@ const repaintSheet = () => {
   patchHtml(sheet(), html`${sheetHtml(sheetView())}${toasts}`);
 };
 
-/** Ferme la feuille ; la promesse se résout une fois réellement fermée (avant de naviguer ailleurs). */
-export function closeSheet() {
+/** Ferme la feuille ; la promesse se résout une fois réellement fermée (avant de naviguer ailleurs). `drop` : sans rien proposer de reprendre. */
+export function closeSheet({ drop = false } = {}) {
   const dlg = sheet();
   if (!dlg.open) return Promise.resolve();
+  if (drop) sheetSpec = null;
   const gen = sheetGen;
   return new Promise((resolve) => {
     sheetClosing.push(resolve);
@@ -129,8 +154,9 @@ function afterSheetClosed() {
   sheet().style.removeProperty('--drag');
   sheet().style.removeProperty('height');
   if (sheetPushed) { sheetPushed = false; if (history.state?.sheet) history.back(); }
-  const cb = sheetOnClose; sheetOnClose = null; sheetView = null;
+  const resume = leftover(), cb = sheetOnClose; sheetOnClose = null; sheetView = null; sheetSpec = null;
   cb?.();
+  offerBack(resume);
   const waiting = sheetClosing; sheetClosing = [];
   waiting.forEach((r) => r());
 }

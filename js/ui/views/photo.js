@@ -5,7 +5,7 @@ import { html, plural } from '../../lib/text.js';
 import { shrink } from '../../lib/image.js';
 import { nextInternalEan } from '../../lib/ean.js';
 import { icon, actions, val } from '../dom.js';
-import { can, run, storage, state, db, depot } from '../state.js';
+import { can, run, storage, state, db, depot, screenState } from '../state.js';
 import { importSuggestedParts, knownParts } from '../../core/ops-import.js';
 import { upsertArticle } from '../../core/ops.js';
 import { pieceRow } from '../../core/find.js';
@@ -23,7 +23,7 @@ import { toast } from '../toast.js';
 import { openArticle } from './article-sheet.js';
 
 const EMPTY = { phase: 'idle', file: null, photo: null, result: null, made: '', known: new Map(), selected: new Set(), kit: false, error: '', abort: null };
-const P = { mode: 'part', next: null, ...EMPTY }; // `next` : photo prise sur un autre écran, à traiter en arrivant
+const P = screenState(() => ({ mode: 'part', next: null, ...EMPTY, known: new Map(), selected: new Set() })); // `next` : photo prise sur un autre écran, à traiter en arrivant
 const reset = () => Object.assign(P, EMPTY, { known: new Map(), selected: new Set() });
 const isPart = () => P.mode === 'part';
 /** Suggestions regroupées par ce qu'on remplace le plus souvent (`priority` du modèle). */

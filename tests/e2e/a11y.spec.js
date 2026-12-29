@@ -12,6 +12,8 @@ const SCREENS = {
 };
 const CENTRAL = ['#/home', '#/orders', '#/purchases?tab=buy', '#/purchases?tab=open', '#/suppliers'];
 
+test.setTimeout(90_000); // une analyse complète par écran : long sur une machine d'intégration chargée
+
 for (const scheme of ['light', 'dark']) {
   test.describe(`accessibilité (${scheme})`, () => {
     test.use({ colorScheme: scheme });
@@ -74,8 +76,9 @@ for (const scheme of ['light', 'dark']) {
         late.sentAt = new Date(Date.now() - 60 * 86_400_000).toISOString();
         Object.assign(part, { status: 'partial' });
         part.lines[0].received = part.lines[0].qty;
-        // Quatre ruptures chez un fournisseur connu, quatre sans fournisseur : la démonstration seule n'en a pas à toute heure
-        for (const [i, a] of Object.values(d.articles).slice(0, 8).entries()) {
+        // Quatre ruptures chez un fournisseur connu, quatre sans fournisseur, aucune déjà commandée : la démonstration seule n'en a pas chaque jour
+        const coming = new Set(Object.values(d.orders).filter((o) => ['sent', 'partial'].includes(o.status)).flatMap((o) => o.lines.map((l) => l.ean)));
+        for (const [i, a] of Object.values(d.articles).filter((x) => !coming.has(x.ean)).slice(0, 8).entries()) {
           if (i < 4) a.supplierId = '';
           for (const stock of Object.values(d.stocks)) if (a.ean in stock) stock[a.ean] = 0;
         }
@@ -119,7 +122,7 @@ for (const scheme of ['light', 'dark']) {
 
       await login(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
       const data = await db(page), here = Object.values(data.depots).find((x) => x.name.includes('Paris')).id;
-      const order = Object.values(data.orders).find((o) => o.kind === 'internal' && o.status === 'shipped' && o.depotId === here);
+      const order = Object.values(data.orders).find((o) => o.kind === 'internal' && o.status === 'shipped' && o.depotId === here && o.lines.length > 1);
       await go(page, `#/receive/${order.id}`);
       await expect(now).toBeVisible();
       await audit(page, 'réception');

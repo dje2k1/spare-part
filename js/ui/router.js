@@ -21,9 +21,15 @@ let currentDef = null;
 
 export const defineRoutes = (map) => Object.assign(routes, map);
 
+const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } }; // lien abîmé : pris tel quel
 export function parseHash(hash = location.hash) {
   const m = /^#\/([a-z-]*)(?:\/([^?]*))?(?:\?(.*))?$/.exec(hash);
-  return { name: m?.[1] || 'home', rest: (m?.[2] || '').split('/').filter(Boolean).map(decodeURIComponent), params: new URLSearchParams(m?.[3] || '') };
+  return { name: m?.[1] || 'home', rest: (m?.[2] || '').split('/').filter(Boolean).map(decode), params: new URLSearchParams(m?.[3] || '') };
+}
+/** Adresse d'un écran que cette personne peut ouvrir. */
+export function canOpen(hash) {
+  const def = hash.startsWith('#/') && routes[parseHash(hash).name];
+  return Boolean(def) && (!def.perm || can(def.perm));
 }
 
 export const route = () => current ?? parseHash();
@@ -103,21 +109,21 @@ const refreshLater = () => {
   queueMicrotask(() => { asked = false; render({ keepScroll: true }); });
 };
 
-/** Rend la route courante. `keepScroll` : mise à jour sur place (données modifiées). */
-export function render({ keepScroll = false } = {}) {
+/** Rend la route courante. `keepScroll` : mise à jour sur place (données modifiées). `resume` : l'écran reprend là où il en était. */
+export function render({ keepScroll = false, resume = false } = {}) {
   if (!state.session) return;
   // Un rendu déclenché PENDANT un rendu (changement de champ au moment du remplacement) est rejoué après
   if (rendering) { again = true; return; }
   try {
     rendering = true;
-    renderNow({ keepScroll });
+    renderNow({ keepScroll, resume });
   } finally {
     rendering = false;
   }
   if (again) { again = false; whenReleased(refreshLater); }
 }
 
-function renderNow({ keepScroll }) {
+function renderNow({ keepScroll, resume }) {
   let r = parseHash();
   let def = routes[r.name];
   const elsewhere = def?.redirect?.(r);
@@ -134,7 +140,7 @@ function renderNow({ keepScroll }) {
   const root = $('#view');
   const update = Boolean(sameRoute && keepScroll);
   const from = current;
-  const dir = update ? 0 : Math.sign(depth() - shown);
+  const dir = update ? 0 : resume ? -1 : Math.sign(depth() - shown);
   const land = update ? null : leaving(root, origin, { back: dir < 0, hash: from ? hashOf(from) : '' });
   if (!update) {
     if (from) scrolls.set(shown, window.scrollY);
@@ -213,14 +219,17 @@ export function back() {
   if (depth() > 0) history.back(); else navigate('home', { replace: true });
 }
 
-export function startRouter() {
+let left = 0; // défilement de l'écran affiché quand la session s'est arrêtée
+/** `resume` : même personne, session seulement verrouillée ; l'écran se retrouve comme par « Retour ». */
+export function startRouter({ resume = false } = {}) {
   const sync = () => {
-    if (location.hash === lastHash) return;
+    if (!state.session || location.hash === lastHash) return; // écran de connexion : l'adresse demandée attend (session.js)
     if (!history.state) history.replaceState({ i: shown + 1 }, ''); // adresse changée à la main : un écran de plus, dont on revient
     render();
   };
   shown = depth();
   scrolls.clear();
+  if (resume) scrolls.set(shown, left);
   if (!startRouter.bound) {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.addEventListener('click', onLink);
@@ -228,10 +237,12 @@ export function startRouter() {
     window.addEventListener('popstate', sync);
     startRouter.bound = true;
   }
-  render();
+  render({ resume });
 }
 
+/** Chaque écran range d'abord ce qu'il a en cours. */
 export function stopRouter() {
+  left = window.scrollY;
   currentDef?.unmount?.();
   keepAwake(false);
   current = null; currentDef = null;

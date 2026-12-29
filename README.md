@@ -64,6 +64,11 @@ des raccourcis, ce qu'il y a à faire aujourd'hui et les entrées et sorties de 
 Partout :
 
 * **Un appui, et « Annuler »** : ce qui se défait ne demande pas de confirmation ; ce qui ne se défait pas en demande une.
+* **Rien à refaire** : une fiche fermée à moitié remplie se rouvre d'un appui (« Reprendre »). Après un verrouillage, la même
+  personne retrouve son écran, ses filtres et la fiche qu'elle remplissait ; si le téléphone a refermé l'application, son
+  écran. La personne suivante trouve des écrans neufs.
+* **Raccourcis de l'icône** (appui long, Android et ordinateur) : « Sortie de stock », « Rechercher une pièce », « Commandes »,
+  « Entrée de stock » ouvrent leur écran dès la connexion.
 * **Douchette** (lecteur Bluetooth ou USB en mode clavier) : utilisable sur tout écran, même si un champ a le focus. Les
   écritures d'un même code (UPC-A, EAN-13, GTIN-14) retrouvent la même pièce.
 * **Ordinateur et tablette couchée** : le plan de la ligne du dépôt à gauche, la recherche en haut (`/` ou Ctrl/⌘ K), la fiche
@@ -137,7 +142,7 @@ serveur).
 
 ### Tests
 
-* **Unitaires** (319) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
+* **Unitaires** (320) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
   verrouillage, chaque opération métier (limites, rôles, cloisonnement, commandes, reliquats, achats, réparations,
   réservations, comptages), enregistreur de deltas (retour arrière, application à une copie), recherche et classement, seuils
   et prévisions, tableau de bord, import et export Excel, étiquettes, CSV, codes équivalents, QR, IA, clés d'accès, contrastes
@@ -151,7 +156,7 @@ serveur).
   divergence détectée et corrigée, envois découpés selon leur poids), inventaire validé par un autre compte, Face ID et
   empreinte (défi à usage unique, clé retirée, PIN changé), relais IA (API Anthropic simulée, quota, erreurs), **sécurité**
   (les 14 tests de la version 3.3, chacun vérifié en réintroduisant la faille qu'il vise).
-* **Bout en bout** (225, Chromium) : tous les écrans et parcours, sur téléphone (390 px), tablette et ordinateur ; douchette
+* **Bout en bout** (235, Chromium) : tous les écrans et parcours, sur téléphone (390 px), tablette et ordinateur ; douchette
   (y compris dans un champ), scan en lot, réparations, inventaire, commandes, fichiers glissés et collés, clavier, sécurité,
   hors-ligne, mise à jour du service worker, accessibilité axe-core (WCAG 2.1 A/AA, clair et sombre) ; **mode serveur** avec un
   vrai serveur par test : temps réel entre deux navigateurs, saisie hors ligne puis envoi, conflit signalé, compte supprimé,

@@ -5,7 +5,7 @@ import { html, fmtInt, fmtEur, fmtRelative, plural, sumOf, typeDigit, typedDigit
 import { uid } from '../../lib/id.js';
 import { icon, actions, $ } from '../dom.js';
 import { patchHtml } from '../patch.js';
-import { state, db, depot, can, run, storage, lockout, cached } from '../state.js';
+import { state, db, depot, can, run, storage, lockout, cached, screenState } from '../state.js';
 import { stockOf, articleLocations, locCode, resolveEan } from '../../core/queries.js';
 import { inventoryRows, inventoryScope } from '../../core/work.js';
 import { commitInventory } from '../../core/ops.js';
@@ -28,24 +28,31 @@ import { moreButton, PAGE } from '../more.js';
 const FEW = 5;
 // `items` : [{ ean, was (stock enregistré quand la pièce a été comptée), real (null : pas encore comptée) }]
 // `typed` : ce qui est écrit dans le champ, null tant qu'on n'y a pas touché ; `fresh` : le prochain chiffre remplace la quantité
-const I = { phase: 'setup', depotId: null, scope: 'all', racks: new Set(), blind: true, items: [], at: 0, typed: null, fresh: true, focus: -1, ahead: FEW, behind: FEW, review: false, opId: '', since: '', by: null, done: null };
+const I = screenState(() => ({ phase: 'setup', depotId: null, scope: 'all', racks: new Set(), blind: true, items: [], at: 0, typed: null, fresh: true, focus: -1, ahead: FEW, behind: FEW, review: false, opId: '', since: '', by: null, done: null }));
 let stopWedge = null;
 
-// ── Brouillon sur l'appareil ──
-function saveDraft() {
-  if (!state.session) return;
+// ── Brouillons sur l'appareil ── un par personne : sur une tablette partagée, l'un n'efface pas l'autre
+const DRAFT_MS = 60 * 86_400_000;
+function drafts() {
   try {
-    storage.setItem(KEYS.session, JSON.stringify({ userId: state.session.user.id, depotId: I.depotId, scope: I.scope, racks: [...I.racks], blind: I.blind, at: I.at, opId: I.opId, since: I.since, items: I.items.map((i) => [i.ean, i.was, i.real]) }));
-  } catch { /* quota : le comptage continue en mémoire */ }
+    const d = JSON.parse(storage.getItem(KEYS.session)) ?? {}; // jusqu'à la version 3 : un seul brouillon, au même endroit
+    return Object.fromEntries(Object.entries(d.userId ? { [d.userId]: d } : d).filter(([, x]) => !x.since || Date.now() - Date.parse(x.since) < DRAFT_MS));
+  } catch { return {}; }
 }
-const clearDraft = () => { try { storage.removeItem(KEYS.session); } catch { /* ignoré */ } };
+function putDraft(draft) {
+  if (!state.session) return;
+  const { [state.session.user.id]: _, ...others } = drafts(), all = draft ? { ...others, [state.session.user.id]: draft } : others;
+  try { if (Object.keys(all).length) storage.setItem(KEYS.session, JSON.stringify(all)); else storage.removeItem(KEYS.session); } catch { /* quota : le comptage continue en mémoire */ }
+}
+const saveDraft = () => putDraft({ depotId: I.depotId, scope: I.scope, racks: [...I.racks], blind: I.blind, at: I.at, opId: I.opId, since: I.since, items: I.items.map((i) => [i.ean, i.was, i.real]) });
+const clearDraft = () => putDraft(null);
 const whole = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
 
 /** Comptage commencé par la personne connectée sur cet appareil. (Une version précédente n'enregistrait pas le stock du moment.) */
 function readDraft() {
   try {
-    const d = JSON.parse(storage.getItem(KEYS.session));
-    if (d?.userId !== state.session.user.id || !Object.hasOwn(db().depots, d.depotId)) return null;
+    const d = drafts()[state.session.user.id];
+    if (!d || !Object.hasOwn(db().depots, d.depotId)) return null;
     const items = d.items.map((i) => (Array.isArray(i) ? { ean: i[0], was: whole(i[1]), real: whole(i[2]) } : { ean: i.ean, was: stockOf(db(), d.depotId, i.ean), real: whole(i.real) }))
       .filter((i) => Object.hasOwn(db().articles, i.ean));
     return items.length ? { ...d, items, racks: Array.isArray(d.racks) ? d.racks : [], at: Math.min(whole(d.at ?? d.idx) ?? 0, items.length - 1) } : null;

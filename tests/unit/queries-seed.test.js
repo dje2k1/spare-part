@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as q from '../../js/core/queries.js';
 import { searchArticles } from '../../js/core/find.js';
-import { openJobs, countPlan, gapsToSettle } from '../../js/core/work.js';
+import { openJobs, countPlan, gapsToSettle, usefulElsewhere } from '../../js/core/work.js';
+import { purchaseSuggestions } from '../../js/core/planning.js';
 import * as ops from '../../js/core/ops.js';
 import { buildDemoDb, buildFreshDb } from '../../js/core/seed.js';
 import { normalizeDb } from '../../js/core/schema.js';
@@ -277,6 +278,36 @@ test('démo : aussi riche un lundi ou un mardi (après un dimanche fermé) que l
     assert.ok(jobs.some((v) => v.late) && jobs.some((v) => v.used && v.left), `jour ${now.getDay()} : une réparation en retard, une entamée`);
     assert.ok(countPlan(db, paris, now).rows.length >= 3, `jour ${now.getDay()} : des pièces à compter`);
     assert.equal(gapsToSettle(db, paris).length, 1);
+    assert.ok(usefulElsewhere(db, paris).length >= 1, `jour ${now.getDay()} : une pièce en trop, utile à un autre atelier`);
+    assert.ok(purchaseSuggestions(db, Object.values(db.depots).find((x) => x.kind === 'central').id).some((g) => g.supplier), `jour ${now.getDay()} : une commande fournisseur à passer`);
+  }
+});
+
+test('démo : une seule situation par jour de la semaine, à toute heure et malgré les changements d\'heure', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'Europe/Paris';
+  try {
+    const situation = (db) => { // sans identifiants ni dates
+      const code = (id) => db.depots[id].code, ref = (ean) => db.articles[ean].ref;
+      return JSON.stringify([
+        Object.values(db.orders).map((o) => [o.kind, o.status, code(o.depotId), o.lines.map((l) => [ref(l.ean), l.qty, l.shipped, l.received])]),
+        Object.entries(db.stocks).map(([id, s]) => [code(id), Object.entries(s).map(([ean, n]) => [ref(ean), n])]),
+        Object.values(db.jobs).map((j) => [j.title, j.status, j.lines.map((l) => [ref(l.ean), l.qty, l.used])]),
+        Object.values(db.transfers).map((t) => [t.status, ref(t.ean), t.qty, code(t.toDepotId)]),
+      ]);
+    };
+    for (let d = 0; d < 7; d++) {
+      let first = '';
+      // Semaine ordinaire à l'aube et à minuit ; puis au retour de l'heure d'hiver et de l'heure d'été
+      for (const [month, day, h, m] of [[0, 12, 0, 20], [0, 12, 6, 0], [0, 12, 23, 50], [10, 2, 9, 0], [3, 6, 9, 0]]) {
+        const db = await buildDemoDb(new Date(2026, month, day + d, h, m), FAST), paris = byCode(db, 'DEP-01').id;
+        first ||= situation(db);
+        assert.equal(situation(db), first, `${['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][d]}, ${day + d}/${month + 1} à ${h} h ${m}`);
+        assert.ok(Object.values(db.orders).some((o) => o.depotId === paris && o.status === 'shipped' && o.lines.length >= 3), 'une livraison de plusieurs pièces à réceptionner');
+      }
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   }
 });
 
