@@ -11,6 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
 const jsFiles = walk(join(root, 'js')).filter((f) => f.endsWith('.js'));
 const serverFiles = readdirSync(join(root, 'server')).filter((n) => n.endsWith('.js')).map((n) => join(root, 'server', n));
+const scriptFiles = walk(join(root, 'scripts')).filter((f) => f.endsWith('.js'));
 const rel = (f) => relative(root, f);
 const src = (f) => readFileSync(f, 'utf8');
 const esc = (n) => n.replace(/[$]/g, '\\$&');
@@ -19,9 +20,9 @@ const count = (text, name) => text.split(new RegExp(`(?<![\\w$])${esc(name)}(?![
 /** Sans les commentaires (« image/* » n'en ouvre pas un). */
 const noComments = (s) => s.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/ .*$/gm, '$1');
 
-test('syntaxe valide de tous les modules (application et serveur), sans navigateur', () => {
+test('syntaxe valide de tous les modules (application, serveur, outils), sans navigateur', () => {
   const bad = [];
-  for (const f of [...jsFiles, ...serverFiles, join(root, 'sw.js')]) {
+  for (const f of [...jsFiles, ...serverFiles, ...scriptFiles, join(root, 'sw.js')]) {
     const r = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' });
     if (r.status !== 0) bad.push(`${rel(f)} : ${r.stderr.split('\n').find((l) => /Error/.test(l)) ?? r.stderr}`);
   }
@@ -30,7 +31,7 @@ test('syntaxe valide de tous les modules (application et serveur), sans navigate
 
 test('aucun import inutilisé', () => {
   const bad = [];
-  for (const f of jsFiles) {
+  for (const f of [...jsFiles, ...serverFiles, ...scriptFiles]) {
     const text = src(f);
     for (const m of text.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"][^'"]+['"]/g)) {
       for (const raw of m[1].split(',')) {
@@ -108,6 +109,15 @@ test('aucune icône, aucune classe, aucune variable CSS sans emploi', () => {
   const vars = new Set([...styles.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)].map((m) => m[1]));
   const read = new Set([...(styles + code).matchAll(/var\(\s*(--[\w-]+)/g), ...code.matchAll(/['"`](--[\w-]+)/g)].map((m) => m[1]));
   assert.deepEqual([...vars].filter((v) => !read.has(v)), [], 'variables CSS que rien ne lit');
+});
+
+test('guide d\'utilisation : chaque bouton cité existe dans l\'application (sinon le texte a vieilli, et le PDF avec lui)', () => {
+  const plain = (text) => text.replaceAll('\\\'', '\'');
+  const app = plain(jsFiles.map(src).join('\n'));
+  const elsewhere = ['Partager', 'Sur l\'écran d\'accueil', 'Ouvrir avec Face ID']; // écrits par l'iPhone, ou composés par l'application
+  const cited = [...plain(noComments(src(join(root, 'scripts/guide/pages.js')))).matchAll(/« (.+?) »/g)].map((m) => m[1]);
+  assert.ok(cited.length > 60, `${cited.length} citations reconnues`);
+  assert.deepEqual(cited.filter((label) => !elsewhere.includes(label) && !app.includes(label)), []);
 });
 
 test('aucun gestionnaire en ligne ni style en ligne dans les gabarits JS', () => {

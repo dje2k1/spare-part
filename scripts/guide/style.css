@@ -1,0 +1,54 @@
+/* Guide d'utilisation : pages 16:9 imprimées en PDF par Chromium. Une seule graisse, trois tailles, aucun cadre.
+   30 pt : titres · 13 pt : texte · 9,5 pt : sources, légendes et numéros. */
+@page { size: 13.333in 7.5in; margin: 0; }
+:root { --ink: #33383c; --soft: #7b8487; --line: #dcdfe0; --panel: #e6e6e6; --page: #f8f8f8; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--page); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 400 13pt/1.42 Guide, sans-serif; color: var(--ink); }
+a { color: inherit; text-decoration: none; }
+ol { list-style: none; }
+
+.page { position: relative; width: 1280px; height: 720px; overflow: hidden; break-after: page; background: var(--page); }
+.page:last-child { break-after: auto; }
+h1, h2, h3 { font-size: 30pt; font-weight: 400; line-height: 1.1; letter-spacing: -0.022em; text-wrap: balance; white-space: pre-wrap; } /* pre-wrap : les signets du PDF gardent les espaces de fin de ligne */
+.small { font-size: 9.5pt; line-height: 1.4; color: var(--soft); }
+
+/* Couverture et intercalaires */
+.page--cover, .page--part { display: flex; flex-direction: column; justify-content: flex-end; padding: 64px; }
+.page--part { background: var(--ink); color: var(--page); }
+.page--part .small { color: #a9b0b3; }
+.page--cover h1, .page--part h2 { max-width: 760px; margin-top: 14px; }
+
+/* Page courante : le geste à gauche (un tiers), l'écran à droite (deux tiers, à fond perdu) */
+.text { position: absolute; left: 64px; top: 60px; width: 352px; }
+.lead, .steps span, .steps p, td { text-wrap: balance; }
+.lead { margin-top: 20px; }
+.steps { position: absolute; left: 64px; bottom: 92px; width: 352px; }
+.steps li { display: grid; grid-template-columns: 30px 1fr; padding: 11px 0 12px; border-top: 0.5pt solid var(--line); }
+.steps li > .small { line-height: 1.42; padding-top: 5px; }
+.steps > .small { padding-top: 12px; border-top: 0.5pt solid var(--line); }
+.steps li:last-child { padding-bottom: 0; } .steps ol:not(:last-child) li:last-child { padding-bottom: 12px; }
+.foot { position: absolute; left: 64px; bottom: 40px; width: 352px; display: flex; justify-content: space-between; }
+
+.stage { position: absolute; left: 480px; top: 0; right: 0; bottom: 0; background: var(--panel); }
+.shot { position: absolute; }
+.shot img { display: block; width: 100%; height: 100%; }
+.shot figcaption { position: absolute; left: 0; top: calc(100% + 10px); white-space: nowrap; }
+.icon { position: absolute; left: 280px; top: 240px; width: 240px; }
+.icon img { display: block; width: 100%; } .icon figcaption { margin-top: 14px; }
+/* Le numéro d'une étape, relié à l'endroit de l'écran où elle se fait */
+.mark { position: absolute; height: 0; border-top: 0.75pt solid var(--soft); font-style: normal; }
+.mark b { position: absolute; top: -9px; font-weight: 400; font-size: 9.5pt; line-height: 17px; color: var(--ink); }
+.mark--left b { right: calc(100% + 6px); } .mark--right b { left: calc(100% + 6px); }
+
+/* Sommaire et tableaux : filets fins */
+.index { position: absolute; left: 480px; top: 64px; right: 64px; columns: 2; column-gap: 56px; line-height: 1.3; }
+.index section { break-inside: avoid; padding-bottom: 16px; }
+.index p { padding-bottom: 4px; border-bottom: 0.5pt solid var(--line); }
+.index a { display: flex; justify-content: space-between; gap: 16px; padding-top: 4px; }
+table { position: absolute; left: 480px; top: 64px; width: 736px; border-collapse: collapse; }
+th, td { font-weight: 400; text-align: center; padding: 13px 0; border-bottom: 0.5pt solid var(--line); vertical-align: baseline; }
+th { font-size: 9.5pt; color: var(--soft); padding-top: 0; }
+th:first-child, td:first-child, .fixes th, .fixes td { text-align: left; }
+.rights td:first-child { width: 412px; } .fixes td:first-child { width: 260px; padding-right: 32px; }
+td.no { color: var(--soft); }
