@@ -189,10 +189,10 @@ test.describe('question après une sortie : le message « Annuler » ne couvre j
     });
 
     test(`caméra en marche, ${name}`, async ({ browser, baseURL }, info) => {
-      // Le flux vidéo factice se choisit au lancement du navigateur ; déjà autorisée, la caméra démarre d'elle-même
+      // Le flux vidéo factice se choisit au lancement du navigateur ; autorisée (`permissions`), la caméra démarre d'elle-même
       const own = await browser.browserType().launch({ ...info.project.use.launchOptions, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
       try {
-        const page = await (await own.newContext({ ...info.project.use, baseURL, viewport: { width: 390, height } })).newPage();
+        const page = await (await own.newContext({ ...info.project.use, baseURL, viewport: { width: 390, height }, permissions: ['camera'] })).newPage();
         const size = () => page.locator('#scanner-video video').evaluate((v) => [v.clientWidth, v.clientHeight]);
         let was;
         await askedAfterOut(page, async () => { await expect(page.locator('#scanner')).toHaveAttribute('data-state', 'live', { timeout: 15_000 }); was = await size(); });
