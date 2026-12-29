@@ -38,7 +38,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC'
 const weekday = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', timeZone: 'UTC' });
 
 /** L'échéance en mots et sur sa plaque : { text, tone, day, month }, ou null. */
-export function dueOf(job, now = new Date()) {
+function dueOf(job, now = new Date()) {
   if (!job.due) return null;
   const at = Date.parse(job.due); // jour seul : minuit UTC, comme localDay ci-dessous
   const n = Math.round((at - Date.parse(localDay(now))) / DAY);
@@ -113,7 +113,7 @@ function lineRow(v, l) {
       ${l.alts.slice(0, 2).map((x) => html`<button type="button" class="swap" data-action="job.swap" data-ean="${x.article.ean}" data-instead="${l.ean}" data-qty="${Math.min(l.missing, x.free)}">${icon('swap', 'i--sm')}<span>Remplacer par <strong>${x.article.name}</strong> <span class="muted">(${fmtInt(x.free)} en stock)</span></span></button>`)}</div>` : ''}</li>`;
 }
 
-function renderJob(r) {
+function renderJob() {
   const v = current();
   if (!readable(v?.job)) return html`<section>${pageHead({ title: 'Réparation introuvable' })}${emptyState({ icon: 'wrench', title: 'Cette réparation n\'est pas accessible', text: 'Elle appartient à un autre dépôt, ou n\'existe plus.', action: html`<a class="btn btn--secondary btn--sm" href="#/jobs">Voir les réparations</a>` })}</section>`;
   const { job } = v;

@@ -148,7 +148,7 @@ export function dormantStock(db, depotId, now = new Date()) {
 }
 
 /**
- * Pièces en trop ici et qui manquent ailleurs : [{ article, qty, spare, depot, need }]. « En trop » : au-delà du maximum
+ * Pièces en trop ici et qui manquent ailleurs : [{ article, qty, depot, need, send }]. « En trop » : au-delà du maximum
  * du dépôt, réservations déduites. Un autre dépôt n'est servi qu'une fois par pièce (le plus démuni).
  */
 export function usefulElsewhere(db, depotId) {
@@ -162,7 +162,7 @@ export function usefulElsewhere(db, depotId) {
       if (spare <= 0) continue;
       const cur = best.get(r.article.ean);
       const need = Math.max(1, r.max - r.qty - r.incoming + r.reserved);
-      if (!cur || need > cur.need) best.set(r.article.ean, { article: r.article, qty, spare, depot, need, send: Math.min(spare, need) });
+      if (!cur || need > cur.need) best.set(r.article.ean, { article: r.article, qty, depot, need, send: Math.min(spare, need) });
     }
   }
   return [...best.values()].sort((a, b) => b.send * (b.article.price || 0) - a.send * (a.article.price || 0) || nat(a.article.name, b.article.name));

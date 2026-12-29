@@ -30,7 +30,7 @@ function memoryStorage() {
 }
 
 /** Fenêtre glissante simple : au plus `max` événements par `windowMs` et par clé. */
-export function createLimiter({ max, windowMs, now = () => Date.now() }) {
+function createLimiter({ max, windowMs, now = () => Date.now() }) {
   const hits = new Map();
   const recent = (key) => (hits.get(key) ?? []).filter((x) => now() - x < windowMs);
   return {
@@ -44,11 +44,10 @@ export function createLimiter({ max, windowMs, now = () => Date.now() }) {
     },
     /** Limite atteinte (sans enregistrer d'événement) ? */
     blocked: (key) => recent(key).length >= max,
-    reset(key) { hits.delete(key); },
   };
 }
 
-export function safeEqual(a, b) {
+function safeEqual(a, b) {
   const x = Buffer.from(String(a ?? ''));
   const y = Buffer.from(String(b ?? ''));
   return x.length === y.length && timingSafeEqual(x, y);
@@ -58,7 +57,7 @@ export function safeEqual(a, b) {
  * Cookies de la requête. Un cookie mal encodé (« % » isolé, posé par une autre application du même domaine)
  * est ignoré : il ne doit jamais faire échouer la requête (sinon : erreur 500 sur toute l'API).
  */
-export function parseCookies(header = '') {
+function parseCookies(header = '') {
   const out = Object.create(null);
   for (const part of String(header).split(';')) {
     const i = part.indexOf('=');
@@ -156,7 +155,6 @@ export function createAuth({ store, dataDir, orgCode, sessionHours = 12, now = (
     purge,
     keys,
     COOKIE,
-    checkOrg,
     /** Code d'accès vérifié avec limitation des échecs par adresse. @returns 'ok' | 'bad' | 'blocked' */
     checkOrgFrom(code, ip) {
       if (ipFails.blocked(ip)) return 'blocked';

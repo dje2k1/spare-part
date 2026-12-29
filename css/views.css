@@ -144,7 +144,6 @@ body.no-tabbar .tabbar { display: none; }
 
 .select--plain { width: auto; min-height: 2.5rem; border-color: var(--line-strong); font-size: var(--fs-md); }
 .kpis--3 { grid-template-columns: repeat(3, 1fr); padding: 0 var(--s4); gap: var(--s2); }
-.pad .kpis--3, .pad--x .kpis--3, .sheet .kpis--3, .card .kpis--3 { padding: 0; }
 .kpis--3 .kpi { padding: var(--s3) var(--s2); text-align: center; }
 .kpis--3 .kpi__value { font-size: var(--fs-2xl); }
 .kpis--3 .kpi__label { font-size: var(--fs-xs); min-height: 2.4em; }

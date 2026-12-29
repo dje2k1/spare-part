@@ -11,7 +11,7 @@
 // Une base faite par une version antérieure est convertie au démarrage, l'original copié d'abord dans `before-v…/`.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, appendFileSync, copyFileSync, ftruncateSync } from 'node:fs';
 import { join } from 'node:path';
-import { DB_VERSION } from '../js/core/config.js';
+import { DB_VERSION, REPLICA_LOGS } from '../js/core/config.js';
 import { normalizeDb } from '../js/core/schema.js';
 import { runRecorded, applyPatch, publicPatch, publicDb, stateHash } from '../js/core/recorder.js';
 import { OPS, isOpName } from '../js/core/registry.js';
@@ -20,7 +20,6 @@ import { isUid, uid } from '../js/lib/id.js';
 
 const DAY = 86_400_000;
 export const MAX_OP_AGE_DAYS = 14;
-export const REPLICA_LOGS = { history: 4000, audit: 1500 }; // journaux envoyés à un appareil (instantané)
 /**
  * Le format de l'instantané nomme la version de la base : relancée par erreur, une version antérieure du serveur s'arrête
  * (« snapshot.json illisible ») au lieu d'effacer sans rien dire les tables qu'elle ne connaît pas.
@@ -261,7 +260,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     snapshot() {
       const pub = publicDb({ ...db, history: db.history.slice(0, REPLICA_LOGS.history), audit: db.audit.slice(0, REPLICA_LOGS.audit) });
       // `ops` : opérations récentes déjà intégrées — l'appareil retire de sa file celles dont la réponse s'est perdue.
-      return { v, db: pub, hash: hash(), serverTime: now().toISOString(), ops: [...recent.keys()].slice(-2000) };
+      return { v, db: pub, hash: hash(), ops: [...recent.keys()].slice(-2000) };
     },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     get db() { return db; },

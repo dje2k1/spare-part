@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { emptyDb, normalizeDb, deriveDelta, makeBackup, parseBackup } from '../../js/core/schema.js';
+import { normalizeDb, deriveDelta, makeBackup, parseBackup } from '../../js/core/schema.js';
 import { createStore } from '../../js/core/store.js';
+import { backupState } from '../../js/core/setup.js';
 import { KEYS, LIMITS, DB_VERSION } from '../../js/core/config.js';
 import { OpError } from '../../js/core/ops-kit.js';
 import { NOW, memoryStorage, smallDb, FAKE_PIN, IDS, EAN } from './helpers.js';
@@ -133,7 +134,6 @@ test('store : migration dior_v4 → v5, ancienne copie (PIN en clair) supprimée
   const s = createStore({ storage, now: () => NOW });
   const db = s.load();
   assert.ok(db);
-  assert.ok(s.status.migrated);
   assert.equal(storage.getItem(KEYS.legacyDb), null, 'copie en clair supprimée');
   assert.ok(storage.getItem(KEYS.db));
   assert.ok(!storage.getItem(KEYS.db).includes('"pin":"1234"'), 'aucun PIN en clair dans la base v5');
@@ -160,7 +160,6 @@ test('store : quota dépassé → élagage des journaux puis nouvelle tentative'
   s.subscribe((e) => events.push(e));
   s.replace(db);
   assert.ok(events.includes('trimmed'), `événements : ${events}`);
-  assert.ok(s.status.trimmed);
   assert.ok(s.db.history.length < 800);
   assert.ok(storage.getItem(KEYS.db));
 });
@@ -172,14 +171,13 @@ test('store : quota définitivement dépassé → save-error, aucune exception',
   s.subscribe((e) => events.push(e));
   assert.equal(s.replace(smallDb()), false);
   assert.ok(events.includes('save-error'));
-  assert.ok(s.status.saveError);
 });
 
 test('store.run : OpError = rien modifié ; autre erreur = rollback sur l\'état persistant', () => {
   const storage = memoryStorage();
   const s = createStore({ storage, now: () => NOW });
   s.replace(smallDb());
-  assert.throws(() => s.run((db) => { throw new OpError('refusé'); }), /refusé/);
+  assert.throws(() => s.run(() => { throw new OpError('refusé'); }), /refusé/);
   assert.equal(s.db.stocks[IDS.paris][EAN.zip], 20);
 
   assert.throws(() => s.run((db) => { db.stocks[IDS.paris][EAN.zip] = 999; throw new Error('bug inattendu'); }), /bug inattendu/);
@@ -192,12 +190,12 @@ test('store.run : OpError = rien modifié ; autre erreur = rollback sur l\'état
 test('store : sauvegarde exportée → plus de modification en attente', () => {
   const s = createStore({ storage: memoryStorage(), now: () => NOW });
   s.replace(smallDb());
-  assert.ok(s.changesSinceBackup() > 0);
+  assert.ok(backupState(s.db, NOW).changes > 0);
   const text = s.exportBackup();
-  assert.equal(s.changesSinceBackup(), 0);
+  assert.equal(backupState(s.db, NOW).changes, 0);
   assert.equal(s.db.meta.lastBackupAt, NOW.toISOString());
   s.run((db) => { db.stocks[IDS.paris][EAN.zip] = 1; });
-  assert.equal(s.changesSinceBackup(), 1);
+  assert.equal(backupState(s.db, NOW).changes, 1);
   assert.equal(parseBackup(text, NOW).db.stocks[IDS.paris][EAN.zip], 20);
   assert.equal(s.importBackup(text).db.stocks[IDS.paris][EAN.zip], 20);
 });

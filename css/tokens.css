@@ -24,7 +24,6 @@
   --ink: #0f1631;
   --ink-2: #3b4563;
   --ink-3: #545e7c;
-  --on-ink: #ffffff;
 
   /* Traits */
   --line: #dbe0eb;
@@ -57,7 +56,7 @@
   --fs-4xl: 3rem;     /* 48 : plaque d'accueil */
 
   /* Espacements (échelle de 4) */
-  --s1: 0.25rem; --s2: 0.5rem; --s3: 0.75rem; --s4: 1rem; --s5: 1.25rem; --s6: 1.5rem; --s8: 2rem; --s12: 3rem;
+  --s1: 0.25rem; --s2: 0.5rem; --s3: 0.75rem; --s4: 1rem; --s5: 1.25rem; --s6: 1.5rem; --s8: 2rem;
 
   /* Formes : petite plaque 6, contrôle 12, plaque et carte 14, feuille 20 */
   --r-xs: 6px; --r-sm: 10px; --r-md: 12px; --r-lg: 14px; --r-xl: 20px; --r-pill: 999px;
@@ -77,7 +76,6 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur: 180ms;
-  --dur-slow: 320ms;
 }
 
 /* Thème sombre « la rue la nuit » : automatique selon le système (sauf data-theme="light"), ou forcé par
@@ -86,7 +84,7 @@
   :root:not([data-theme='light']) {
     color-scheme: dark;
     --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --tab: #3a4676; --plate: #252e50; --ticket: #2a355f; --overlay: rgba(0, 0, 0, 0.62);
-    --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf; --on-ink: #0f1631;
+    --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf;
     --line: #222a46; --line-strong: #333e63; --control: #7d88a8;
     --red: #ff9a84; --red-bg: #3a1712;
     --green: #6ad9aa; --green-bg: #0d2a20;
@@ -100,7 +98,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --tab: #3a4676; --plate: #252e50; --ticket: #2a355f; --overlay: rgba(0, 0, 0, 0.62);
-  --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf; --on-ink: #0f1631;
+  --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf;
   --line: #222a46; --line-strong: #333e63; --control: #7d88a8;
   --red: #ff9a84; --red-bg: #3a1712;
   --green: #6ad9aa; --green-bg: #0d2a20;

@@ -8,7 +8,6 @@ import { seededIds } from '../../js/core/ops-kit.js';
 import { stockOf } from '../../js/core/queries.js';
 import { NOW, IDS, EAN, ORG, orgDb, ctxFor, prng, FAKE_PIN } from './helpers.js';
 
-const DAY = 86_400_000;
 const exec = (db, name, ctx, params) => runRecorded(db, (d) => OPS[name](d, ctx, params));
 const core = (db) => JSON.parse(JSON.stringify({ ...db, history: db.history.slice(0, 20), audit: db.audit.slice(0, 20), meta: { ...db.meta, rev: 0 } }));
 

@@ -98,7 +98,6 @@ test('KPI : valeur, alertes, taux de service, fenêtre de période réelle', () 
   assert.equal(k90.ins, 66);
   assert.equal(q.kpis(db, IDS.lyon, { days: 30, now: NOW }).moves, 0);
   assert.equal(q.kpis({ ...smallDb(), articles: {} }, IDS.paris, { now: NOW }).serviceRate, 100, 'aucun article suivi → 100 %');
-  assert.equal(q.movesToday(db, IDS.paris, NOW), 2);
 });
 
 test('évolution : remonte l\'historique depuis le stock courant, sans valeur négative', () => {
@@ -165,10 +164,10 @@ test('plan : racks, grille allées × étagères, états et totaux cohérents', 
   assert.equal(rack.rows[0].cells[0].state, 'ok');
   assert.equal(rack.rows[1].cells[0].state, 'alert');
   assert.equal(rack.occupied, 2);
-  assert.equal(m.cellOf(IDS.locA).units, 20);
+  assert.equal(rack.rows[0].cells[0].units, 20);
   assert.deepEqual(q.articlesAt(db, IDS.paris, IDS.locB).map((x) => [x.article.name, x.qty]), [['Bouton doré', 3]]);
   db.stocks[IDS.paris][EAN.button] = 0;
-  assert.equal(q.planModel(db, IDS.paris).cellOf(IDS.locB).state, 'zero');
+  assert.equal(q.planModel(db, IDS.paris).racks[0].rows[1].cells[0].state, 'zero');
   assert.equal(q.planModel(db, IDS.lyon).total, 1);
   const empty = smallDb(); empty.locations = {};
   assert.deepEqual([q.planModel(empty, IDS.paris).total, q.planModel(empty, IDS.paris).racks.length], [0, 0]);

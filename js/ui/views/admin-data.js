@@ -12,6 +12,7 @@ import { centralDepot } from '../../core/queries.js';
 import { KEYS } from '../../core/config.js';
 import { filePick } from '../components.js';
 import { openSheet, closeSheet, confirmDialog, promptDialog } from '../dialogs.js';
+import { newPinFields } from '../keypad.js';
 import { doneWithUndo } from '../quick.js';
 import { endSession } from '../session.js';
 import { refresh } from '../router.js';
@@ -134,8 +135,7 @@ const productionSheet = () => openSheet({
     <label class="field"><span class="field__label">Nom du dépôt</span><input class="input" name="depot" maxlength="60" required></label>
     <label class="field"><span class="field__label">Code (facultatif)</span><input class="input" name="code" maxlength="10"></label>
     <label class="field"><span class="field__label">Administrateur</span><input class="input" name="admin" maxlength="60" value="${state.session.user.name === 'Administrateur' ? '' : state.session.user.name}" required></label>
-    <label class="field"><span class="field__label">PIN de l'administrateur (6 à 8 chiffres)</span><input class="input input--mono" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>
-    <label class="field"><span class="field__label">Confirmer le PIN</span><input class="input input--mono" name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>
+    ${newPinFields}
     <p class="field__error" data-err role="alert"></p>
     <button type="submit" class="btn btn--danger btn--block">Effacer la démo et démarrer</button></form>`,
 });

@@ -12,9 +12,9 @@ import { LIMITS, ROLES, DEPOT_KINDS } from './config.js';
 import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
 import { locCode, stockOf, totalStock, levelOf, isLow, centralDepot } from './queries.js';
 import { isImageDataUrl } from '../lib/image.js';
-import { toInt, intIn, toMoney, plural, clamp } from '../lib/text.js';
+import { toInt, intIn, toMoney, plural, clamp, clean } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
+  fail, own, obj, list, need, depotFor, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
   parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
 } from './ops-kit.js';
 
@@ -454,7 +454,6 @@ export function dropLocations(db, ctx, p) {
   if (!empty.length) fail('Aucun emplacement vide à retirer.');
   for (const l of empty) delete db.locations[l.id];
   audit(db, ctx, 'admin', `${plural(empty.length, 'emplacement vide retiré', 'emplacements vides retirés')} : ${locCode(empty[0])}${empty.length > 1 ? ` à ${locCode(empty.at(-1))}` : ''}`, { count: empty.length }, empty[0].depotId);
-  return { removed: empty.length };
 }
 
 // ── Dépôts ──

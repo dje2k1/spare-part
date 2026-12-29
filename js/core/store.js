@@ -13,7 +13,7 @@
 // l'instantané présent (coupure entre deux écritures, base remplacée, ancienne version de l'application) n'est
 // jamais rejoué : l'instantané seul fait foi.
 import { KEYS, LIMITS, DB_VERSION } from './config.js';
-import { emptyDb, normalizeDb, makeBackup, parseBackup } from './schema.js';
+import { normalizeDb, makeBackup, parseBackup } from './schema.js';
 import { runRecorded, applyPatch } from './recorder.js';
 import { uid } from '../lib/id.js';
 
@@ -33,7 +33,7 @@ export function createStore({ storage, now = () => new Date() }) {
   let version = 0; // incrémentée à chaque changement visible (mémoïsation des requêtes de l'interface)
   let head = null; // en-tête du dernier journal lu ou écrit par CET onglet
   let open = false; // ce journal prolonge bien l'instantané : on peut y ajouter des opérations
-  let status = { recovered: false, migrated: false, notes: [], saveError: null, trimmed: false };
+  let status = { recovered: false }; // des données illisibles ont été mises de côté
   const subs = new Set();
   const emit = (event, detail) => {
     if (event === 'changed' || event === 'reloaded' || event === 'replaced') version++;
@@ -68,7 +68,6 @@ export function createStore({ storage, now = () => new Date() }) {
       storage.setItem(KEYS.log, next); // après l'instantané : une coupure entre les deux ne perd rien
       head = next;
       open = true;
-      status.saveError = null;
     };
     if (db.history.length > LIMITS.history) db.history.length = LIMITS.history;
     if (db.audit.length > LIMITS.audit) db.audit.length = LIMITS.audit;
@@ -82,11 +81,9 @@ export function createStore({ storage, now = () => new Date() }) {
         db.history.length = Math.min(db.history.length, Math.max(200, Math.floor(db.history.length * 0.6)));
         db.audit.length = Math.min(db.audit.length, Math.max(200, Math.floor(db.audit.length * 0.6)));
         attempt();
-        status.trimmed = true;
         emit('trimmed');
         return true;
       } catch (e) {
-        status.saveError = e;
         emit('save-error', e);
         return false;
       }
@@ -109,7 +106,6 @@ export function createStore({ storage, now = () => new Date() }) {
       if (log.length + line.length < LOG_CHARS.hard) {
         try {
           storage.setItem(KEYS.log, `${log}\n${line}`);
-          status.saveError = null;
           emit('saved');
           return;
         } catch { /* quota : l'instantané (qui élague si besoin) prend le relais */ }
@@ -120,7 +116,7 @@ export function createStore({ storage, now = () => new Date() }) {
 
   /** Charge la base : instantané + journal, sinon migration v4, sinon rien. Les données illisibles sont mises en quarantaine, jamais écrasées. */
   function load() {
-    status = { recovered: false, migrated: false, notes: [], saveError: null, trimmed: false };
+    status = { recovered: false };
     head = null; open = false;
     const current = read(KEYS.db);
     if (current) {
@@ -135,8 +131,7 @@ export function createStore({ storage, now = () => new Date() }) {
             open = raw.v === DB_VERSION; // après une mise à jour, le premier enregistrement refait l'instantané
           }
         }
-        const { db: d, notes } = normalizeDb(raw, now());
-        db = d; status.notes = notes;
+        db = normalizeDb(raw, now()).db;
         return db;
       } catch {
         quarantine(KEYS.db, current);
@@ -150,11 +145,10 @@ export function createStore({ storage, now = () => new Date() }) {
     const legacy = read(KEYS.legacyDb);
     if (legacy) {
       try {
-        const { db: d, notes } = normalizeDb(JSON.parse(legacy), now());
-        db = d; status.migrated = true; status.notes = notes;
+        db = normalizeDb(JSON.parse(legacy), now()).db;
         if (save()) {
           // Vérifie la relecture avant de supprimer l'ancienne copie (qui contient des PIN en clair).
-          try { if (JSON.parse(storage.getItem(KEYS.db)).v === d.v) storage.removeItem(KEYS.legacyDb); } catch { /* on garde l'ancienne copie */ }
+          try { if (JSON.parse(storage.getItem(KEYS.db)).v === db.v) storage.removeItem(KEYS.legacyDb); } catch { /* on garde l'ancienne copie */ }
         }
         return db;
       } catch { status.recovered = true; db = null; return null; }
@@ -213,7 +207,6 @@ export function createStore({ storage, now = () => new Date() }) {
     get version() { return version; },
     get status() { return status; },
     get isEmpty() { return external ? !external.db : db === null; },
-    get external() { return Boolean(external); },
 
     /** Mode serveur : `source.db` devient la base de l'application ; le stockage local n'est plus utilisé. */
     attach(source) { external = source; version++; },
@@ -272,10 +265,5 @@ export function createStore({ storage, now = () => new Date() }) {
 
     /** Octets utilisés par la base (approximation en caractères UTF-16 → octets). */
     sizeBytes() { return external ? 0 : ((read(KEYS.db)?.length ?? 0) + (read(KEYS.log)?.length ?? 0)) * 2; },
-
-    /** Modifications depuis la dernière sauvegarde exportée. */
-    changesSinceBackup() { return db && !external ? db.meta.rev - db.meta.lastBackupRev : 0; },
-
-    freshDb: () => emptyDb(now()),
   };
 }

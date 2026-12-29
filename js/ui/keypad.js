@@ -17,6 +17,10 @@ export const keypadHtml = (expected = 0, extra = html`<span></span>`) => html`
 
 export const dotsHtml = (n = 4) => html`<div class="pin-dots" role="img" aria-label="Saisie du PIN">${Array.from({ length: n }, () => html`<span class="pin-dot"></span>`)}</div>`;
 
+/** Formulaire d'installation : le PIN du premier administrateur, saisi deux fois. */
+export const newPinFields = html`<label class="field"><span class="field__label">PIN de l'administrateur (6 à 8 chiffres)</span><input class="input input--mono" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>
+  <label class="field"><span class="field__label">Confirmer le PIN</span><input class="input input--mono" name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>`;
+
 /**
  * Branche un clavier PIN.
  * @param {HTMLElement} root conteneur du clavier et des points
@@ -64,8 +68,6 @@ export function bindKeypad(root, { max = 8, expected = 0, onSubmit }) {
   paint();
 
   return {
-    value: () => pin,
-    clear() { pin = ''; paint(); },
     /** Secoue les points et vide la saisie. */
     fail() {
       pin = ''; paint();

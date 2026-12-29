@@ -53,7 +53,7 @@ export async function detectServer() {
       return r.json;
     }
   } catch { /* hors ligne */ }
-  return { server: true, ...readJson(KEYS.syncState, {})?.config, offline: true };
+  return { server: true, ...readJson(KEYS.syncState, {})?.config };
 }
 
 export async function initServerMode(config) {
@@ -284,7 +284,7 @@ function statusBody() {
     </div>`;
 }
 
-export function openStatus() {
+function openStatus() {
   if (!S.engine) return;
   openSheet({ title: 'Synchronisation', body: statusBody() });
 }
@@ -380,7 +380,7 @@ export function downloadServerBackup() {
   a.remove();
 }
 
-/** Sauvegardes automatiques quotidiennes du serveur (administrateur). @returns {Promise<{keep:number, items:{name,day,size,savedAt}[]}>} */
+/** Sauvegardes automatiques quotidiennes du serveur (administrateur). @returns {Promise<{keep:number, items:{name,day,size}[]}>} */
 export async function listServerBackups() {
   const r = await apiFetch('admin/backups', { timeout: 15_000 });
   if (r.status !== 200) throw new Error(r.json?.error || `Liste indisponible (${r.status}).`);

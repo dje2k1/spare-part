@@ -142,13 +142,14 @@ serveur).
 
 ### Tests
 
-* **Unitaires** (320) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
+* **Unitaires** (322) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
   verrouillage, chaque opération métier (limites, rôles, cloisonnement, commandes, reliquats, achats, réparations,
   réservations, comptages), enregistreur de deltas (retour arrière, application à une copie), recherche et classement, seuils
   et prévisions, tableau de bord, import et export Excel, étiquettes, CSV, codes équivalents, QR, IA, clés d'accès, contrastes
   WCAG, cohérence PWA (empreinte du cache), règles statiques (syntaxe, imports manquants ou inutiles, `innerHTML`, styles et
-  gestionnaires en ligne, ARIA), **montée en charge** (3 000 pièces, 1 200 commandes : chaque écran sous budget),
-  bibliothèques embarquées identiques aux paquets npm, durcissement du déploiement (Compose, Caddy, image).
+  gestionnaires en ligne, ARIA), **code mort** (fonction, classe, icône, variable CSS ou action que rien n'emploie),
+  **montée en charge** (3 000 pièces, 1 200 commandes : chaque écran sous budget), bibliothèques embarquées identiques aux
+  paquets npm, durcissement du déploiement (Compose, Caddy, image).
 * **Serveur** (87, contre le vrai serveur) : journal (doublons, refus sans effet, identité imposée, reprise après arrêt
   brutal et ligne tronquée, journal corrompu refusé, archivage, base d'une autre version convertie ou refusée), API (code d'accès, verrouillage, cookie, CSRF, jetons forgés,
   révocation, sauvegarde et restauration, fichiers non servis), temps réel (SSE, `Last-Event-ID`), **moteur de

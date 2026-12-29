@@ -9,12 +9,11 @@
 import { LIMITS, ORDER_LIMITS } from './config.js';
 import { can } from './auth.js';
 import { stockOf, centralDepot, buysDirect } from './queries.js';
-import { intIn, plural } from '../lib/text.js';
+import { orderLabel, draftFor } from './planning.js';
+import { intIn, plural, clean } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, clean, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage,
+  fail, own, obj, list, need, depotFor, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage,
 } from './ops-kit.js';
-
-const orderLabel = (o) => `${o.kind === 'supplier' ? 'ACH' : 'CMD'} ${o.no || '—'}`;
 
 function orderOf(db, p, kind) {
   const id = typeof p === 'object' && p ? p.id : p;
@@ -110,8 +109,6 @@ export function setLevels(db, ctx, p) {
 }
 
 // ── Commandes internes (atelier → entrepôt central) ──
-const draftOf = (db, depotId) => Object.values(db.orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === depotId) ?? null;
-
 /** Panier abandonné : effacé, sauf s'il s'agit d'une commande rappelée (elle a un numéro) — elle reste, annulée. */
 function dropDraft(db, ctx, o) {
   if (!o.no) { delete db.orders[o.id]; return; }
@@ -138,7 +135,7 @@ export function setDraftLines(db, ctx, p) {
   const { lines, replace = false, note } = obj(p);
   const { depot, central } = requester(db, ctx);
   const items = readLines(db, lines, { allowZero: true });
-  let o = draftOf(db, depot.id);
+  let o = draftFor(db, depot.id);
   const next = new Map(replace === true || !o ? [] : o.lines.map((l) => [l.ean, l]));
   for (const l of items) {
     if (l.qty === 0) next.delete(l.ean); else next.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty });
@@ -188,7 +185,7 @@ export function recallOrder(db, ctx, p) {
   if (o.status === 'picking') fail('La préparation a commencé : contactez l\'entrepôt central.');
   if (o.status !== 'submitted') fail('Cette commande ne peut plus être modifiée.');
   if (o.submittedBy !== ctx.user.name) need(ctx, 'order.manage');
-  const cart = draftOf(db, o.depotId);
+  const cart = draftFor(db, o.depotId);
   const lines = new Map(o.lines.map((l) => [l.ean, { ean: l.ean, name: l.name, qty: l.qty }]));
   for (const l of cart?.lines ?? []) {
     const cur = lines.get(l.ean);
@@ -363,6 +360,13 @@ function buyer(db, ctx) {
   return depot;
 }
 
+/** Prix d'une ligne d'achat, au centime : celui qui est saisi, sinon `known`. */
+function linePrice(l, known) {
+  const price = l.price === undefined || l.price === '' || l.price === null ? known : Number(l.price);
+  if (!Number.isFinite(price) || price < 0 || price > 1_000_000) fail(`Prix invalide pour ${l.name}.`);
+  return Math.round(price * 100) / 100;
+}
+
 export function savePurchaseDraft(db, ctx, p) {
   const { id, supplierId, lines, note } = obj(p);
   const depot = buyer(db, ctx);
@@ -374,11 +378,7 @@ export function savePurchaseDraft(db, ctx, p) {
   if (id && (!existing || existing.kind !== 'supplier')) fail('Commande introuvable.', 'notfound');
   if (existing && existing.status !== 'draft') fail('Cette commande a déjà été envoyée au fournisseur.');
   if (existing && existing.depotId !== depot.id) fail('Commande d\'un autre dépôt.', 'forbidden');
-  const priced = items.map((l) => {
-    const price = l.price === undefined || l.price === '' || l.price === null ? db.articles[l.ean].price : Number(l.price);
-    if (!Number.isFinite(price) || price < 0 || price > 1_000_000) fail(`Prix invalide pour ${l.name}.`);
-    return { ean: l.ean, name: l.name, qty: l.qty, price: Math.round(price * 100) / 100 };
-  });
+  const priced = items.map((l) => ({ ean: l.ean, name: l.name, qty: l.qty, price: linePrice(l, db.articles[l.ean].price) }));
   const o = existing ?? { id: newId(ctx), kind: 'supplier', no: 0, status: 'draft', depotId: depot.id, createdAt: ctx.now.toISOString(), createdBy: ctx.user.name };
   o.supplierId = supplier.id;
   o.lines = priced;
@@ -403,9 +403,7 @@ export function setPurchaseLines(db, ctx, p) {
   const next = new Map((o?.lines ?? []).map((l) => [l.ean, l]));
   for (const l of readLines(db, lines, { allowZero: true })) {
     if (l.qty === 0) { next.delete(l.ean); continue; }
-    const price = l.price === undefined || l.price === '' || l.price === null ? next.get(l.ean)?.price ?? db.articles[l.ean].price : Number(l.price);
-    if (!Number.isFinite(price) || price < 0 || price > 1_000_000) fail(`Prix invalide pour ${l.name}.`);
-    next.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty, price: Math.round(price * 100) / 100 });
+    next.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty, price: linePrice(l, next.get(l.ean)?.price ?? db.articles[l.ean].price) });
   }
   if (next.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
   if (!next.size) {

@@ -8,7 +8,7 @@ import { store, lockout, prefs, db, state } from '../state.js';
 import { verifyPin, pinPolicy, upgradeLegacyPins } from '../../core/auth.js';
 import { buildDemoDb, buildFreshDb } from '../../core/seed.js';
 import { ROLES } from '../../core/config.js';
-import { keypadHtml, dotsHtml, bindKeypad } from '../keypad.js';
+import { keypadHtml, dotsHtml, bindKeypad, newPinFields } from '../keypad.js';
 import { hasKeyboard } from '../numpad.js';
 import { startSession, knownPeople } from '../session.js';
 import { keyOf, prepare, unlock, unlockWith, unlockIcon } from '../unlock.js';
@@ -175,8 +175,7 @@ function setup() {
       <label class="field"><span class="field__label">Nom du dépôt</span><input class="input" name="depot" required maxlength="60" placeholder="Atelier Paris" autocomplete="off" data-autofocus></label>
       <label class="field"><span class="field__label">Code (facultatif)</span><input class="input" name="code" maxlength="10" placeholder="DEP-01" autocomplete="off" autocapitalize="characters"></label>
       <label class="field"><span class="field__label">Administrateur</span><input class="input" name="admin" required maxlength="60" placeholder="Prénom Nom" autocomplete="off"></label>
-      <label class="field"><span class="field__label">PIN de l'administrateur (6 à 8 chiffres)</span><input class="input input--mono" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>
-      <label class="field"><span class="field__label">Confirmer le PIN</span><input class="input input--mono" name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" required></label>
+      ${newPinFields}
       <p class="field__error" data-err role="alert"></p>
       <button type="submit" class="btn btn--primary btn--block">Créer et continuer</button>
       <button type="button" class="btn btn--ghost btn--block" data-action="login.back">Retour</button>

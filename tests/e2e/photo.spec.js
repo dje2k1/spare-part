@@ -267,7 +267,7 @@ test.describe('reconnaître une pièce', () => {
       await held;
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply({ seen: 'Zip', name: '', family: '', matches: [] })) });
     });
-    await page.evaluate(() => { const real = window.fetch; window.fetch = (url, { signal, ...init }) => real(url, init); }); // un appel que rien n'interrompt
+    await page.evaluate(() => { const real = window.fetch; window.fetch = (url, init) => real(url, { ...init, signal: undefined }); }); // un appel que rien n'interrompt
     await key(page);
     await go(page, '#/photo');
     await shoot(page);

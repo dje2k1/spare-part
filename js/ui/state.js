@@ -23,7 +23,7 @@ export const store = createStore({ storage });
 export const lockout = createLockout({ storage, key: KEYS.lock });
 
 /**
- * @type {{session: null|{user:{id:string,name:string,role:string,depotId:string}, depotId:string, loginAt:number},
+ * @type {{session: null|{user:{id:string,name:string,role:string,depotId:string}, depotId:string},
  *         online:boolean, serverMode:boolean}}
  * `serverMode` : l'application est servie par le serveur de synchronisation (sinon : autonome, données locales).
  */
@@ -35,7 +35,7 @@ export const depot = () => store.db.depots[state.session.depotId];
 export const can = (permission) => Boolean(state.session) && canRole(state.session.user.role, permission);
 
 /** Contexte passé aux opérations métier. */
-export const ctx = () => ({ user: { ...state.session.user }, depotId: state.session.depotId, now: new Date() });
+const ctx = () => ({ user: { ...state.session.user }, depotId: state.session.depotId, now: new Date() });
 
 // Mode serveur : un moteur de synchronisation prend en charge l'exécution (anticipée sur l'appareil,
 // puis confirmée par le serveur). Sans serveur : exécution locale transactionnelle.

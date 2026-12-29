@@ -38,7 +38,7 @@ export function hasValidCheck(code) {
 }
 
 // ── Codes internes (préfixe GS1 « 200 » = circulation restreinte, usage interne) ──
-export const INTERNAL_PREFIX = '200';
+const INTERNAL_PREFIX = '200';
 
 export function internalEan(seq) {
   const body = INTERNAL_PREFIX + String(seq).padStart(9, '0');

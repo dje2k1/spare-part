@@ -4,7 +4,7 @@
 // l'utilisateur (bandeau « Mettre à jour ») au lieu d'être imposée en pleine saisie.
 //
 // ⚠ La liste PRECACHE est générée : `npm run sw` (vérifiée par tests/unit/pwa.test.js).
-const VERSION = '4.0.0-67053e55';
+const VERSION = '4.0.0-e382c5fb';
 const CACHE = `mode-stock-${VERSION}`;
 
 // <PRECACHE>

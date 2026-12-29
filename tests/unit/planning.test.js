@@ -23,14 +23,14 @@ test('consommation : moyenne journalière, régularité, fenêtre raccourcie pou
   const db = orgDb();
   db.usage[IDS.paris] = { [EAN.zip]: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [W - 13 + i, 14])) };
   const st = p.usageStats(db, IDS.paris, EAN.zip, NOW);
-  assert.equal(st.weeks, 13);
+  assert.equal(st.series.length, 13);
   assert.ok(Math.abs(st.avgDaily - (13 * 14) / (13 * 7 + st.series.length * 0 + ((NOW.getUTCDay() + 6) % 7) + 1)) < 1e-9);
   assert.equal(st.sdDaily, 0, 'consommation parfaitement régulière');
   assert.equal(st.confidence, 'high');
   // Article récent : 2 semaines de données → fenêtre de 4 semaines (pas 13)
   db.usage[IDS.paris][EAN.button] = { [W - 2]: 20, [W - 1]: 20 };
   const recent = p.usageStats(db, IDS.paris, EAN.button, NOW);
-  assert.equal(recent.weeks, 4);
+  assert.equal(recent.series.length, 4);
   assert.equal(recent.confidence, 'low');
   assert.equal(p.usageStats(db, IDS.paris, EAN.clasp, NOW).confidence, 'none');
 });
@@ -42,13 +42,12 @@ test('seuils proposés : délai × consommation + stock de sécurité, couvertur
   db.usage[IDS.paris] = { [EAN.button]: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [W - 13 + i, 14])) };
   const pr = p.proposeLevel(db, paris, db.articles[EAN.button], NOW);
   assert.equal(pr.lead, 2);
-  assert.equal(pr.safety, 0);
-  assert.equal(pr.min, Math.ceil(pr.avgDaily * 2));
+  assert.equal(pr.min, Math.ceil(pr.avgDaily * 2), 'régulier : aucun stock de sécurité');
   assert.equal(pr.max, Math.ceil(pr.min + pr.avgDaily * 14));
   // Irrégulier → stock de sécurité > 0 ; conditionnement de 10 pour le zip
   db.usage[IDS.paris][EAN.zip] = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [W - 13 + i, i % 2 ? 30 : 2]));
   const z = p.proposeLevel(db, paris, db.articles[EAN.zip], NOW);
-  assert.ok(z.safety > 0);
+  assert.ok(z.min > Math.ceil(z.avgDaily * z.lead), 'un stock de sécurité s\'ajoute');
   assert.equal(z.max % 10, 0, 'maximum arrondi au conditionnement');
   // L'entrepôt utilise le délai du fournisseur (10 j pour YKK)
   db.usage[ORG.central] = { [EAN.zip]: { [W - 1]: 70, [W - 2]: 70, [W - 3]: 70, [W - 4]: 70 } };

@@ -19,11 +19,11 @@ export const LABEL_FORMATS = {
 };
 
 export const PRINTER_TYPES = {
-  office: { label: 'Imprimante de bureau (planches A4)', formats: ['a4-3x8', 'a4-3x7', 'a4-2x7', 'a4-plain'] },
-  thermal: { label: 'Imprimante thermique (rouleau)', formats: ['roll-50x25', 'roll-60x40', 'roll-100x50'] },
+  office: { label: 'Bureau (A4)', formats: ['a4-3x8', 'a4-3x7', 'a4-2x7', 'a4-plain'] },
+  thermal: { label: 'Thermique', formats: ['roll-50x25', 'roll-60x40', 'roll-100x50'] },
 };
 
-export const DEFAULT_PRINTER = { type: 'office', format: 'a4-3x8', dpi: 203, output: 'print', offsetX: 0, offsetY: 0 };
+const DEFAULT_PRINTER = { type: 'office', format: 'a4-3x8', dpi: 203, output: 'print', offsetX: 0, offsetY: 0 };
 
 /** Profil d'impression valide (préférence d'appareil potentiellement ancienne ou altérée). */
 export function normalizePrinter(p) {

@@ -1,9 +1,9 @@
 // Reconnaître une pièce sans étiquette. La photo part avec les noms du catalogue — ni stock, ni prix, ni fournisseur — et
 // le modèle désigne les lignes qui lui ressemblent. Sa réponse est une donnée NON FIABLE : seuls comptent les numéros de la
 // liste envoyée, et rien ne bouge en stock sans un appui.
-import { AI, str, readAnswer, callApi, callServer } from './ai.js';
+import { AI, readAnswer, callApi, callServer } from './ai.js';
 import { articleLocations, stockOf } from './queries.js';
-import { fold } from '../lib/text.js';
+import { fold, clean } from '../lib/text.js';
 import { LIMITS } from './config.js';
 
 export const IDENTIFY = { maxParts: 3000, maxMatches: 5 };
@@ -51,7 +51,7 @@ export function partsToCompare(db, depotId) {
   return list.map(({ ean, name, family, ref }) => ({ ean, name, family, ref })).sort((a, b) => (a.ean < b.ean ? -1 : 1));
 }
 
-const cell = (v) => str(v, LIMITS.name).replaceAll('|', '/');
+const cell = (v) => clean(v, LIMITS.name).replaceAll('|', '/');
 export function buildIdentify({ base64, mime = 'image/jpeg', parts }) {
   const lines = parts.map((p, i) => [i + 1, cell(p.name), cell(p.family), cell(p.ref)].join(' | '));
   return {
@@ -73,10 +73,10 @@ function tidy(raw, eanOf, families) {
     const ean = eanOf(m);
     if (!ean || seen.has(ean)) return [];
     seen.add(ean);
-    return [{ ean, confidence: LEVELS.includes(m.confidence) ? m.confidence : 'low', why: str(m.why, 120) }];
+    return [{ ean, confidence: LEVELS.includes(m.confidence) ? m.confidence : 'low', why: clean(m.why, 120) }];
   }).sort((a, b) => LEVELS.indexOf(a.confidence) - LEVELS.indexOf(b.confidence)).slice(0, IDENTIFY.maxMatches);
-  const family = fold(str(raw?.family, LIMITS.short));
-  return { seen: str(raw?.seen, 200), name: str(raw?.name, LIMITS.name), family: families.find((f) => f && fold(f) === family) ?? '', matches };
+  const family = fold(clean(raw?.family, LIMITS.short));
+  return { seen: clean(raw?.seen, 200), name: clean(raw?.name, LIMITS.name), family: families.find((f) => f && fold(f) === family) ?? '', matches };
 }
 
 /** Réponse de l'API pour la liste `parts` → { seen, name, family, matches: [{ ean, confidence, why }] } */

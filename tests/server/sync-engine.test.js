@@ -59,7 +59,7 @@ test('deux appareils : une saisie sur l\'un apparaît sur l\'autre ; états iden
   const was = stockOf(a.engine.db, a.me.depotId, ean);
   a.run('moveStock', { type: 'out', ean, qty: 2 });
   assert.equal(stockOf(a.engine.db, a.me.depotId, ean), was - 2, 'effet immédiat sur l\'appareil');
-  assert.equal(a.engine.status().mine, 1);
+  assert.equal(a.engine.status().pending, 1);
   await a.engine.flush();
   assert.equal(a.engine.status().pending, 0);
   assert.equal(stockOf(srv.app.store.db, a.me.depotId, ean), was - 2);
@@ -271,10 +271,8 @@ test('file partagée entre comptes : seules les opérations du compte connecté 
   await sophie.engine.resync();
   sophie.run('moveStock', { type: 'in', ean, qty: 1 });
   await sophie.engine.flush();
-  const st = sophie.engine.status();
-  assert.equal(st.mine, 0);
-  assert.equal(st.pending, 1);
-  assert.deepEqual(st.others, ['Julie Laurent']);
+  assert.equal(sophie.engine.status().pending, 1);
+  assert.deepEqual(sophie.engine.pending().map((e) => e.user.name), ['Julie Laurent']);
 });
 
 test('session expirée : les opérations restent en attente, état « expired » signalé', async () => {

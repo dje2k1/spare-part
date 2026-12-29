@@ -18,7 +18,7 @@ export function createBackups({ dir, keep = 14, now = () => new Date(), log = co
   let timer = null;
 
   const list = () => readdirSync(dir).filter((n) => NAME.test(n)).sort().reverse()
-    .map((name) => { const st = statSync(join(dir, name)); return { name, day: NAME.exec(name)[1], size: st.size, savedAt: st.mtime.toISOString() }; });
+    .map((name) => ({ name, day: NAME.exec(name)[1], size: statSync(join(dir, name)).size }));
 
   /** Écrit (ou remplace) la sauvegarde du jour, puis supprime les plus anciennes au-delà de `keep`. */
   function run() {

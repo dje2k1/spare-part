@@ -222,7 +222,6 @@ export function record(db) {
       for (let i = undo.length - 1; i >= 0; i--) undo[i]();
       undo.length = 0;
     },
-    get changed() { return dirty1.size > 0 || dirty2.size > 0 || metaDirty || logs.history.pre > 0 || logs.audit.pre > 0 || logs.history.mod.size > 0 || logs.audit.mod.size > 0; },
   };
 }
 
@@ -268,7 +267,7 @@ export function applyPatch(db, patch, { keepLog = null } = {}) {
 }
 
 /** Copie diffusable : sans empreintes de PIN (un appareil ne doit pas pouvoir les attaquer hors ligne). */
-export function publicUser(u) {
+function publicUser(u) {
   if (!u) return u;
   return { ...u, pin: null, ...(u.pin?.len ? { pinLen: u.pin.len } : {}) };
 }

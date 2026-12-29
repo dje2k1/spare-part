@@ -337,7 +337,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 function normJob(j, out, nowIso) {
   if (!isObj(j)) return null;
   const id = safeId(j.id);
-  if (!id || !out.depots[j.depotId] || !Object.hasOwn(JOB_STATUS, String(j.status))) return null;
+  if (!id || !out.depots[j.depotId] || !JOB_STATUS.includes(j.status)) return null;
   const job = {
     id, no: nonNeg(j.no, 1e9), depotId: j.depotId, status: j.status, ref: str(j.ref, LIMITS.ref), title: str(j.title, LIMITS.name), note: str(j.note, LIMITS.note),
     lines: normParts(j.lines, out, LIMITS.jobLines, (l) => ({ ean: l.ean, name: l.name, qty: nonNeg(l.qty, LIMITS.maxQty), used: nonNeg(l.used, LIMITS.maxQty) })),

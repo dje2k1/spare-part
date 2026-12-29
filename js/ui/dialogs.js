@@ -147,7 +147,6 @@ export function closeSheet({ drop = false } = {}) {
     setTimeout(() => { if (dlg.open && gen === sheetGen) shut(dlg); }, 400);
   });
 }
-export const isSheetOpen = () => sheet().open;
 
 function afterSheetClosed() {
   if (turning) { turning = false; return; }

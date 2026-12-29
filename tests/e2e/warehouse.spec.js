@@ -33,7 +33,6 @@ test('douchette pendant qu\'un champ quantité a le focus : le champ est restaur
 
 test('inventaire : chaque lecture de la pièce affichée ajoute 1 ; une autre pièce de l\'inventaire s\'affiche', async ({ page }) => {
   await loginDemo(page, SOPHIE);
-  const d = await db(page);
   await go(page, '#/inventory');
   await page.locator('[data-action="inv.start"]').click();
   const now = page.getByTestId('inv-now'), qty = page.locator('#inv-qty');

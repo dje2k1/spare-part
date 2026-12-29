@@ -135,9 +135,11 @@ test('stockage plein au journal : l\'instantané prend le relais, l\'opération 
   const { storage, s } = fresh();
   const real = storage.setItem;
   storage.setItem = (k, v) => { if (k === KEYS.log && String(v).includes('\n')) throw new Error('QuotaExceededError'); real(k, v); };
+  const events = [];
+  s.subscribe((e) => events.push(e));
   setZip(s, 33);
   assert.equal(zip(open(storage)), 33);
-  assert.equal(s.status.saveError, null);
+  assert.ok(!events.includes('save-error'));
 });
 
 test('stockage bloqué puis rétabli : les opérations gardées en mémoire ne sont ni annulées ni perdues', () => {
@@ -154,7 +156,7 @@ test('stockage bloqué puis rétabli : les opérations gardées en mémoire ne s
   s.run((db) => { db.stocks[IDS.paris][EAN.clasp] = 5; });
   const back = open(storage).db.stocks[IDS.paris];
   assert.deepEqual([back[EAN.zip], back[EAN.button], back[EAN.clasp]], [41, 77, 5]);
-  assert.equal(s.status.saveError, null);
+  assert.ok(events.lastIndexOf('saved') > events.lastIndexOf('save-error'));
 });
 
 test('deux onglets : chacun reprend les opérations de l\'autre avant d\'écrire', () => {

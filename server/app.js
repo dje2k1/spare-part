@@ -207,7 +207,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
   /** Compte verrouillé après des PIN erronés : trace dans le journal d'audit (au nom du compte visé). */
   const recordLockout = (r) => { if (r.lockout) store.serverOp('recordAuth', { kind: 'lockout', failures: r.lockout.failures }, r.lockout.user, r.lockout.user.depotId); };
 
-  const pinCode = (r) => (r.status === 503 ? 'busy' : 'pin');
+  const pinError = (r, code = r.status === 503 ? 'busy' : 'pin') => new HttpError(r.status, r.error, { code, retryMs: r.retryMs ?? 0 });
   /** Code d'accès de l'entreprise exigé avant toute session (annuaire, défi de connexion). */
   function checkOrg(req, code) {
     const org = auth.checkOrgFrom(code, ipOf(req));
@@ -239,7 +239,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.login(json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 403 ? 'org' : pinCode(r), retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw pinError(r, r.status === 403 ? 'org' : undefined);
       opened(req, res, r, 'login');
     },
 
@@ -249,7 +249,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.changePin(s, json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw pinError(r);
       const out = store.serverOp('changeOwnPin', { pin: r.record }, s.user, s.depotId);
       if (out.status !== 'ok') throw new HttpError(400, out.message || 'PIN refusé.');
       auth.keys.renew(json.key, s.user.id, before);
@@ -262,7 +262,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.newKey(s, json?.pin, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw pinError(r);
       send(req, res, 200, { challenge: r.challenge });
     },
 
@@ -386,7 +386,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const params = json?.params && typeof json.params === 'object' ? json.params : {};
       const r = await auth.approve({ userId: json?.userId, pin: json?.pin, depotId: params.depotId }, 'inventory', ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw pinError(r);
       if (!spendOps(s.user.id, 1)) throw new HttpError(429, 'Trop d\'opérations envoyées en peu de temps : réessayez dans un instant.', { code: 'rate' });
       const out = store.apply({ opId: json?.opId, name: 'commitInventory', params: signedBy(params, r.user.name), depotId: params.depotId }, s.user);
       if (out.status === 'rejected') throw new HttpError(400, out.message, { code: out.code });

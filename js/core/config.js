@@ -45,6 +45,8 @@ export const LIMITS = {
 
 /** Poids maximal d'un envoi d'opérations (octets) : limite du serveur, que les appareils respectent en découpant leurs envois. */
 export const SYNC_BYTES = 2 * 1024 * 1024;
+/** Journaux gardés par un appareil relié au serveur (qui, lui, conserve tout) : instantané reçu, puis copie locale. */
+export const REPLICA_LOGS = { history: 4000, audit: 1500 };
 
 export const ROLES = {
   admin: { label: 'Administrateur', hint: 'Accès complet, tous les dépôts' },
@@ -100,7 +102,7 @@ export const ORDER_STATUS = {
 export const ORDER_LIMITS = { lines: 500 };
 
 /** Dossier de réparation : ouvert, il réserve ses pièces (voir ops-work.js). */
-export const JOB_STATUS = { open: 'En cours', done: 'Terminée', cancelled: 'Annulée' };
+export const JOB_STATUS = ['open', 'done', 'cancelled'];
 
 export const DEFAULT_SETTINGS = {
   sessionMinutes: 15,
