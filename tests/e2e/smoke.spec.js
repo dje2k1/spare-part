@@ -3,7 +3,7 @@ import { test, expect, seedDemo, login, loginDemo, db } from './helpers.js';
 test('première visite : accueil d\'installation, démo, connexion en 3 temps', async ({ page }) => {
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'Bienvenue' })).toBeVisible();
-  await page.getByRole('button', { name: /données de démonstration/i }).click();
+  await page.getByRole('button', { name: 'Essayer la démonstration' }).click();
   // choix du dépôt → profil → PIN
   await expect(page.getByRole('heading', { name: 'Où travaillez-vous ?' })).toBeVisible();
   await page.locator('[data-action="login.depot"]').first().click();
@@ -11,7 +11,7 @@ test('première visite : accueil d\'installation, démo, connexion en 3 temps', 
   await page.locator('[data-action="login.user"]', { hasText: 'Administrateur' }).click();
   for (const d of '1234') await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
-  await expect(page.getByTestId('version-pill')).toHaveText(/Version 3/);
+  await expect(page.getByTestId('version-pill')).toHaveText('Version 4.0');
 });
 
 test('accueil magasinier : recherche, 4 tuiles avec compteurs, « Aujourd\'hui », briefing du jour', async ({ page }) => {
@@ -34,7 +34,8 @@ test('accueil de l\'entrepôt central : préparer, réceptionner, sortir, comman
   await loginDemo(page, { name: 'Karim Benali', pin: '2468', depot: 'Entrepôt' });
   await expect(page.locator('.tile__title')).toHaveText(['Préparer', 'Réceptionner', 'Sortir', 'Commander']);
   await page.getByTestId('lookup').click();
-  await expect(page.locator('#topbar-title')).toHaveText('Rechercher une pièce');
+  await expect(page.locator('#topbar-title')).toHaveText('Rechercher');
+  await expect(page.locator('#find-q')).toBeFocused();
 });
 
 test('captures (design)', async ({ page }, info) => {
@@ -52,6 +53,9 @@ test('captures (design)', async ({ page }, info) => {
   await page.locator('.keypad [data-key="3"]').click();
   await page.locator('.keypad [data-key="4"]').click();
   await expect(page.locator('#app')).toBeVisible();
+  await page.screenshot({ path: `${dir}/03-journee.png` });
+  await page.getByRole('button', { name: 'C\'est parti' }).click();
+  await expect(page.locator('#sheet[open]')).toHaveCount(0);
   await page.screenshot({ path: `${dir}/04-accueil.png` });
   await page.screenshot({ path: `${dir}/04-accueil-full.png`, fullPage: true });
   await page.locator('[data-action="menu.open"]').first().click();

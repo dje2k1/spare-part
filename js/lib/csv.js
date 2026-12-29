@@ -1,21 +1,17 @@
-// CSV : lecture robuste (RFC 4180 : guillemets, guillemets échappés, retours ligne dans un champ,
-// \r\n, BOM, séparateur ; , ou tabulation détecté) et écriture compatible Excel FR.
+// CSV : lecture robuste (RFC 4180 : guillemets, guillemets échappés, retours ligne dans un champ, \r\n, BOM, séparateur
+// ; , ou tabulation détecté) et écriture compatible Excel FR. Tableau et titres de colonnes : voir tabular.js.
 
-/** Détecte le séparateur d'après la première ligne (hors guillemets). */
+/**
+ * Séparateur d'un texte : celui que portent la plupart de ses premières lignes, hors guillemets. Une ligne de présentation
+ * peut n'en avoir aucun, et un prix « 1,50 » contient une virgule : tabulation et point-virgule passent donc d'abord.
+ */
 export function detectSeparator(text) {
-  const first = String(text).replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
-  const count = (ch) => {
-    let n = 0, q = false;
-    for (const c of first) { if (c === '"') q = !q; else if (c === ch && !q) n++; }
-    return n;
-  };
-  const cands = [[';', count(';')], [',', count(',')], ['\t', count('\t')]];
-  cands.sort((a, b) => b[1] - a[1]);
-  return cands[0][1] > 0 ? cands[0][0] : ';';
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r\n?|\n/, 20).filter((l) => l.trim()).map((l) => l.replace(/"[^"]*"/g, ''));
+  return ['\t', ';', ','].find((sep) => lines.filter((l) => l.includes(sep)).length * 2 >= Math.max(1, lines.length)) ?? ';';
 }
 
-/** Découpe le texte en enregistrements `{ fields, line }` (`line` = n° de ligne source, 1 = première). */
-function scan(text, sep) {
+/** Lignes non vides d'un texte séparé : `{ fields, line }` (`line` : n° de ligne source, 1 = première). Même forme que `openXlsx`. */
+export function readLines(text, sep = detectSeparator(text)) {
   const src = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'); // fins de ligne normalisées
   const records = [];
   let rec = [], field = '', inQuotes = false, i = 0, touched = false, line = 1, recLine = 1;
@@ -44,31 +40,21 @@ function scan(text, sep) {
   return records.filter((r) => r.fields.some((f) => f !== ''));
 }
 
-/** Découpe tout le texte en enregistrements (tableaux de champs). */
-export function parseRecords(text, sep = detectSeparator(text)) {
-  return scan(text, sep).map((r) => r.fields);
-}
-
 /** En-tête normalisé : minuscules, sans accents ni ponctuation (« Désignation » → « designation »). */
 export const normHeader = (h) =>
   String(h ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Texte CSV → { headers, rows:[{col:valeur}], line } ; `line` = n° de ligne source (1 = en-tête). */
-export function parse(text) {
-  const records = scan(text, detectSeparator(text));
-  if (!records.length) return { headers: [], rows: [] };
-  const headers = records[0].fields.map(normHeader);
-  const rows = records.slice(1).map(({ fields, line }) => {
-    const o = { _line: line };
-    headers.forEach((h, i) => { if (h) o[h] = fields[i] ?? ''; });
-    return o;
-  });
-  return { headers: headers.filter(Boolean), rows };
-}
+const two = (n) => String(n).padStart(2, '0');
+/** Écriture française, reconnue par Excel : virgule décimale, « 28/12/2026 09:05 ». */
+const french = (v) => {
+  if (typeof v === 'number') return String(v).replace('.', ',');
+  if (!(v instanceof Date)) return String(v ?? '');
+  return Number.isNaN(v.getTime()) ? '' : `${two(v.getDate())}/${two(v.getMonth() + 1)}/${v.getFullYear()} ${two(v.getHours())}:${two(v.getMinutes())}`;
+};
 
 /** Neutralise l'injection de formules (=, +, -, @, tab, CR) à l'ouverture dans un tableur. */
 export const safeCell = (v) => {
-  const s = String(v ?? '');
+  const s = french(v);
   return /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+([.,]\d+)?$/.test(s) ? `'${s}` : s;
 };
 

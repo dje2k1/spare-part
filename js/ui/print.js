@@ -5,7 +5,7 @@ import { html } from '../lib/text.js';
 import { ean13Svg, hasValidCheck } from '../lib/ean.js';
 import { qrSvg, locationPayload } from '../lib/qr.js';
 import { LABEL_FORMATS, sheetPages, expandCopies, normalizePrinter } from '../lib/labels.js';
-import { $, setHtml, cssVars } from './dom.js';
+import { $, $$, setHtml, cssVars } from './dom.js';
 import { locCode } from '../core/queries.js';
 import { prefs } from './state.js';
 
@@ -21,8 +21,8 @@ function printNow(content, pageRule = '') {
   setPageRule(pageRule);
   const clear = () => { setHtml(root, html``); setPageRule(''); window.removeEventListener('afterprint', clear); };
   window.addEventListener('afterprint', clear);
-  // Laisse le navigateur peindre le contenu avant d'ouvrir la boîte d'impression
-  requestAnimationFrame(() => setTimeout(() => window.print(), 50));
+  // Laisse le navigateur peindre le contenu (et décoder une signature) avant d'ouvrir la boîte d'impression
+  Promise.all($$('img', root).map((img) => img.decode().catch(() => {}))).then(() => requestAnimationFrame(() => setTimeout(() => window.print(), 50)));
 }
 
 // ── Étiquettes ──
@@ -69,9 +69,9 @@ export function printLabels(items, { copies = 1 } = {}) {
 // ── Documents (état de stock, bon de livraison, bon de commande, rapport) ──
 /**
  * Document tabulaire générique. columns : [{label, num?}] ; rows : tableaux de valeurs ; `alert` : index
- * de lignes à mettre en évidence.
+ * de lignes à mettre en évidence. `signed` : { image, by }, signature recueillie à l'écran.
  */
-export function printDocument({ title, subtitle = '', meta = '', columns, rows, alert = new Set(), notes = '', signatures = false, now = new Date() }) {
+export function printDocument({ title, subtitle = '', meta = '', columns, rows, alert = new Set(), notes = '', signatures = false, signed = null, now = new Date() }) {
   printNow(html`
     <h1 class="print-title">MODE</h1><p class="print-sub">${title}</p>
     <p class="print-meta">${subtitle}${subtitle ? ' · ' : ''}${now.toLocaleString('fr-FR')}${meta ? html` · ${meta}` : ''}</p>
@@ -79,6 +79,7 @@ export function printDocument({ title, subtitle = '', meta = '', columns, rows, 
     <tbody>${rows.map((r, i) => html`<tr class="${alert.has(i) ? 'alert' : ''}">${r.map((v, j) => html`<td class="${columns[j]?.num ? 'num' : ''}">${v ?? '—'}</td>`)}</tr>`)}</tbody></table>
     ${notes ? html`<p class="print-notes">${notes}</p>` : ''}
     ${signatures ? html`<div class="print-sign"><div>Préparé par</div><div>Reçu par</div></div>` : ''}
+    ${signed ? html`<div class="print-signed"><img src="${signed.image}" alt="Signature"><p>Validé par ${signed.by}, le ${now.toLocaleDateString('fr-FR')}</p></div>` : ''}
     <div class="print-foot"><span>MODE — Confidentiel</span><span>${subtitle}</span></div>`, '@page { size: A4 portrait; margin: 10mm; }');
 }
 

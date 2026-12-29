@@ -45,6 +45,20 @@ test('aucun import inutilisé', () => {
   assert.deepEqual(bad, []);
 });
 
+test('toute fonction partagée appelée dans un module y est importée ou définie (sinon : écran blanc à l\'exécution)', () => {
+  const shared = new Set(jsFiles.flatMap((f) => [...src(f).matchAll(/^export (?:async )?(?:function|const|class) ([\w$]+)/gm)].map((m) => m[1])));
+  const bad = [];
+  for (const f of jsFiles) {
+    const text = src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(?:^|\s)\/\/ .*$/gm, '');
+    const called = new Set([...text.matchAll(/(?<![\w$.'"-])([a-zA-Z$][\w$]*)(?:\(|(?<=\bhtml)`)/g)].map((m) => m[1]).filter((n) => shared.has(n)));
+    for (const n of called) {
+      const known = new RegExp(`(?:function\\*?|const|let|class|as)\\s+${esc(n)}(?![\\w$])|[{(,[]\\s*${esc(n)}\\s*(?:[,})\\]=]|$)|(?<![\\w$])${esc(n)} =>|^\\s+(?:async )?${esc(n)}\\([^)]*\\) \\{`, 'm');
+      if (!known.test(text)) bad.push(`${rel(f)} : « ${n} » appelé sans être importé`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test('aucun export de simple ré-export d\'imports (réflexe de masquage d\'imports inutiles)', () => {
   const bad = [];
   for (const f of jsFiles) {

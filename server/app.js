@@ -6,13 +6,18 @@
 //   POST /api/directory           annuaire de connexion (dépôts, comptes) contre le code d'accès
 //   POST /api/login | /api/logout session par cookie HttpOnly
 //   POST /api/pin                 changer son PIN (PIN actuel vérifié par le serveur)
+//   POST /api/key/new | /api/key  activer Face ID ou l'empreinte sur un appareil : défi contre le PIN, puis clé publique
+//   POST /api/key/challenge       défi à signer pour se connecter (contre le code d'accès) · /api/key/login : la réponse
+//   POST /api/key/remove          désactiver
 //   GET  /api/session             session en cours
 //   GET  /api/snapshot            état complet (sans PIN) pour un appareil
 //   GET  /api/events?since=v      événements manqués
 //   GET  /api/state               version + empreinte (contrôle de divergence)
 //   GET  /api/stream              flux temps réel (Server-Sent Events)
 //   POST /api/ops                 opérations d'un appareil (file d'attente hors ligne)
-//   POST /api/ai/analyze          analyse photo (clé API côté serveur)
+//   POST /api/inventory           inventaire validé par un autre responsable, qui donne son PIN
+//   POST /api/ai/analyze          pièces détachées d'un produit photographié (clé API côté serveur)
+//   POST /api/ai/identify         pièce du catalogue la plus ressemblante à une photo (ouvert aux magasiniers)
 //   GET  /api/admin/backup        sauvegarde complète (administrateur)
 //   POST /api/admin/restore       restauration (administrateur)
 //   GET  /api/admin/backups       sauvegardes automatiques quotidiennes (liste) · /api/admin/backups/file?name=… (fichier)
@@ -26,7 +31,8 @@ import { createAiProxy } from './ai.js';
 import { createBackups } from './backups.js';
 import { makeBackup, parseBackup } from '../js/core/schema.js';
 import { can } from '../js/core/auth.js';
-import { APP_VERSION } from '../js/core/config.js';
+import { partsToCompare } from '../js/core/identify.js';
+import { APP_VERSION, SYNC_BYTES } from '../js/core/config.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -41,13 +47,18 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
   + "connect-src 'self' https://api.anthropic.com; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
   + "form-action 'none'; frame-ancestors 'none'";
 
-const LIMITS = { json: 64 * 1024, ops: 2 * 1024 * 1024, ai: 8 * 1024 * 1024, restore: 30 * 1024 * 1024, opsPerRequest: 200, opsPerMinute: 1200, streamsPerSession: 6, streams: 2000 };
+const LIMITS = { json: 64 * 1024, ops: SYNC_BYTES, ai: 8 * 1024 * 1024, restore: 30 * 1024 * 1024, opsPerRequest: 200, opsPerMinute: 1200, streamsPerSession: 6, streams: 2000 };
 /**
  * Opérations que seul le serveur émet : une trace de connexion (sinon un appareil pourrait fabriquer ou noyer le
  * journal d'audit) et le changement de PIN (le PIN actuel doit être vérifié par le serveur : POST /api/pin).
  */
 export const SERVER_ONLY_OPS = new Set(['recordAuth', 'changeOwnPin']);
 const SERVER_LOGS = { history: 200_000, audit: 100_000 };
+/**
+ * Un inventaire porte le nom du responsable qui l'a validé. Dans une opération ordinaire, ce ne peut être que la personne
+ * connectée : le nom envoyé par l'appareil n'est pas cru. Un autre responsable donne son PIN au serveur (POST /api/inventory).
+ */
+const signedBy = (params, name) => ({ ...(params && typeof params === 'object' ? params : {}), validator: { name } });
 
 class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -181,8 +192,33 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
     return s;
   }
 
+  /** Analyse de photo : droit, service configuré, appel abandonné si l'appareil s'en va. `ask(json, user, signal)`. */
+  async function askAi(req, res, perm, ask) {
+    const s = session(req, perm);
+    if (!aiProxy) throw new HttpError(404, 'Analyse photo non configurée sur le serveur.', { code: 'ai_off' });
+    const { json } = await readJson(req, LIMITS.ai);
+    const ctrl = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
+    const r = await ask(json, s.user, ctrl.signal);
+    if (r.status !== 200) throw new HttpError(r.status, r.error, { code: 'ai' });
+    return r;
+  }
+
   /** Compte verrouillé après des PIN erronés : trace dans le journal d'audit (au nom du compte visé). */
   const recordLockout = (r) => { if (r.lockout) store.serverOp('recordAuth', { kind: 'lockout', failures: r.lockout.failures }, r.lockout.user, r.lockout.user.depotId); };
+
+  const pinCode = (r) => (r.status === 503 ? 'busy' : 'pin');
+  /** Code d'accès de l'entreprise exigé avant toute session (annuaire, défi de connexion). */
+  function checkOrg(req, code) {
+    const org = auth.checkOrgFrom(code, ipOf(req));
+    if (org === 'blocked') throw new HttpError(429, 'Trop de tentatives depuis cette adresse : patientez quelques minutes.');
+    if (org !== 'ok') throw new HttpError(403, 'Code d\'accès incorrect.', { code: 'org' });
+  }
+  /** Session ouverte : trace dans le journal, cookie, réponse. */
+  function opened(req, res, r, kind) {
+    store.serverOp('recordAuth', { kind }, r.user, r.depotId);
+    send(req, res, 200, { user: r.user, depotId: r.depotId, v: store.version }, { 'Set-Cookie': cookie(req, r.token, sessionHours * 3600) });
+  }
 
   const cookie = (req, value, maxAge) => `${auth.COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${isHttps(req) ? '; Secure' : ''}`;
 
@@ -194,9 +230,7 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
 
     async 'POST /api/directory'(req, res) {
       const { json } = await readJson(req, LIMITS.json);
-      const org = auth.checkOrgFrom(json?.orgCode, ipOf(req));
-      if (org === 'blocked') throw new HttpError(429, 'Trop de tentatives depuis cette adresse : patientez quelques minutes.');
-      if (org !== 'ok') throw new HttpError(403, 'Code d\'accès incorrect.', { code: 'org' });
+      checkOrg(req, json?.orgCode);
       const meta = store.db.meta;
       send(req, res, 200, { ...auth.directory(), demoPins: meta.demo ? meta.demoPins ?? [] : [] });
     },
@@ -205,21 +239,59 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.login(json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 403 ? 'org' : r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
-      store.serverOp('recordAuth', { kind: 'login' }, r.user, r.depotId);
-      send(req, res, 200, { user: r.user, depotId: r.depotId, v: store.version }, { 'Set-Cookie': cookie(req, r.token, sessionHours * 3600) });
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 403 ? 'org' : pinCode(r), retryMs: r.retryMs ?? 0 });
+      opened(req, res, r, 'login');
     },
 
+    // `key` : clé de l'appareil qui change le PIN ; elle reste valable, celles des autres appareils tombent avec l'ancien PIN
     async 'POST /api/pin'(req, res) {
-      const s = session(req);
+      const s = session(req), before = s.user.pin?.salt;
       const { json } = await readJson(req, LIMITS.json);
       const r = await auth.changePin(s, json ?? {}, ipOf(req));
       recordLockout(r);
-      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.status === 503 ? 'busy' : 'pin', retryMs: r.retryMs ?? 0 });
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
       const out = store.serverOp('changeOwnPin', { pin: r.record }, s.user, s.depotId);
       if (out.status !== 'ok') throw new HttpError(400, out.message || 'PIN refusé.');
+      auth.keys.renew(json.key, s.user.id, before);
       auth.revokeUser(s.user.id, s.key); // les autres appareils de ce compte doivent se reconnecter
       send(req, res, 200, { ok: true, v: store.version });
+    },
+
+    async 'POST /api/key/new'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      const r = await auth.newKey(s, json?.pin, ipOf(req));
+      recordLockout(r);
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      send(req, res, 200, { challenge: r.challenge });
+    },
+
+    async 'POST /api/key'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      if (!(await auth.keys.add(s.user.id, json ?? {}, hostOf(req)))) throw new HttpError(400, 'Activation expirée ou refusée : recommencez.', { code: 'challenge' });
+      store.serverOp('recordAuth', { kind: 'key-on' }, s.user, s.depotId);
+      send(req, res, 200, { ok: true });
+    },
+
+    async 'POST /api/key/remove'(req, res) {
+      const s = session(req);
+      const { json } = await readJson(req, LIMITS.json);
+      if (auth.keys.remove(json?.id, s.user.id)) store.serverOp('recordAuth', { kind: 'key-off' }, s.user, s.depotId);
+      send(req, res, 200, { ok: true });
+    },
+
+    async 'POST /api/key/challenge'(req, res) {
+      const { json } = await readJson(req, LIMITS.json);
+      checkOrg(req, json?.orgCode);
+      send(req, res, 200, { challenge: auth.keys.challenge() });
+    },
+
+    async 'POST /api/key/login'(req, res) {
+      const { json } = await readJson(req, LIMITS.json);
+      const r = await auth.loginWithKey(json ?? {}, hostOf(req), ipOf(req));
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: r.code });
+      opened(req, res, r, 'key-login');
     },
 
     async 'POST /api/logout'(req, res) {
@@ -295,7 +367,8 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       const results = [];
       for (const op of list) {
         if (SERVER_ONLY_OPS.has(op?.name)) { results.push({ opId: op?.opId, status: 'rejected', code: 'forbidden', message: 'Opération réservée au serveur.' }); continue; }
-        const r = store.apply({ opId: op?.opId, name: op?.name, params: op?.params, depotId: op?.depotId, at: op?.at }, s.user);
+        const params = op?.name === 'commitInventory' ? signedBy(op.params, s.user.name) : op?.params;
+        const r = store.apply({ opId: op?.opId, name: op?.name, params, depotId: op?.depotId, at: op?.at }, s.user);
         if (r.status === 'ok') afterOp(op, s);
         results.push(r.status === 'rejected' ? { opId: op?.opId, status: r.status, code: r.code, message: r.message } : { opId: op?.opId, status: r.status, v: r.v });
       }
@@ -303,15 +376,31 @@ export async function createApp({ dataDir, staticDir, orgCode, bootstrap, ai = {
       send(req, res, 200, { results, v: store.version, ...(events === null ? { reset: true } : { events }) });
     },
 
+    /**
+     * `opId` fixé par l'appareil : un renvoi après une réponse perdue n'applique pas l'inventaire deux fois.
+     * `moved` : pièces dont le stock avait changé depuis qu'elles ont été comptées.
+     */
+    async 'POST /api/inventory'(req, res) {
+      const s = session(req, 'inventory');
+      const { json } = await readJson(req, LIMITS.ops);
+      const params = json?.params && typeof json.params === 'object' ? json.params : {};
+      const r = await auth.approve({ userId: json?.userId, pin: json?.pin, depotId: params.depotId }, 'inventory', ipOf(req));
+      recordLockout(r);
+      if (!r.ok) throw new HttpError(r.status, r.error, { code: pinCode(r), retryMs: r.retryMs ?? 0 });
+      if (!spendOps(s.user.id, 1)) throw new HttpError(429, 'Trop d\'opérations envoyées en peu de temps : réessayez dans un instant.', { code: 'rate' });
+      const out = store.apply({ opId: json?.opId, name: 'commitInventory', params: signedBy(params, r.user.name), depotId: params.depotId }, s.user);
+      if (out.status === 'rejected') throw new HttpError(400, out.message, { code: out.code });
+      send(req, res, 200, { ok: true, v: store.version, moved: out.result?.conflicts ?? 0 });
+    },
+
     async 'POST /api/ai/analyze'(req, res) {
-      const s = session(req, 'article.edit');
-      if (!aiProxy) throw new HttpError(404, 'Analyse photo non configurée sur le serveur.', { code: 'ai_off' });
-      const { json } = await readJson(req, LIMITS.ai);
-      const ctrl = new AbortController();
-      res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
-      const r = await aiProxy.analyze(json, s.user, ctrl.signal);
-      if (r.status !== 200) throw new HttpError(r.status, r.error, { code: 'ai' });
-      send(req, res, 200, { message: r.message });
+      const { message } = await askAi(req, res, 'article.edit', (json, user, signal) => aiProxy.analyze(json, user, signal));
+      send(req, res, 200, { message });
+    },
+
+    async 'POST /api/ai/identify'(req, res) {
+      const { found } = await askAi(req, res, 'move', (json, user, signal) => aiProxy.identify(json, user, signal, partsToCompare(store.db, String(json?.depotId ?? ''))));
+      send(req, res, 200, { found });
     },
 
     'GET /api/admin/backup'(req, res) {

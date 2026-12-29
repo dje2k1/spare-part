@@ -47,36 +47,26 @@ export function resolveEan(db, code) {
 
 export const families = (db) => [...new Set(Object.values(db.articles).map((a) => a.family).filter(Boolean))].sort(nat);
 
-/** Tous les codes d'emplacement d'un dépôt (suggestions de saisie). */
-export const depotLocationCodes = (db, depotId) =>
-  Object.values(db.locations).filter((l) => l.depotId === depotId).map(locCode).sort(nat);
+/** Emplacements d'un dépôt, dans l'ordre de marche (R1-A2 avant R1-A10). */
+export const depotPlaces = (db, depotId) => Object.values(db.locations).filter((l) => l.depotId === depotId).sort((a, b) => nat(locCode(a), locCode(b)));
 
-// ── Liste d'articles ──
+/** Tous les codes d'emplacement d'un dépôt (suggestions de saisie). */
+export const depotLocationCodes = (db, depotId) => depotPlaces(db, depotId).map(locCode);
+
 /**
- * @param {{q?:string, filter?:'all'|'alert'|'zero', family?:string, sort?:'loc'|'name'|'qty-asc'|'qty-desc'}} opt
- * @returns {{article:object, qty:number, status:string, locs:object[]}[]}
+ * Emplacements d'un dépôt, dans l'ordre de marche, avec ce qu'ils contiennent (un seul parcours du catalogue) : nombre de
+ * pièces, d'unités et d'alertes. @returns {{loc:object, code:string, refs:number, units:number, alerts:number, state:'empty'|'zero'|'alert'|'ok'}[]}
  */
-export function searchArticles(db, depotId, { q = '', filter = 'all', family = '', sort = 'loc' } = {}) {
-  const rows = [];
-  for (const article of Object.values(db.articles)) {
-    const qty = stockOf(db, depotId, article.ean);
-    const { min, max } = levelOf(db, depotId, article);
-    const status = stockStatus(min, qty);
-    if (filter === 'alert' && !isLow(min, qty)) continue;
-    if (filter === 'zero' && qty !== 0) continue;
-    if (family && article.family !== family) continue;
-    const locs = articleLocations(db, article.ean, depotId);
-    if (q && !matches(q, article.name, article.ean, article.ref, article.family, locs.map(locCode).join(' '))) continue;
-    rows.push({ article, qty, status, locs, min, max });
-  }
-  const code = (r) => (r.locs[0] ? locCode(r.locs[0]) : '￿');
-  const cmp = {
-    loc: (a, b) => nat(code(a), code(b)) || nat(a.article.name, b.article.name),
-    name: (a, b) => nat(a.article.name, b.article.name),
-    'qty-asc': (a, b) => a.qty - b.qty || nat(a.article.name, b.article.name),
-    'qty-desc': (a, b) => b.qty - a.qty || nat(a.article.name, b.article.name),
-  }[sort] ?? (() => 0);
-  return rows.sort(cmp);
+export function placeStats(db, depotId) {
+  const places = depotPlaces(db, depotId);
+  const here = new Map(places.map((l) => [l.id, []]));
+  for (const a of Object.values(db.articles)) for (const id of a.locations?.[depotId] ?? []) here.get(id)?.push(a);
+  return places.map((loc) => {
+    const list = here.get(loc.id);
+    const units = list.reduce((s, a) => s + stockOf(db, depotId, a.ean), 0);
+    const alerts = list.filter((a) => isLow(levelOf(db, depotId, a).min, stockOf(db, depotId, a.ean))).length;
+    return { loc, code: locCode(loc), refs: list.length, units, alerts, state: !list.length ? 'empty' : units === 0 ? 'zero' : alerts ? 'alert' : 'ok' };
+  });
 }
 
 // ── Sens d'un mouvement (indicateurs) ──
@@ -116,7 +106,7 @@ export function kpis(db, depotId, { days = 30, now = new Date() } = {}) {
     const dir = flowOf(db, h);
     if (dir === 'in') ins += h.qty; else if (dir === 'out') outs += h.qty;
   }
-  return { refs: arts.length, units, value, alerts, zeros, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves, net };
+  return { refs: arts.length, units, value, alerts, zeros, tracked, healthy, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves, net };
 }
 
 export function movesToday(db, depotId, now = new Date()) {
@@ -185,11 +175,13 @@ export function heatmap(db, depotId, { days = 30, now = new Date() } = {}) {
   return { grid, max };
 }
 
-export function topArticles(db, depotId, { days = 30, now = new Date(), n = 5 } = {}) {
+/** Pièces les plus mouvementées ; `dir` ('in' ou 'out') : les plus reçues ou les plus consommées. */
+export function topArticles(db, depotId, { days = 30, now = new Date(), n = 5, dir = '' } = {}) {
   const since = now.getTime() - days * DAY;
   const m = new Map();
   for (const h of db.history) {
     if (h.depotId !== depotId || h.type === 'inv' || new Date(h.date).getTime() < since) continue;
+    if (dir && flowOf(db, h) !== dir) continue;
     const e = m.get(h.ean) ?? { ean: h.ean, name: db.articles[h.ean]?.name ?? h.name, units: 0, moves: 0 };
     e.units += h.qty; e.moves++;
     m.set(h.ean, e);
@@ -219,7 +211,12 @@ export function depotComparison(db, now = new Date()) {
 }
 
 // ── Réassort ──
-const OPEN_INTERNAL = ['draft', 'submitted', 'picking', 'shipped'];
+/** L'entrepôt central, s'il y en a un (un seul au plus). */
+export const centralDepot = (db) => Object.values(db.depots).find((d) => d.kind === 'central') ?? null;
+/** Ce dépôt achète-t-il directement aux fournisseurs ? L'entrepôt central ; tous les dépôts tant qu'il n'y en a pas. */
+export const buysDirect = (db, depot) => depot.kind === 'central' || !centralDepot(db);
+
+const OPEN_INTERNAL = ['submitted', 'picking', 'shipped'];
 const OPEN_SUPPLIER = ['sent', 'partial'];
 /**
  * Quantité déjà en route vers un dépôt pour un article : commandes internes envoyées/en préparation
@@ -239,7 +236,7 @@ export function incomingIndex(db, depotId, { withDraft = false, ean = null } = {
   const out = new Map();
   for (const o of Object.values(db.orders ?? {})) {
     if (o.depotId !== depotId) continue;
-    if (o.kind === 'internal' ? !OPEN_INTERNAL.includes(o.status) || (o.status === 'draft' && !withDraft) : !OPEN_SUPPLIER.includes(o.status)) continue;
+    if (o.status === 'draft' ? !withDraft : !(o.kind === 'internal' ? OPEN_INTERNAL : OPEN_SUPPLIER).includes(o.status)) continue;
     for (const l of o.lines) {
       if (ean !== null && l.ean !== ean) continue;
       const n = o.kind === 'supplier' ? Math.max(0, l.qty - (l.received ?? 0))
@@ -249,25 +246,41 @@ export function incomingIndex(db, depotId, { withDraft = false, ean = null } = {
   }
   return out;
 }
+
+/** Pièces promises aux réparations en cours d'un dépôt et pas encore prélevées (Map ean → qté). */
+export function reservedIndex(db, depotId) {
+  const out = new Map();
+  for (const j of Object.values(db.jobs ?? {})) {
+    if (j.depotId !== depotId || j.status !== 'open') continue;
+    for (const l of j.lines) if (l.qty > l.used) out.set(l.ean, (out.get(l.ean) ?? 0) + l.qty - l.used);
+  }
+  return out;
+}
+
 const roundUp = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
 
 /**
- * Réassort : articles sous leur seuil (en tenant compte de ce qui est déjà en route), quantité suggérée
- * pour remonter au maximum, arrondie au conditionnement.
+ * Réassort : articles sous leur seuil (en comptant ce qui est déjà en route et ce qui est promis à une réparation),
+ * et pièces sans seuil qui manquent à une réparation. Quantité suggérée pour remonter au maximum, arrondie au
+ * conditionnement.
  */
 export function reorderList(db, depotId, { withDraft = false } = {}) {
   const rows = [];
   const route = incomingIndex(db, depotId, { withDraft });
+  const held = reservedIndex(db, depotId);
   for (const a of Object.values(db.articles)) {
-    const qty = stockOf(db, depotId, a.ean);
     const { min, max } = levelOf(db, depotId, a);
-    if (min <= 0) continue;
+    const reserved = held.get(a.ean) ?? 0;
+    if (min <= 0 && !reserved) continue;
+    const qty = stockOf(db, depotId, a.ean);
     const incoming = route.get(a.ean) ?? 0;
-    if (qty + incoming > min) continue;
-    const suggested = roundUp(Math.max(1, max - qty - incoming), a.pack || 1);
-    rows.push({ article: a, qty, min, max, threshold: min, target: max, incoming, suggested, cost: suggested * (a.price || 0), locs: articleLocations(db, a.ean, depotId) });
+    const free = qty + incoming - reserved;
+    if (min > 0 ? free > min : free >= 0) continue;
+    const suggested = roundUp(Math.max(1, max - free), a.pack || 1);
+    rows.push({ article: a, qty, min, max, threshold: min, target: max, incoming, reserved, suggested, cost: suggested * (a.price || 0), locs: articleLocations(db, a.ean, depotId) });
   }
-  return rows.sort((x, y) => x.qty / x.min - y.qty / y.min || nat(x.article.name, y.article.name));
+  const urgency = (r) => (r.qty - r.reserved) / Math.max(1, r.min);
+  return rows.sort((x, y) => urgency(x) - urgency(y) || nat(x.article.name, y.article.name));
 }
 
 // ── Plan des emplacements ──
@@ -276,25 +289,10 @@ export function reorderList(db, depotId, { withDraft = false } = {}) {
  * État d'une cellule : empty (aucune référence) · zero (références à 0) · alert · ok.
  */
 export function planModel(db, depotId) {
-  const locs = Object.values(db.locations).filter((l) => l.depotId === depotId);
-  // Articles rangés à chaque emplacement, en un seul parcours du catalogue
-  const byLoc = new Map();
-  for (const a of Object.values(db.articles)) {
-    for (const id of a.locations?.[depotId] ?? []) {
-      if (!byLoc.has(id)) byLoc.set(id, []);
-      byLoc.get(id).push(a);
-    }
-  }
-  const stats = new Map();
-  for (const l of locs) {
-    const here = byLoc.get(l.id) ?? [];
-    const units = here.reduce((s, a) => s + stockOf(db, depotId, a.ean), 0);
-    const alerts = here.filter((a) => isLow(levelOf(db, depotId, a).min, stockOf(db, depotId, a.ean))).length;
-    const state = !here.length ? 'empty' : units === 0 ? 'zero' : alerts ? 'alert' : 'ok';
-    stats.set(l.id, { loc: l, refs: here.length, units, alerts, state });
-  }
+  const all = placeStats(db, depotId);
+  const stats = new Map(all.map((s) => [s.loc.id, s]));
   const byRack = new Map();
-  for (const l of locs) {
+  for (const { loc: l } of all) {
     const rack = l.rack || '—';
     if (!byRack.has(rack)) byRack.set(rack, []);
     byRack.get(rack).push(l);
@@ -315,7 +313,6 @@ export function planModel(db, depotId) {
     const cells = list.map((l) => stats.get(l.id));
     return { name, columns, rows, total: cells.length, occupied: cells.filter((c) => c.units > 0).length, alerts: cells.filter((c) => c.state === 'alert').length };
   });
-  const all = [...stats.values()];
   return {
     racks,
     total: all.length,
@@ -336,6 +333,20 @@ export function articlesAt(db, depotId, locId) {
 // ── Transferts ──
 export const pendingIncoming = (db, depotId) => Object.values(db.transfers).filter((t) => t.status === 'pending' && t.toDepotId === depotId);
 export const pendingOutgoing = (db, depotId) => Object.values(db.transfers).filter((t) => t.status === 'pending' && t.fromDepotId === depotId);
+/** Transferts réunis par colis, dans l'ordre reçu (un transfert isolé est son propre colis). */
+export function parcels(rows) {
+  const by = new Map();
+  for (const t of rows) {
+    const id = t.batchId || t.id;
+    const p = by.get(id) ?? { id, batchId: t.batchId ?? '', rows: [], units: 0 };
+    p.rows.push(t);
+    p.units += t.qty;
+    by.set(id, p);
+  }
+  return [...by.values()];
+}
+/** Nombre de colis attendus d'autres dépôts. */
+export const incomingParcels = (db, depotId) => parcels(pendingIncoming(db, depotId)).length;
 
 export function transferOverview(db, depotId, now = new Date()) {
   const mine = Object.values(db.transfers).filter((t) => t.fromDepotId === depotId || t.toDepotId === depotId);
@@ -353,14 +364,15 @@ export function transferOverview(db, depotId, now = new Date()) {
 
 // ── Journaux ──
 /** Mouvements filtrés (du plus récent au plus ancien). `depotId: null` = tous les dépôts. */
-export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200 } = {}) {
+export function movements(db, { depotId = null, ean = '', types = null, q = '', since = 0, limit = 200, jobId = '', jobs = false } = {}) {
   const out = [];
   for (const h of db.history) {
     if (depotId && h.depotId !== depotId) continue;
     if (ean && h.ean !== ean) continue;
     if (types && !types.includes(h.type)) continue;
+    if (jobId ? h.jobId !== jobId : jobs && !h.jobId) continue;
     if (since && new Date(h.date).getTime() < since) continue;
-    if (q && !matches(q, h.name, h.ean, h.operator, h.loc, h.reason, h.note)) continue;
+    if (q && !matches(q, h.name, h.ean, h.operator, h.loc, h.reason, h.note, h.jobId && db.jobs[h.jobId]?.ref)) continue;
     out.push(h);
     if (out.length >= limit) break;
   }

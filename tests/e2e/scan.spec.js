@@ -1,4 +1,5 @@
-import { test, expect, loginDemo, login, db, toastText, stockedArticle, wedge } from './helpers.js';
+import { test, expect, loginDemo, login, db, toastText, stockedArticle, wedge, paris } from './helpers.js';
+import { countPlan } from '../../js/core/work.js';
 import { KEYS } from '../../js/core/config.js';
 
 const stockOf = (data, depotName, ean) => {
@@ -58,7 +59,7 @@ test.describe('scan continu', () => {
     await expect(page.locator('.scan-card')).toBeVisible(); // la fiche reste ouverte pour corriger
   });
 
-  test('stock consommé entre-temps dans un autre onglet : refus avec message clair, rien ne change', async ({ page }) => {
+  test('stock consommé entre-temps dans un autre onglet : la fiche ouverte se met à jour, la sortie est bloquée', async ({ page }) => {
     const data = await db(page);
     const art = stockedArticle(data, 'Paris', 2);
     const was = stockOf(data, 'Paris', art.ean);
@@ -75,10 +76,10 @@ test.describe('scan continu', () => {
     await other.locator('.scan-card__go').click();
     await expect(other.locator('.toast__text').last()).toContainText(`−1 × ${art.name}`);
     await other.close();
-    await page.locator('.scan-card__go').click();
-    await expect(toastText(page)).toContainText('Stock insuffisant');
+    await expect(page.locator('#scan-over')).toContainText(`Stock insuffisant : ${was - 1} disponible`);
+    await expect(page.locator('.scan-card__go')).toBeDisabled();
+    await expect(page.locator('[name=qty]')).toHaveValue(String(was)); // la quantité choisie n'est pas changée dans le dos de la personne
     expect(stockOf(await db(page), 'Paris', art.ean)).toBe(was - 1);
-    await expect(page.locator('.scan-card')).toBeVisible();
   });
 
   test('pièce inconnue : création avec l\'entrée (nom, famille, rangement)', async ({ page }) => {
@@ -158,4 +159,46 @@ test.describe('scan continu', () => {
     await expect(page.locator('#topbar-title')).toHaveText('Sortie de stock');
     await expect(page).toHaveURL(/#\/scan\/out/);
   });
+});
+
+test.describe('question après une sortie : le message « Annuler » ne couvre jamais les réponses', () => {
+  /** Sort une pièce à vérifier ce jour-là, en petite quantité ; chaque réponse doit se trouver sous le doigt, sur toute sa hauteur. */
+  async function askedAfterOut(page, start = async () => {}) {
+    await loginDemo(page, { name: 'Julie Laurent', pin: '4567', depot: 'Paris', mutate(d) { const s = d.stocks[paris(d)]; for (const e of Object.keys(s)) s[e] = 8; } });
+    const data = await db(page), ean = countPlan(data, paris(data)).rows[0].article.ean;
+    await page.goto('./#/scan/out');
+    await start();
+    await wedge(page, ean);
+    await page.locator('.scan-card__go').click();
+    const ask = page.getByTestId('check');
+    await expect(ask).toContainText('Il devrait en rester 7');
+    await expect(page.locator('.toast__action')).toBeVisible();
+    for (const button of await ask.getByRole('button').all()) {
+      const free = await button.evaluate((el) => { const r = el.getBoundingClientRect(); return [0.15, 0.5, 0.85].every((k) => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * k))); });
+      expect(free, await button.innerText()).toBe(true);
+    }
+  }
+
+  for (const [name, height] of [['téléphone', 844], ['petit téléphone', 640]]) {
+    test(`viseur au repos, ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height });
+      await askedAfterOut(page);
+      await page.locator('.toast__action').click(); // annulée : la question disparaît avec elle, et il n'y a plus rien à récapituler
+      await expect(page.getByTestId('check')).toHaveCount(0);
+      await expect(page.locator('.recap')).toHaveCount(0);
+    });
+
+    test(`caméra en marche, ${name}`, async ({ browser, baseURL }, info) => {
+      // Le flux vidéo factice se choisit au lancement du navigateur ; autorisée (`permissions`), la caméra démarre d'elle-même
+      const own = await browser.browserType().launch({ ...info.project.use.launchOptions, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+      try {
+        const page = await (await own.newContext({ ...info.project.use, baseURL, viewport: { width: 390, height }, permissions: ['camera'] })).newPage();
+        const size = () => page.locator('#scanner-video video').evaluate((v) => [v.clientWidth, v.clientHeight]);
+        let was;
+        await askedAfterOut(page, async () => { await expect(page.locator('#scanner')).toHaveAttribute('data-state', 'live', { timeout: 15_000 }); was = await size(); });
+        expect(await size()).toEqual(was); // la zone lue est calculée sur cette taille : elle ne change pas quand le viseur se réduit
+        await expect(page.getByText('Scanner paused')).toBeHidden(); // écrit en anglais par la bibliothèque
+      } finally { await own.close(); }
+    });
+  }
 });

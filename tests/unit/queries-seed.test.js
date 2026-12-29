@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as q from '../../js/core/queries.js';
+import { searchArticles } from '../../js/core/find.js';
+import { openJobs, countPlan, gapsToSettle, usefulElsewhere } from '../../js/core/work.js';
+import { purchaseSuggestions } from '../../js/core/planning.js';
 import * as ops from '../../js/core/ops.js';
 import { buildDemoDb, buildFreshDb } from '../../js/core/seed.js';
 import { normalizeDb } from '../../js/core/schema.js';
@@ -51,18 +54,18 @@ test('utilitaires de base', () => {
 test('recherche : accents, mots multiples, EAN, emplacement, filtres et tris', () => {
   const db = smallDb();
   const names = (r) => r.map((x) => x.article.name);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'ZIP ykk' })), ['Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'dore' })), ['Bouton doré']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: EAN.clasp })), ['Fermoir clip']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { q: 'r1-a1' })), ['Zip YKK 20cm'], 'recherche par emplacement');
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { filter: 'alert' })), ['Zip YKK 20cm', 'Bouton doré'].filter((n) => n !== 'Zip YKK 20cm'), 'zip=20 > seuil 10 : seul le bouton (3 ≤ 5)');
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { filter: 'zero' })), ['Fermoir clip']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { family: 'Zips' })), ['Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'name' })), ['Bouton doré', 'Fermoir clip', 'Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'qty-asc' })), ['Fermoir clip', 'Bouton doré', 'Zip YKK 20cm']);
-  assert.deepEqual(names(q.searchArticles(db, IDS.paris, { sort: 'qty-desc' })), ['Zip YKK 20cm', 'Bouton doré', 'Fermoir clip']);
-  assert.equal(names(q.searchArticles(db, IDS.paris, { sort: 'loc' }))[0], 'Zip YKK 20cm', 'les articles localisés d\'abord');
-  assert.equal(q.searchArticles(db, IDS.paris, { q: 'introuvable' }).length, 0);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'ZIP ykk' })), ['Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'dore' })), ['Bouton doré']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: EAN.clasp })), ['Fermoir clip']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { q: 'r1-a1' })), ['Zip YKK 20cm'], 'recherche par emplacement');
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { filter: 'alert' })), ['Zip YKK 20cm', 'Bouton doré'].filter((n) => n !== 'Zip YKK 20cm'), 'zip=20 > seuil 10 : seul le bouton (3 ≤ 5)');
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { filter: 'zero' })), ['Fermoir clip']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { family: 'Zips' })), ['Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'name' })), ['Bouton doré', 'Fermoir clip', 'Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'qty-asc' })), ['Fermoir clip', 'Bouton doré', 'Zip YKK 20cm']);
+  assert.deepEqual(names(searchArticles(db, IDS.paris, { sort: 'qty-desc' })), ['Zip YKK 20cm', 'Bouton doré', 'Fermoir clip']);
+  assert.equal(names(searchArticles(db, IDS.paris, { sort: 'loc' }))[0], 'Zip YKK 20cm', 'les articles localisés d\'abord');
+  assert.equal(searchArticles(db, IDS.paris, { q: 'introuvable' }).length, 0);
 });
 
 test('tri par emplacement : ordre naturel (R2 avant R10, A2 avant A10)', () => {
@@ -76,7 +79,7 @@ test('tri par emplacement : ordre naturel (R2 avant R10, A2 avant A10)', () => {
     db.articles[ean] ??= { ean, name: `N${i}`, family: '', ref: '', price: 0, threshold: 0, photo: '', locations: {} };
     db.articles[ean].locations[IDS.paris] = [id];
   }
-  const order = q.searchArticles(db, IDS.paris, { sort: 'loc' }).map((r) => r.locs[0] && q.locCode(r.locs[0]));
+  const order = searchArticles(db, IDS.paris, { sort: 'loc' }).map((r) => r.locs[0] && q.locCode(r.locs[0]));
   assert.deepEqual(order.filter(Boolean), ['R1-A1-E1-C1', 'R2-A2', 'R2-A10', 'R10-A1']);
 });
 
@@ -262,6 +265,52 @@ test('démo : simulation complète, déterministe, relative à « maintenant »'
   assert.deepEqual(Object.values(again.orders).map((o) => o.status).sort(), Object.values(db.orders).map((o) => o.status).sort());
 });
 
+test('démo : aussi riche un lundi ou un mardi (après un dimanche fermé) que les autres jours', async () => {
+  for (let d = 0; d < 7; d++) {
+    const now = new Date(NOW.getTime() + d * DAY);
+    const db = await buildDemoDb(now, FAST);
+    const paris = byCode(db, 'DEP-01').id;
+    assert.ok(q.pendingIncoming(db, paris).length >= 1, `jour ${now.getDay()} : un transfert à réceptionner`);
+    assert.ok(Object.values(db.orders).some((o) => o.depotId === paris && o.status === 'shipped'), `jour ${now.getDay()} : une livraison à réceptionner`);
+    // Atelier : dossiers dans tous les états, comptage du jour, un écart à valider
+    const jobs = openJobs(db, paris, now);
+    for (const state of ['ready', 'waiting', 'taken']) assert.ok(jobs.some((v) => v.state === state), `jour ${now.getDay()} : une réparation « ${state} »`);
+    assert.ok(jobs.some((v) => v.late) && jobs.some((v) => v.used && v.left), `jour ${now.getDay()} : une réparation en retard, une entamée`);
+    assert.ok(countPlan(db, paris, now).rows.length >= 3, `jour ${now.getDay()} : des pièces à compter`);
+    assert.equal(gapsToSettle(db, paris).length, 1);
+    assert.ok(usefulElsewhere(db, paris).length >= 1, `jour ${now.getDay()} : une pièce en trop, utile à un autre atelier`);
+    assert.ok(purchaseSuggestions(db, Object.values(db.depots).find((x) => x.kind === 'central').id).some((g) => g.supplier), `jour ${now.getDay()} : une commande fournisseur à passer`);
+  }
+});
+
+test('démo : une seule situation par jour de la semaine, à toute heure et malgré les changements d\'heure', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'Europe/Paris';
+  try {
+    const situation = (db) => { // sans identifiants ni dates
+      const code = (id) => db.depots[id].code, ref = (ean) => db.articles[ean].ref;
+      return JSON.stringify([
+        Object.values(db.orders).map((o) => [o.kind, o.status, code(o.depotId), o.lines.map((l) => [ref(l.ean), l.qty, l.shipped, l.received])]),
+        Object.entries(db.stocks).map(([id, s]) => [code(id), Object.entries(s).map(([ean, n]) => [ref(ean), n])]),
+        Object.values(db.jobs).map((j) => [j.title, j.status, j.lines.map((l) => [ref(l.ean), l.qty, l.used])]),
+        Object.values(db.transfers).map((t) => [t.status, ref(t.ean), t.qty, code(t.toDepotId)]),
+      ]);
+    };
+    for (let d = 0; d < 7; d++) {
+      let first = '';
+      // Semaine ordinaire à l'aube et à minuit ; puis au retour de l'heure d'hiver et de l'heure d'été
+      for (const [month, day, h, m] of [[0, 12, 0, 20], [0, 12, 6, 0], [0, 12, 23, 50], [10, 2, 9, 0], [3, 6, 9, 0]]) {
+        const db = await buildDemoDb(new Date(2026, month, day + d, h, m), FAST), paris = byCode(db, 'DEP-01').id;
+        first ||= situation(db);
+        assert.equal(situation(db), first, `${['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][d]}, ${day + d}/${month + 1} à ${h} h ${m}`);
+        assert.ok(Object.values(db.orders).some((o) => o.depotId === paris && o.status === 'shipped' && o.lines.length >= 3), 'une livraison de plusieurs pièces à réceptionner');
+      }
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
 test('démo : cohérence stock ↔ historique (jamais négatif) et PIN vérifiables', async () => {
   const db = await buildDemoDb(NOW, FAST);
   for (const d of Object.keys(db.depots)) for (const a of Object.keys(db.articles)) {
@@ -285,7 +334,7 @@ test('démo : traverse normalizeDb sans aucune perte (JSON → base)', async () 
   const { db: back, notes } = normalizeDb(JSON.parse(JSON.stringify(db)), NOW);
   assert.deepEqual(notes, []);
   for (const k of ['depots', 'users', 'articles', 'locations', 'suppliers', 'transfers']) assert.equal(Object.keys(back[k]).length, Object.keys(db[k]).length, k);
-  for (const k of ['orders', 'levels', 'usage', 'stocks']) assert.deepEqual(back[k], JSON.parse(JSON.stringify(db[k])), k);
+  for (const k of ['orders', 'levels', 'usage', 'stocks', 'articles', 'kits', 'jobs', 'counts']) assert.deepEqual(back[k], JSON.parse(JSON.stringify(db[k])), k);
   assert.equal(back.history.length, db.history.length);
   assert.equal(back.audit.length, db.audit.length);
   assert.deepEqual(back.meta.demoPins, db.meta.demoPins);

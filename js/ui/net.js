@@ -18,6 +18,7 @@ export async function apiFetch(path, { method = 'GET', body, timeout = 30_000, s
     });
     let json = null;
     try { json = await res.json(); } catch { /* corps vide ou non JSON */ }
+    if (json === null && res.status >= 502 && res.status <= 504) throw new TypeError(); // proxy sans serveur derrière : comme une coupure du réseau
     return { status: res.status, json };
   } catch (e) {
     if (signal?.aborted) throw e;

@@ -260,6 +260,7 @@ test('code d\'accès de moins de 8 caractères refusé au démarrage (hors démo
     await assert.rejects(make('ABC1234'), /8 caractères minimum/);
     await assert.rejects(make('   ABCDEFG   '), /8 caractères minimum/, 'espaces non comptés');
     await assert.rejects(make(''), /ORG_CODE manquant/);
+    await assert.rejects(make(undefined), /ORG_CODE manquant/, 'absent : « undefined » n\'est pas un code de 9 lettres');
     const demo = await make('DEMO', { minOrgCode: 4 });
     await demo.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }

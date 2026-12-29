@@ -11,10 +11,10 @@ import { touch } from './session.js';
 /**
  * Barre de saisie : champ + bouton caméra. `submit` / `input` / `camera` : noms d'actions (data-*).
  */
-export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit, input = '', camera, label = placeholder }) {
+export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit, input = '', camera, label = placeholder, value = '' }) {
   return html`<form class="codebar" data-submit="${submit}" role="search">
     <span class="codebar__icon" aria-hidden="true">${icon('scan')}</span>
-    <input class="input codebar__input" id="${id}" name="q" type="text" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}" aria-label="${label}" data-scan-target ${input ? html`data-input="${input}"` : ''}>
+    <input class="input codebar__input" id="${id}" name="q" type="text" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${placeholder}" aria-label="${label}" value="${value}" data-scan-target ${input ? html`data-input="${input}"` : ''}>
     ${camera ? html`<button type="button" class="btn btn--primary btn--icon codebar__cam" data-action="${camera}" aria-label="Scanner avec la caméra">${icon('camera')}</button>` : ''}
   </form>`;
 }
@@ -26,7 +26,7 @@ export function codeBar({ id, placeholder = 'Scanner ou saisir un code', submit,
 const GAP_LOOSE = 80;
 const GAP_TEXT = 35;
 const isField = (el) => Boolean(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-const isNumeric = (el) => el.type === 'number' || el.inputMode === 'numeric' || el.inputMode === 'decimal';
+const isNumeric = (el) => el.type === 'number' || ['numeric', 'decimal', 'none'].includes(el.inputMode); // 'none' : pavé à l'écran (numpad.js)
 const gapFor = (el) => (!isField(el) || isNumeric(el) ? GAP_LOOSE : GAP_TEXT);
 
 /**
@@ -91,10 +91,10 @@ export function listenWedge(onCode) {
 let cam = null;
 
 /**
- * Caméra en feuille, lecture continue. `onCode(code)` peut renvoyer `false` pour fermer la feuille.
+ * Caméra en feuille, lecture continue. `onCode(code)` peut renvoyer `false` pour fermer la feuille ; `more` : ajout sous le viseur.
  * La caméra est coupée à la fermeture (bouton, geste retour, fin de saisie).
  */
-export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de la pièce', onCode }) {
+export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de la pièce', more = '', onCode }) {
   openSheet({
     title,
     body: html`<div class="camsheet">
@@ -104,7 +104,7 @@ export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de 
         <div class="scanner__start" id="camsheet-msg"><span class="spinner" role="status"></span><span class="scanner__hint">Démarrage de la caméra…</span></div>
       </div>
       <p class="muted center" id="camsheet-hint">${hint}</p>
-      <p class="camsheet__last" id="camsheet-last" aria-live="polite"></p></div>`,
+      <p class="camsheet__last" id="camsheet-last" aria-live="polite"></p>${more}</div>`,
     foot: html`<button type="button" class="btn btn--secondary btn--block" data-action="sheet.close">Terminer</button>`,
     onClose: () => { cam?.stop(); cam = null; },
     async mount() {

@@ -14,13 +14,24 @@
 import { OPS, isOpName } from './registry.js';
 import { record, applyPatch, stateHash } from './recorder.js';
 import { seededIds, OpError } from './ops-kit.js';
-import { KEYS } from './config.js';
+import { completeDb } from './schema.js';
+import { KEYS, SYNC_BYTES } from './config.js';
 import { uid } from '../lib/id.js';
+import { plural } from '../lib/text.js';
 
 export const REPLICA_LOGS = { history: 4000, audit: 1500 };
 const BATCH = 100;
+const MAX_BYTES = SYNC_BYTES - 4096; // le reste de la requête (compte, version) doit tenir aussi
 const MAX_CONFIRMED = 5000;
 const MAX_REJECTED = 50;
+/** Événements gardés à la suite de l'instantané local. Au-delà de `quiet`, un nouveau est fait quand personne ne regarde l'écran ; au-delà de `max`, tout de suite. */
+export const KEPT_EVENTS = { quiet: 200, max: 3000 };
+/** Délai avant d'enregistrer des événements ; et avant de refaire un instantané perdu (place insuffisante) ou remplacé par un autre onglet, qui s'en charge peut-être. */
+const SAVE_MS = 250, REDO_MS = 60_000;
+
+/** Une opération telle qu'elle part au serveur, et son poids en octets. */
+const wire = (e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at });
+const weigh = (e) => new TextEncoder().encode(JSON.stringify(wire(e))).length;
 
 export class AuthExpired extends Error {
   constructor() { super('Session serveur expirée'); this.name = 'AuthExpired'; }
@@ -36,13 +47,20 @@ const LABELS = {
   setLevels: 'Seuils', setDraftLines: 'Panier de commande', submitOrder: 'Envoi de commande', discardDraft: 'Panier vidé', cancelOrder: 'Annulation de commande',
   claimOrder: 'Prise en charge de commande', releaseOrder: 'Commande libérée', shipOrder: 'Expédition', receiveOrder: 'Réception de commande',
   savePurchaseDraft: 'Commande fournisseur', deletePurchaseDraft: 'Brouillon fournisseur supprimé', sendPurchase: 'Envoi au fournisseur',
-  receivePurchase: 'Réception fournisseur', closePurchase: 'Commande fournisseur soldée',
+  receivePurchase: 'Réception fournisseur', closePurchase: 'Commande fournisseur soldée', recallOrder: 'Commande rappelée',
+  setPurchaseLines: 'Commande fournisseur', recallPurchase: 'Commande fournisseur reprise', assignSupplier: 'Fournisseur des pièces',
+  undoBatch: 'Annulation d\'un mouvement groupé', saveKit: 'Fiche de montage', deleteKit: 'Suppression de fiche',
+  saveJob: 'Réparation', takeForJob: 'Prélèvement pour réparation', returnFromJob: 'Retour de réparation', closeJob: 'Réparation terminée',
+  cancelJob: 'Annulation de réparation', reopenJob: 'Réparation rouverte', linkEquivalent: 'Équivalence', unlinkEquivalent: 'Équivalence retirée',
+  countStock: 'Comptage', settleCount: 'Écart de comptage', saveLocations: 'Série d\'emplacements', dropLocations: 'Retrait d\'emplacements vides',
 };
+const MOVE_LABELS = { moveStock: ['Entrée', 'Sortie'], moveBatch: ['Entrée groupée', 'Sortie groupée'] };
 
 /** Libellé lisible d'une opération (file d'attente, refus). */
 export function describeOp(entry, db) {
   const p = entry?.params && typeof entry.params === 'object' ? entry.params : {};
-  const base = entry?.name === 'moveStock' ? (p.type === 'in' ? 'Entrée' : 'Sortie') : LABELS[entry?.name] ?? 'Opération';
+  const base = MOVE_LABELS[entry?.name]?.[p.type === 'in' ? 0 : 1] ?? LABELS[entry?.name] ?? 'Opération';
+  if (Array.isArray(p.lines) && p.lines.length && /^(moveBatch|takeForJob|returnFromJob)$/.test(entry.name)) return `${base} · ${plural(p.lines.length, 'référence')}`;
   const art = typeof p.ean === 'string' && db?.articles && Object.hasOwn(db.articles, p.ean) ? db.articles[p.ean].name : '';
   const qty = Number.isFinite(Number(p.qty)) && p.qty !== '' && p.qty !== undefined ? `${Number(p.qty)} × ` : '';
   return art ? `${base} · ${qty}${art}` : base;
@@ -53,8 +71,9 @@ export function describeOp(entry, db) {
  * @param {{get:(path:string)=>Promise<{status:number,json:any}>, post:(path:string, body:any)=>Promise<{status:number,json:any}>}} deps.api
  *        rejette (Error) en cas d'erreur réseau
  * @param {Storage} deps.storage   file d'attente et refus (synchrone)
- * @param {{load:()=>Promise<any>, save:(state:object)=>Promise<void>|void}} deps.replica  copie locale de l'état confirmé
- *        (`save` doit copier l'objet de façon synchrone, comme IndexedDB)
+ * @param {{load:()=>Promise<any>, save:(state:object)=>Promise<void>|void, append:(id:string, events:object[])=>Promise<boolean>}} deps.replica
+ *        copie locale de l'état confirmé : un instantané (`save` doit copier l'objet de façon synchrone, comme IndexedDB) et
+ *        les événements qui le suivent (`append` ; false : cet instantané n'est plus là)
  */
 export function createSyncEngine({ api, storage, replica, now = () => new Date(), log = console, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let db = null; // base affichée (objet unique, modifié sur place)
@@ -71,7 +90,11 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   let flushing = null;
   let retryTimer = null;
   let retryDelay = 0;
+  let maxBytes = MAX_BYTES; // réduit si un intermédiaire (proxy) refuse des requêtes de cette taille
   let persistTimer = null;
+  let base = ''; // instantané local que prolongent les événements ('' : le prochain enregistrement en refait un)
+  let unsaved = []; // événements appliqués, pas encore enregistrés
+  let kept = 0; // événements enregistrés à la suite de cet instantané
   let chain = Promise.resolve(); // rattrapages sérialisés
   const subs = new Set();
   const emit = (type, detail) => subs.forEach((fn) => { try { fn(type, detail); } catch (e) { log.error?.(e); } });
@@ -117,29 +140,53 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   }
 
   // ── Copie locale de l'état confirmé (IndexedDB) ──
-  function persistNow() {
+  // Recopier toute la base à chaque mouvement d'un collègue figerait l'écran (0,16 s sur un téléphone, pour 3 000 pièces) :
+  // seuls les événements reçus sont écrits, à la suite d'un instantané refait de loin en loin.
+  const lost = (e) => { base = ''; log.warn?.('copie locale non enregistrée', e); };
+  function saveAll() {
+    const id = uid();
+    undoAll();
+    try {
+      Promise.resolve(replica.save({ id, v, db, ops: [...confirmed].slice(-2000), savedAt: now().toISOString() })).catch((e) => { if (base === id) lost(e); });
+    } finally { redoAll(); }
+    base = id;
+    unsaved = [];
+    kept = 0;
+  }
+  /** `quiet` : l'application passe en arrière-plan, le bon moment pour un travail plus long. */
+  function persistNow({ quiet = false } = {}) {
     clearTimer(persistTimer);
     persistTimer = null;
     if (!db || v < 0) return;
-    undoAll();
-    try {
-      Promise.resolve(replica.save({ v, db, ops: [...confirmed].slice(-2000), savedAt: now().toISOString() })).catch((e) => log.warn?.('copie locale non enregistrée', e));
-    } finally { redoAll(); }
+    if (!base || kept + unsaved.length > (quiet ? KEPT_EVENTS.quiet : KEPT_EVENTS.max)) { saveAll(); return; }
+    if (!unsaved.length) return;
+    const id = base, events = unsaved;
+    unsaved = [];
+    kept += events.length;
+    Promise.resolve(replica.append(id, events)).then((ok) => { if (!ok && base === id) { base = ''; persistSoon(); } }, (e) => { if (base === id) { lost(e); persistSoon(); } });
   }
-  const persistSoon = () => { if (!persistTimer) persistTimer = setTimer(persistNow, 1500); };
+  const persistSoon = () => { if (!persistTimer) persistTimer = setTimer(persistNow, base ? SAVE_MS : REDO_MS); };
 
   // ── Réception de l'état du serveur ──
   function loadSnapshot(snap) {
     if (!snap?.db || !Number.isInteger(snap.v)) throw new Error('Instantané du serveur invalide');
     applied = []; // l'ancienne base est abandonnée telle quelle
     db = snap.db;
+    completeDb(db);
     v = snap.v;
     for (const id of snap.ops ?? []) confirm(id);
     prune();
     redoAll();
     lastSync = now();
+    base = '';
     persistNow();
     emit('changed', { reset: true });
+  }
+
+  function integrate(ev) {
+    applyPatch(db, ev.patch ?? {}, { keepLog: REPLICA_LOGS });
+    v = ev.v;
+    if (ev.opId) confirm(ev.opId);
   }
 
   /** Applique des événements consécutifs. @returns false s'il manque des événements (rattrapage nécessaire). */
@@ -151,9 +198,8 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     rebase(() => {
       for (const ev of fresh) {
         if (ev.v !== v + 1) { complete = false; break; }
-        applyPatch(db, ev.patch ?? {}, { keepLog: REPLICA_LOGS });
-        v = ev.v;
-        if (ev.opId) confirm(ev.opId);
+        integrate(ev);
+        if (base) unsaved.push({ v, opId: ev.opId, patch: ev.patch });
       }
     });
     lastSync = now();
@@ -202,18 +248,38 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     emit('rejected', results.map((r) => ({ ...r, label: describeOp(batch.find((x) => x.opId === r.opId), db) })));
   }
 
+  /** Opérations du prochain envoi, dans l'ordre : jamais plus lourdes que ce que le serveur accepte (des photos prises hors ligne). */
+  function nextBatch() {
+    const batch = [];
+    let size = 0;
+    for (const e of live()) {
+      if (e.user.id !== serverUser) continue;
+      size += weigh(e);
+      if (batch.length && (batch.length === BATCH || size > maxBytes)) break;
+      batch.push(e);
+    }
+    return batch;
+  }
+
   async function sendOnce() {
     for (;;) {
       if (!serverUser || auth !== 'ok') return;
-      const batch = live().filter((e) => e.user.id === serverUser).slice(0, BATCH);
+      const batch = nextBatch();
       if (!batch.length) return;
       let res;
       try {
-        res = await api.post('/api/ops', { userId: serverUser, since: v, ops: batch.map((e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at })) });
+        res = await api.post('/api/ops', { userId: serverUser, since: v, ops: batch.map(wire) });
       } catch (e) { reachable = false; throw e; }
       reachable = true;
       if (res.status === 401) { setAuth('expired'); return; }
       if (res.status === 409) { await checkSession(); return; }
+      if (res.status === 413) {
+        if (batch.length > 1) { maxBytes /= 2; continue; }
+        reject([{ opId: batch[0].opId, code: 'too_big', message: 'Trop volumineuse pour être envoyée au serveur.' }], batch);
+        rebase();
+        emit('changed', { remote: true });
+        continue;
+      }
       if (res.status !== 200) throw new Error(res.json?.error || `Erreur serveur (${res.status})`);
       const rejected = [];
       for (const r of res.json.results ?? []) {
@@ -281,8 +347,11 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
       const saved = await Promise.resolve(replica.load()).catch(() => null);
       if (saved?.db && Number.isInteger(saved.v)) {
         db = saved.db;
-        v = saved.v;
+        v = completeDb(db) ? -1 : saved.v; // copie d'une version antérieure : utilisable hors ligne, relue en entier au premier contact
         for (const id of saved.ops ?? []) confirm(id);
+        const events = v < 0 ? [] : saved.events ?? [];
+        for (const ev of events) { if (ev.v !== v + 1) break; integrate(ev); kept++; }
+        base = v >= 0 && kept === events.length ? saved.id ?? '' : ''; // une suite interrompue ne se prolonge pas
         prune();
         redoAll();
       }
@@ -298,6 +367,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
         depotId: ctx.depotId, at: (ctx.now ?? now()).toISOString(),
         user: { id: ctx.user.id, name: ctx.user.name, role: ctx.user.role, depotId: ctx.user.depotId },
       };
+      if (weigh(e) > MAX_BYTES) throw new OpError('Trop de données pour un seul envoi au serveur : procédez en plusieurs fois.');
       const rec = record(db);
       let result;
       try { result = OPS[name](rec.proxy, ctxOf(e), e.params); } catch (err) { rec.rollback(); throw err; }
@@ -339,7 +409,8 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     describe: (e) => describeOp(e, db),
     /** Refus vus par l'utilisateur. */
     acknowledgeRejected() { try { storage.removeItem(KEYS.syncRejected); } catch { /* ignoré */ } status(); },
-    persist: persistNow,
+    /** L'application passe en arrière-plan ou se ferme : ce qui n'est pas encore enregistré l'est maintenant. */
+    persist: () => persistNow({ quiet: true }),
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     /** Arrêt (tests) : minuteries annulées. */
     stop() { clearTimer(retryTimer); clearTimer(persistTimer); clearTimer(kickTimer); retryTimer = persistTimer = kickTimer = null; },

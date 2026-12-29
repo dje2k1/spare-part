@@ -1,122 +1,134 @@
-// Accueil magasinier : la plaque du dépôt (« vous êtes ici », salutation, trois chiffres), la barre « Scanner
-// ou rechercher », la ligne des commandes en cours (chaque commande sur le tronçon de son état réel), 4 plaques
-// d'action adaptées au dépôt (atelier ou entrepôt central) avec leur compteur, 3 tâches « Aujourd'hui » au plus
-// et l'activité de la semaine. Le reste est dans le menu « Plus ».
-import { html, fmtInt, fmtLongDate, plural } from '../../lib/text.js';
+// Accueil magasinier : la plaque du dépôt (« vous êtes ici », salutation, trois chiffres), la barre « Scanner ou
+// rechercher », la ligne des commandes en cours (chaque commande sur le tronçon de son état réel), les 4 gestes du
+// quotidien adaptés au dépôt avec leur compteur, des raccourcis, 3 tâches « Aujourd'hui » au plus et l'activité de la
+// semaine. Le reste est dans le menu « Plus ».
+import { html, fmtInt, fmtDay, fmtLongDate, localDay, plural } from '../../lib/text.js';
+import { columnChart } from '../../lib/charts.js';
 import { isCode } from '../../lib/ean.js';
 import { icon, actions } from '../dom.js';
-import { state, db, depot, can } from '../state.js';
-import { pendingIncoming, reorderList, kpis, flow, resolveEan } from '../../core/queries.js';
-import { atelierOrders, centralQueue, purchaseOverview, briefing, orderLabel } from '../../core/planning.js';
+import { state, db, depot, can, cached, prefs, toOrder } from '../state.js';
+import { incomingParcels, kpis, flow, resolveEan } from '../../core/queries.js';
+import { atelierOrders, centralQueue, purchaseOverview, elapsed, orderLabel } from '../../core/planning.js';
+import { setupSteps } from '../../core/setup.js';
 import { APP_LABEL, DEPOT_KINDS } from '../../core/config.js';
-import { navigate } from '../router.js';
-import { switchDepot, updateChrome } from '../session.js';
+import { navigate, refresh } from '../router.js';
+import { asksSite, siteSelect } from '../site.js';
+import { direct, alone } from '../buying.js';
+import { ligne, splitName } from '../components.js';
+import { isWide } from '../wide.js';
 import { listenWedge } from '../codebar.js';
 import { openArticle } from './article-sheet.js';
-import { openBriefing } from '../briefing.js';
+import { openBriefing, todo } from '../briefing.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
-import { depotHue } from '../look.js';
+import { depotHue, familyOf } from '../look.js';
+import { destinations } from '../nav.js';
+import { readouts } from '../readout.js';
+import { currentJobs } from './jobs.js';
+import { unlockOffer } from '../unlock.js';
 
 let stopWedge = null;
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 
-/** Tuiles du dépôt actif : [{to, icon, fam, title, sub, count}] */
+/** Tuiles du dépôt actif : [{to, icon, fam, title, sub, count}]. Un dépôt qui achète en direct reçoit de ses fournisseurs. */
 function tiles() {
-  const d = depot();
-  const out = [];
-  if (d.kind === 'central') {
+  const d = depot(), central = d.kind === 'central', bought = direct() ? purchaseOverview(db(), d.id).open : [];
+  const parcels = incomingParcels(db(), d.id);
+  const out = { to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' };
+  const entry = { to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' };
+  const receive = (list, one, all, sub) => ({ to: list.length === 1 && !parcels ? `${one}/${list[0].id}` : all, icon: 'inbox', fam: 'green', title: 'Réceptionner', sub, count: list.length + parcels, testid: 'tile-receive' });
+  const order = (to, sub) => ({ to, icon: 'cart', fam: 'amber', title: 'Commander', sub, count: toOrder().length, testid: 'tile-order' });
+  const supply = direct() ? receive(bought, 'preceive', 'purchases?tab=open', 'Livraisons fournisseurs') : receive(atelierOrders(db(), d.id).toReceive, 'receive', 'orders', 'Livraisons de l\'entrepôt');
+  const last = direct() ? (can('purchase.manage') ? order('purchases?tab=buy', 'Aux fournisseurs') : entry) : can('order.request') ? order('order', 'À l\'entrepôt central') : entry;
+  if (central) {
     const q = centralQueue(db(), d.id);
-    const p = purchaseOverview(db(), d.id);
-    out.push({ to: q.toPrepare.length === 1 && !q.picking.length ? `pick/${q.toPrepare[0].id}` : 'orders', icon: 'box', fam: 'blue', title: 'Préparer', sub: 'Commandes des ateliers', count: q.toPrepare.length + q.picking.length, testid: 'tile-prepare' });
-    out.push({ to: 'purchases?tab=open', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons fournisseurs', count: p.open.length, testid: 'tile-receive' });
-    out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
-    if (can('purchase.manage')) out.push({ to: 'purchases?tab=buy', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'Aux fournisseurs', count: reorderList(db(), d.id).length, testid: 'tile-order' });
-    else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
-  } else {
-    const o = atelierOrders(db(), d.id);
-    const incoming = o.toReceive.length + pendingIncoming(db(), d.id).length;
-    out.push({ to: o.toReceive.length === 1 && !pendingIncoming(db(), d.id).length ? `receive/${o.toReceive[0].id}` : 'orders', icon: 'inbox', fam: 'green', title: 'Réceptionner', sub: 'Livraisons de l\'entrepôt', count: incoming, testid: 'tile-receive' });
-    out.push({ to: 'scan/out', icon: 'out', fam: 'red', title: 'Sortir', sub: 'Consommation, casse', count: 0, testid: 'tile-out' });
-    if (can('order.request')) out.push({ to: 'order', icon: 'cart', fam: 'amber', title: 'Commander', sub: 'À l\'entrepôt central', count: reorderList(db(), d.id, { withDraft: true }).length, testid: 'tile-order' });
-    if (can('inventory')) out.push({ to: 'inventory', icon: 'clipboard', fam: 'violet', title: 'Inventaire', sub: 'Comptage guidé', count: 0, testid: 'tile-inventory' });
-    else out.push({ to: 'scan/in', icon: 'in', fam: 'teal', title: 'Entrée', sub: 'Hors commande', count: 0, testid: 'tile-in' });
+    return [{ to: q.toPrepare.length === 1 && !q.picking.length ? `pick/${q.toPrepare[0].id}` : 'orders', icon: 'box', fam: 'blue', title: 'Préparer', sub: 'Commandes des ateliers', count: q.toPrepare.length + q.picking.length, testid: 'tile-prepare' }, supply, out, last];
   }
-  return out;
+  const jobs = currentJobs(), ready = jobs.filter((v) => v.state === 'ready').length;
+  return [out, { to: 'jobs', icon: 'wrench', fam: 'rose', title: 'Réparations', sub: ready ? plural(ready, 'prête à monter', 'prêtes à monter') : 'Pièces réservées', count: jobs.length, testid: 'tile-jobs' }, supply, last];
+}
+
+/** Raccourcis : ce qui sert souvent sans être quotidien, le plus utile d'abord. */
+const SHORT = { count: 'Compter', 'scan/in': 'Entrée', kits: 'Fiches', jobs: 'Réparations', inventory: 'Inventaire', transfers: 'Transferts', plan: 'Plan', labels: 'Étiquettes', articles: 'Articles' };
+function shortcuts(tileRoutes) {
+  const open = new Map(destinations().map((x) => [x.to, x]));
+  return html`<nav class="shortcuts" aria-label="Raccourcis">${Object.entries(SHORT).filter(([to]) => open.has(to) && !tileRoutes.has(to)).map(([to, label]) => {
+    const { icon: ic, badge } = open.get(to);
+    return html`<a class="shortcut fam-${familyOf(to)}" href="#/${to}" data-key="${to}"><span class="disc">${icon(ic)}</span>${badge ? html`<span class="shortcut__count num">${fmtInt(badge)}<span class="sr-only"> à traiter</span></span>` : ''}<span>${label}</span></a>`;
+  })}</nav>`;
 }
 
 /** Trois chiffres sous la plaque : santé du stock, alertes, flux du jour (réception ou préparation). */
 function heroStats(d, now) {
   const k = kpis(db(), d.id, { days: 7, now });
-  const health = k.serviceRate; // même calcul que le tableau de bord : pièces suivies au-dessus de leur seuil
   const third = d.kind === 'central'
     ? { to: 'orders', value: centralQueue(db(), d.id).toPrepare.length, label: 'À préparer' }
-    : { to: 'orders', value: atelierOrders(db(), d.id).toReceive.length + pendingIncoming(db(), d.id).length, label: 'À recevoir' };
+    : { to: 'orders', value: (direct() ? purchaseOverview(db(), d.id).open : atelierOrders(db(), d.id).toReceive).length + incomingParcels(db(), d.id), label: 'À recevoir' };
+  // Même calcul que le tableau de bord : pièces suivies au-dessus de leur seuil (aucune pièce suivie : rien à dire)
   return html`<div class="hstats">
-    <a class="hstat" href="#/dashboard"><strong class="hstat__value num">${health}<small>%</small></strong><span class="hstat__label">Stock sain</span></a>
+    <a class="hstat" href="#/dashboard"><strong class="hstat__value num">${k.tracked ? html`${k.serviceRate}<small>%</small>` : '—'}</strong><span class="hstat__label">Stock sain</span></a>
     <a class="hstat ${k.alerts ? 'is-alert' : ''}" href="#/articles?f=alert"><strong class="hstat__value num">${fmtInt(k.alerts)}</strong><span class="hstat__label">${k.alerts > 1 ? 'Alertes' : 'Alerte'}</span></a>
     <a class="hstat" href="#/${third.to}"><strong class="hstat__value num">${fmtInt(third.value)}</strong><span class="hstat__label">${third.label}</span></a>
   </div>`;
 }
 
-/** « Atelier Paris – Maroquinerie » → ['Atelier Paris', 'Maroquinerie'] : la plaque porte le lieu, puis le métier. */
-function splitName(name) {
-  const m = /^(.+?)\s+[–—-]\s+(.+)$/.exec(name);
-  return m ? [m[1], m[2]] : [name, ''];
-}
-
 /**
- * La ligne des commandes en cours, de l'entrepôt central vers l'atelier (ou vers les ateliers, vue de l'entrepôt).
- * Quatre stations (commande, préparation, expédition, arrivée) ; chaque état occupe le milieu d'un tronçon et y
- * place un « train » : la commande la plus ancienne de cet état, plus le nombre des suivantes.
+ * La ligne des commandes en cours. De l'entrepôt central vers l'atelier (ou vers les ateliers, vue de l'entrepôt), chaque
+ * commande est sur le tronçon de son état. Chez les fournisseurs on ne connaît que l'envoi et le jour d'arrivée attendu :
+ * la commande avance avec les jours. Une rame par tronçon : la plus proche de l'arrivée, plus le nombre des suivantes.
  */
 const STAGES = [['submitted', 1 / 6], ['picking', 3 / 6], ['shipped', 5 / 6]];
-function ligne(d) {
-  const central = d.kind === 'central';
-  if (!Object.values(db().depots).some((x) => x.kind === 'central')) return ''; // dépôt isolé : pas de commandes internes
-  let orders;
-  if (central) { const q = centralQueue(db(), d.id); orders = [...q.toPrepare, ...q.picking, ...q.shipped]; }
-  else { const o = atelierOrders(db(), d.id); orders = [...o.pending, ...o.toReceive]; }
+function orderLine(d, now) {
+  const central = d.kind === 'central', place = splitName(d.name)[0];
+  const onLine = (orders, of) => STAGES.map(([status, x]) => ({ status, x, list: orders.filter((o) => of(o) === status) })).filter((t) => t.list.length);
+  const train = ({ x, status, list }) => ({ x, status, label: orderLabel(list[0]), more: list.length - 1 });
+  const some = (n, text) => (n ? [`${n} ${text}`] : []);
+  if (alone()) {
+    const { open, late } = purchaseOverview(db(), d.id, now), overdue = new Set(late);
+    if (!open.length) return ''; // rien en route : la tuile « Commander » suffit
+    const legs = onLine(open, (o) => { const p = elapsed(db(), o, now); return p > 2 / 3 ? 'shipped' : p > 1 / 3 ? 'picking' : 'submitted'; });
+    const soon = (legs.find((t) => t.status === 'shipped')?.list ?? []).filter((o) => !overdue.has(o)).length;
+    return ligne({ title: 'Livraisons attendues', hue: depotHue(d), to: 'purchases?tab=open', testid: 'ligne', mid: false, stops: ['Envoyée', '', '', place],
+      sum: [...some(late.length, 'en retard'), ...some(soon, 'bientôt là'), ...some(open.length - late.length - soon, 'en chemin')].join(' · '),
+      trains: legs.map((t) => ({ ...train(t), status: overdue.has(t.list[0]) ? 'late' : t.status })) });
+  }
+  const q = central ? centralQueue(db(), d.id) : atelierOrders(db(), d.id);
+  const legs = onLine(central ? [...q.toPrepare, ...q.picking, ...q.shipped] : [...q.pending, ...q.toReceive], (o) => o.status);
   const words = { submitted: central ? 'à préparer' : 'en attente', picking: 'en préparation', shipped: 'en route' };
-  const trains = STAGES.map(([status, x], i) => ({ status, x, i, list: orders.filter((o) => o.status === status) })).filter((t) => t.list.length);
-  const sum = trains.map((t) => `${t.list.length} ${words[t.status]}`).join(' · ');
-  return html`<a class="ligne ${depotHue(d)}" href="#/orders" data-testid="ligne">
-    <span class="ligne__head"><span class="ligne__title">${central ? 'Commandes des ateliers' : 'Commandes en cours'}</span>${sum ? html`<span class="ligne__sum">${sum}</span>` : ''}</span>
-    <span class="ligne__track" aria-hidden="true">
-      <span class="ligne__rail"></span>
-      <span class="ligne__stop ligne__stop--0"></span><span class="ligne__stop ligne__stop--1"></span><span class="ligne__stop ligne__stop--2"></span><span class="ligne__stop ligne__stop--end"></span>
-      ${trains.map((t) => html`<span class="ligne__lane" style="--x:${(t.x * 100).toFixed(3)}%;--d:${60 + t.i * 80}ms"><span class="ligne__train" data-status="${t.status}">${orderLabel(t.list[0])}${t.list.length > 1 ? html`<b>+${t.list.length - 1}</b>` : ''}</span></span>`)}
-    </span>
-    <span class="ligne__stops"><span>Commande</span><span>Préparation</span><span>Expédition</span><span>${central ? 'Ateliers' : splitName(d.name)[0]}</span></span>
-    ${orders.length ? '' : html`<span class="ligne__empty">${central ? 'Aucune commande à préparer.' : 'Aucune commande en cours.'}</span>`}
-  </a>`;
+  return ligne({ title: central ? 'Commandes des ateliers' : 'Commandes en cours', hue: depotHue(d), to: 'orders', testid: 'ligne', stops: ['Commande', 'Préparation', 'Expédition', central ? 'Ateliers' : place],
+    sum: legs.map((t) => `${t.list.length} ${words[t.status]}`).join(' · '), trains: legs.map(train),
+    none: legs.length ? '' : central ? 'Aucune commande à préparer.' : 'Aucune commande en cours.' });
 }
 
-/** Entrées et sorties des 7 derniers jours (barres animées). */
-function activity(d, now) {
-  const days = flow(db(), d.id, { days: 7, now });
-  const max = Math.max(1, ...days.flatMap((b) => [b.ins, b.outs]));
-  const pct = (v) => (v ? Math.max(6, Math.round((v / max) * 100)) : 0);
-  const ins = days.reduce((n, b) => n + b.ins, 0);
-  const outs = days.reduce((n, b) => n + b.outs, 0);
-  return html`<section class="card activity" aria-labelledby="activity-title">
-    <header class="activity__head"><h3 class="card__title" id="activity-title">Cette semaine</h3>
-      <span class="activity__tot num"><span class="text-green">+${fmtInt(ins)}</span> · <span class="text-red">−${fmtInt(outs)}</span></span></header>
-    <div class="activity__bars" role="img" aria-label="${plural(ins, 'pièce')} entrée${ins > 1 ? 's' : ''} et ${plural(outs, 'pièce')} sortie${outs > 1 ? 's' : ''} sur 7 jours">
-      ${days.map((b, i) => html`<div class="activity__day ${i === days.length - 1 ? 'is-today' : ''}">
-        <span class="activity__cols"><i class="activity__in" style="--h:${pct(b.ins)}%"></i><i class="activity__out" style="--h:${pct(b.outs)}%"></i></span>
-        <span class="activity__lbl" aria-hidden="true">${DAYS[new Date(now.getTime() - (days.length - 1 - i) * 86_400_000).getDay()]}</span></div>`)}
-    </div>
-    <p class="activity__legend"><span><i class="is-in"></i>Entrées</span><span><i class="is-out"></i>Sorties</span></p>
+/** Entrées et sorties des 7 derniers jours : se lisent au doigt, jour par jour. */
+const week = (now) => cached('week', () => flow(db(), depot().id, { days: 7, now }));
+function activity(now) {
+  const days = week(now), ins = days.reduce((n, b) => n + b.ins, 0), outs = days.reduce((n, b) => n + b.outs, 0);
+  return html`<section class="card dash-card activity" aria-labelledby="activity-title">
+    <header class="dash-card__head"><h3 class="card__title" id="activity-title">Cette semaine</h3></header>
+    <p class="legend"><span><i class="legend__sw legend__sw--in"></i><strong class="num">${fmtInt(ins)}</strong> ${ins > 1 ? 'entrées' : 'entrée'}</span><span><i class="legend__sw legend__sw--out"></i><strong class="num">${fmtInt(outs)}</strong> ${outs > 1 ? 'sorties' : 'sortie'}</span></p>
+    ${columnChart(days.map((b) => ({ label: DAYS[new Date(b.endMs).getDay()], up: b.ins, down: b.outs })), { title: 'Cette semaine', summary: `${plural(ins, 'pièce entrée', 'pièces entrées')} et ${plural(outs, 'pièce sortie', 'pièces sorties')} en 7 jours`, name: 'home.week' })}
   </section>`;
+}
+
+/** Base neuve : ce qu'il reste à faire avant de travailler. Chaque étape se coche d'elle-même, la liste part avec la dernière. */
+function setup(d) {
+  if (!can('data.manage') || db().meta.demo || prefs.get('setupHidden')) return '';
+  const steps = cached('setup', () => setupSteps(db(), d.id));
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) return '';
+  return html`<section class="today setup" aria-labelledby="setup-title">
+    <header class="today__head"><h3 id="setup-title">Mise en service <span class="muted num">${done} sur ${steps.length}</span></h3><button type="button" class="btn btn--text" data-action="home.setup.hide">Masquer</button></header>
+    <ol class="today__list">${steps.map((s) => html`<li data-key="${s.key}"><a class="today__item ${s.done ? 'is-done' : ''}" href="#/${s.to}">${icon(s.done ? 'check' : s.icon, 'i--sm')}<span class="grow"><strong>${s.title}${s.done ? html`<span class="sr-only"> : fait</span>` : ''}</strong>${s.done ? '' : html`<span class="today__text">${s.text}</span>`}</span>${icon('chevron', 'i--sm')}</a></li>`)}</ol></section>`;
 }
 
 function render() {
   const d = depot();
   const u = state.session.user;
   const now = new Date();
-  const todo = briefing(db(), { depotId: d.id, role: u.role, now });
-  const multi = can('depot.any') && Object.keys(db().depots).length > 1;
+  const jobs = todo();
+  const plates = cached('tiles', tiles), room = isWide() ? 7 : 3; // tâches du jour affichées d'emblée
+  const multi = asksSite();
   const hello = now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   const [place, trade] = splitName(d.name);
   const kind = DEPOT_KINDS[d.kind]?.label ?? 'Atelier';
@@ -129,35 +141,39 @@ function render() {
           <p class="hero__hello">${hello} ${u.name.split(' ')[0]} — ${fmtLongDate(now)}</p>
           ${multi || showKind ? html`<div class="hero__where">
             ${multi ? html`<label class="home__depot">${icon(d.kind === 'central' ? 'store' : 'pin', 'i--sm')}<span class="sr-only">Dépôt actif</span>
-              <select class="select select--plain" data-change="home.depot" aria-label="Dépôt actif">${Object.values(db().depots).map((x) => html`<option value="${x.id}" ${x.id === d.id ? 'selected' : ''}>${x.name}</option>`)}</select></label>` : ''}
+              ${siteSelect('select--plain')}</label>` : ''}
             ${showKind ? html`<span class="hero__kind">${kind}</span>` : ''}
           </div>` : ''}
         </div>
-        ${heroStats(d, now)}
+        ${cached('hero', () => heroStats(d, now))}
       </header>
 
-      <button type="button" class="lookup" data-action="home.lookup" data-testid="lookup">
-        ${icon('search')}<span class="lookup__text">Scanner ou rechercher une pièce</span><span class="lookup__scan">${icon('scan')}</span>
-      </button>
+      <a class="lookup" href="#/search" data-testid="lookup">
+        ${icon('search')}<span class="lookup__text">Pièce, emplacement, réparation…</span><span class="lookup__scan">${icon('scan')}</span>
+      </a>
 
-      ${ligne(d)}
+      ${setup(d) || unlockOffer()}
+
+      ${orderLine(d, now)}
 
       <nav class="tiles" aria-label="Tâches principales">
-        ${tiles().map((t) => html`<a class="tile fam-${t.fam}" href="#/${t.to}" data-testid="${t.testid}">
+        ${plates.map((t) => html`<a class="tile fam-${t.fam}" href="#/${t.to}" data-testid="${t.testid}">
           <span class="tile__icon">${icon(t.icon)}</span>
           ${t.count ? html`<span class="tile__count num">${fmtInt(t.count)}<span class="sr-only"> à traiter</span></span>` : ''}
           <span><span class="tile__title">${t.title}</span><span class="tile__sub">${t.sub}</span></span></a>`)}
       </nav>
 
+      ${shortcuts(new Set(plates.map((t) => t.to)))}
+
       <section class="today" aria-labelledby="today-title">
         <header class="today__head"><h3 id="today-title">Aujourd'hui</h3>
-          ${todo.length > 3 ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${todo.length})</button>` : ''}</header>
-        ${todo.length ? html`<ul class="today__list">${todo.slice(0, 3).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
+          ${jobs.length > room ? html`<button type="button" class="btn btn--text" data-action="home.briefing">Tout voir (${jobs.length})</button>` : ''}</header>
+        ${jobs.length ? html`<ul class="today__list">${jobs.slice(0, room).map((t) => html`<li><a class="today__item today__item--${t.tone}" href="#/${t.to}">
             ${icon(t.icon, 'i--sm')}<span class="grow"><strong>${t.title}</strong>${t.text ? html`<span class="today__text">${t.text}</span>` : ''}</span>${icon('chevron', 'i--sm')}</a></li>`)}</ul>`
           : html`<p class="today__clear">${icon('check', 'i--sm')} Rien d'urgent : tout est à jour.</p>`}
       </section>
 
-      ${activity(d, now)}
+      ${cached('activity', () => activity(now))}
 
       <p class="home__foot"><span class="pill pill--gold" data-testid="version-pill"><span class="pill__dot" aria-hidden="true"></span>${APP_LABEL}</span></p>
     </section>`;
@@ -180,9 +196,13 @@ export const homeRoute = {
 };
 
 export function initHome() {
+  readouts({ 'home.week': (i) => { const b = week(new Date())[i]; return b && { title: fmtDay(localDay(b.endMs)), rows: [[fmtInt(b.ins), b.ins > 1 ? 'entrées' : 'entrée', 'in'], [fmtInt(b.outs), b.outs > 1 ? 'sorties' : 'sortie', 'out']] }; } });
   actions({
-    'home.lookup': () => navigate('scan/find'),
     'home.briefing': () => openBriefing(),
-    'home.depot': (el) => { switchDepot(el.value); updateChrome(); navigate('home', { replace: true }); },
+    'home.setup.hide'() {
+      const show = (hidden) => { prefs.set('setupHidden', hidden); refresh(); };
+      show(true);
+      toast('Mise en service masquée.', { action: { label: 'Annuler', run: () => show(false) } });
+    },
   });
 }

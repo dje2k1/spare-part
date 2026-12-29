@@ -2,16 +2,19 @@
 //
 // La démo n'est PAS écrite à la main : elle est produite en simulant ~16 semaines d'activité avec les
 // vraies opérations métier (consommations, commandes des ateliers, préparation et expédition par
-// l'entrepôt central, réceptions, commandes fournisseurs). Elle est donc cohérente par construction :
-// stocks, historique, consommation (seuils intelligents), délais mesurés, commandes dans tous les états.
+// l'entrepôt central, réceptions, commandes fournisseurs, réparations, comptages). Elle est donc cohérente par
+// construction : stocks, historique, consommation (seuils intelligents), délais mesurés, commandes et réparations
+// dans tous les états.
 import { emptyDb } from './schema.js';
 import { hashPin } from './auth.js';
 import { LIMITS } from './config.js';
 import { checkDigit } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
-import { stockOf, reorderList } from './queries.js';
+import { localDay } from '../lib/text.js';
+import { stockOf, reorderList, levelOf } from './queries.js';
 import { purchaseSuggestions, levelProposals } from './planning.js';
-import { moveStock, createTransfer, receiveTransfer, cancelTransfer, recordAuth } from './ops.js';
+import { moveStock, createTransfer, createParcel, receiveTransfer, cancelTransfer, recordAuth } from './ops.js';
+import { moveBatch, saveKit, saveJob, takeForJob, closeJob, linkEquivalent, countStock, settleCount } from './ops-work.js';
 import { setDraftLines, submitOrder, claimOrder, releaseOrder, shipOrder, receiveOrder, savePurchaseDraft, sendPurchase, receivePurchase, setLevels } from './ops-orders.js';
 
 const DAY = 86_400_000;
@@ -57,6 +60,23 @@ const CATALOGUE = [
   ['Œillet pression Ø10mm – Or', 'Accessoires', 'OEL-PR-10', 0.6, 50, '376017019281', 'laiton', 50, 4.5],
 ];
 
+/** Consignes de quelques pièces (référence → texte) et équivalences. */
+const NOTES = {
+  'BTN-NC-12': 'Fragile : ne pas mélanger aux boutons métal.',
+  'OEL-PR-10': 'Poser avec la matrice n° 5.',
+  'ZIP-INV-40B': 'Se recoupe : peut remplacer le 30 cm.',
+};
+const EQUIVALENTS = [['ZIP-YKK-30C', 'ZIP-INV-40B'], ['FRM-MP-20', 'FRM-CL-25']];
+
+// [nom, consigne, [[référence, quantité]…], objets des réparations qui l'utilisent]
+const KITS = [
+  ['Fermoir tournette – remplacement', 'Poser les œillets avant le fermoir.', [['FRM-TO-18', 1], ['OEL-PR-10', 2], ['ANN-DM-20', 1]], ['Sac à rabat, fermoir bloqué', 'Fermoir à changer']],
+  ['Bandoulière cuir – remplacement', '', [['BND-CN-120', 1], ['ANN-DM-20', 2], ['FRM-BR-35', 1]], ['Bandoulière usée', 'Anneau et sangle à remplacer']],
+  ['Zip 30 cm – réfection', 'Vérifier le sens du curseur.', [['ZIP-YKK-30C', 1], ['OEL-PR-10', 2]], ['Pochette, zip cassé', 'Curseur à remplacer']],
+  ['Rabat magnétique – réfection', '', [['FRM-MP-20', 1], ['BTN-MD-18', 2]], ['Rabat qui ne ferme plus']],
+  ['Manteau – jeu de boutons', 'Garder un bouton corne de rechange dans la poche.', [['BTN-CO-22', 6], ['BTN-NC-12', 2]], ['Manteau, boutons à remplacer']],
+];
+
 const ZONES = { Bandoulières: ['R1', 'A1'], Boutons: ['R1', 'A2'], Zips: ['R1', 'A3'], Fermoirs: ['R2', 'A1'], Accessoires: ['R2', 'A2'] };
 
 const DEPOTS = [
@@ -89,7 +109,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   const rnd = prng(20260101);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const start = new Date(now.getTime() - SIM_DAYS * DAY);
+  // Jours simulés de 24 h pile, comptés depuis midi aujourd'hui : la même situation à toute heure d'une même journée, à
+  // l'aube comme à minuit, changement d'heure ou non
+  const start = new Date(new Date(now).setHours(12, 0, 0, 0) - SIM_DAYS * DAY);
   const db = emptyDb(start);
   db.meta.demo = true;
 
@@ -115,7 +137,7 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   const rate = {};
   const arts = CATALOGUE.map(([name, family, ref, price, threshold, body, sup, pack, perDay]) => {
     const ean = eanOf(body);
-    db.articles[ean] = { ean, name, family, ref, price, threshold, photo: '', supplierId: suppliers[sup].id, supplierRef: `${sup.toUpperCase()}-${ref}`, pack, locations: {} };
+    db.articles[ean] = { ean, name, family, ref, price, threshold, photo: '', supplierId: suppliers[sup].id, supplierRef: `${sup.toUpperCase()}-${ref}`, pack, note: NOTES[ref] ?? '', locations: {} };
     rate[ean] = perDay;
     return db.articles[ean];
   });
@@ -147,9 +169,8 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   // Horloge de simulation strictement croissante : l'ordre des dates = l'ordre d'exécution (historique cohérent).
   let clock = start.getTime();
   const openDay = (day) => {
-    const d = new Date(start.getTime() + day * DAY);
-    d.setHours(7, 0, 0, 0);
-    clock = Math.max(clock, day === SIM_DAYS ? Math.min(d.getTime(), now.getTime() - 4 * 3600_000) : d.getTime());
+    const opening = start.getTime() + day * DAY - 5 * 3600_000; // 7 h
+    clock = Math.max(clock, day === SIM_DAYS ? Math.min(opening, now.getTime() - 4 * 3600_000) : opening);
   };
   const tick = (day) => {
     clock += (day === SIM_DAYS ? int(1, 3) : int(2, 9)) * 60_000 + int(0, 59) * 1000;
@@ -160,12 +181,30 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
   const ateliers = DEPOTS.filter((d) => d.kind === 'atelier');
   const central = depots.central;
   const karim = users['Karim Benali'], lea = users['Léa Moreau'];
-  const reasons = ['Production', 'Production', 'Production', 'Réparation client', 'Casse / rebut', 'Échantillon'];
+  const reasons = ['Production', 'Production', 'Production', 'Retour fournisseur', 'Casse / rebut', 'Échantillon'];
+  const chief = { central: karim, paris: users['Sophie Martin'], lyon: users['Marc Dubois'], nice: users.Administrateur };
+  const byRef = Object.fromEntries(arts.map((a) => [a.ref, a]));
+  const partsOf = (lines) => lines.map(([ref, qty]) => ({ ean: byRef[ref].ean, qty }));
+
+  // Fiches de montage et équivalences : posées par une responsable avant l'activité
+  const setup = () => ctxFor(users['Sophie Martin'], depots.paris, tick(0));
+  openDay(0);
+  for (const [a, b] of EQUIVALENTS) linkEquivalent(db, setup(), { ean: byRef[a].ean, other: byRef[b].ean });
+  const kits = KITS.map(([name, note, lines, titles]) => ({ id: saveKit(db, setup(), { name, note, lines: partsOf(lines) }).id, lines, titles }));
+  let file = 24780;
+  const openJob = (user, depot, at, { kit, lines, title, ref = `SAV-${++file}`, due }) => {
+    const k = kits[kit];
+    return saveJob(db, ctxFor(user, depot, at), { ref, title: title ?? pick(k.titles), due: localDay(due), kitId: k?.id, lines: partsOf(lines ?? k.lines) }).id;
+  };
+  const inDays = (from, n) => new Date(from.getTime() + n * DAY);
+  const asleep = (d, a) => d.key === 'paris' && a.ref === 'BND-TH-100'; // modèle arrêté à Paris : son stock y dort
 
   for (let day = 0; day <= SIM_DAYS; day++) {
     const date = new Date(start.getTime() + day * DAY);
     const dow = date.getDay();
-    if (dow === 0 && day !== SIM_DAYS) continue; // dimanche
+    // Dimanche : fermé — sauf les deux derniers jours, qui préparent la situation de la démonstration (livraison en
+    // route, transfert à réceptionner) : un lundi ou un mardi, la démo doit être aussi riche que les autres jours.
+    if (dow === 0 && day < SIM_DAYS - 2) continue;
     const last = day === SIM_DAYS;
     openDay(day);
     // Situation du jour, riche pour la démonstration : Lyon et Nice envoient leur commande ce matin
@@ -205,17 +244,21 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       const lines = o.lines.map((l, i) => ({ ean: l.ean, qty: gap && i === 0 ? Math.max(0, (l.shipped ?? 0) - 1) : l.shipped ?? 0 }));
       tryOp(() => receiveOrder(db, ctxFor(pick(staffOf[key]), depots[key], tick(day)), { id: o.id, lines }));
     }
-    // 4. Consommation des ateliers (le gros de l'activité)
+    // 4. Consommation des ateliers (le gros de l'activité) : pièce par pièce, ou plusieurs pièces d'un coup
     for (const d of ateliers) {
       const depot = depots[d.key];
+      const together = [];
       for (const a of arts) {
+        if (asleep(d, a)) continue;
         const mean = rate[a.ean] * d.activity * (dow === 6 ? 0.4 : 1);
         let qty = 0;
         for (let k = 0; k < 4; k++) qty += rnd() < mean / 4 ? 1 + Math.floor(rnd() * 1.6) : 0;
         if (!qty) continue;
         qty = Math.min(qty, stockOf(db, depot.id, a.ean));
-        if (qty > 0) tryOp(() => moveStock(db, ctxFor(pick(staffOf[d.key]), depot, tick(day)), { type: 'out', ean: a.ean, qty, reason: pick(reasons) }));
+        if (qty > 0 && rnd() < 0.4) together.push({ ean: a.ean, qty });
+        else if (qty > 0) tryOp(() => moveStock(db, ctxFor(pick(staffOf[d.key]), depot, tick(day)), { type: 'out', ean: a.ean, qty, reason: pick(reasons) }));
       }
+      if (together.length) tryOp(() => moveBatch(db, ctxFor(pick(staffOf[d.key]), depot, tick(day)), { type: 'out', lines: together, reason: 'Production' }));
     }
     // 5. Commandes des ateliers (lundi et jeudi) : le réassort suggéré devient une commande
     if ((dow === 1 || dow === 4) && !last) {
@@ -228,9 +271,9 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
         if (draft?.orderId) tryOp(() => submitOrder(db, c, { id: draft.orderId }));
       }
     }
-    // 6. Commandes fournisseurs de l'entrepôt (le lundi)
+    // 6. Commandes fournisseurs de l'entrepôt (le lundi ; un mardi de démonstration, il en reste une à passer)
     if (dow === 1 && !last) {
-      for (const g of purchaseSuggestions(db, central.id)) {
+      for (const g of purchaseSuggestions(db, central.id).slice(day === SIM_DAYS - 1 ? 1 : 0)) {
         if (!g.supplier) continue;
         const c = ctxFor(karim, central, tick(day));
         const r = tryOp(() => savePurchaseDraft(db, c, { supplierId: g.supplier.id, lines: g.rows.map((x) => ({ ean: x.article.ean, qty: x.suggested })) }));
@@ -241,9 +284,8 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
     if (day >= 35 && day % 28 === 7 && day < SIM_DAYS - 14) {
       for (const d of DEPOTS) {
         const depot = depots[d.key];
-        const who = { central: karim, paris: users['Sophie Martin'], lyon: users['Marc Dubois'], nice: users.Administrateur }[d.key];
         const items = levelProposals(db, depot.id, date).map((r) => ({ ean: r.article.ean, min: r.proposed.min, max: r.proposed.max }));
-        if (items.length) tryOp(() => setLevels(db, ctxFor(who, depot, tick(day)), { depotId: depot.id, items }));
+        if (items.length) tryOp(() => setLevels(db, ctxFor(chief[d.key], depot, tick(day)), { depotId: depot.id, items }));
       }
     }
     // Avant-veille : Paris commande (expédiée la veille par l'étape 2, à réceptionner aujourd'hui)
@@ -252,22 +294,79 @@ export async function buildDemoDb(now = new Date(), { pinIterations } = {}) {
       const r = tryOp(() => setDraftLines(db, c, { lines: [{ ean: arts[4].ean, qty: 60 }, { ean: arts[7].ean, qty: 30 }, { ean: arts[15].ean, qty: 40 }] }));
       if (r?.orderId) tryOp(() => submitOrder(db, c, { id: r.orderId }));
     }
-    // Veille : Lyon envoie quelques pièces à Paris (transfert à réceptionner)
+    // Veille : Lyon envoie un colis de trois références à Paris (à réceptionner)
     if (day === SIM_DAYS - 1) {
-      const a = [...arts].sort((x, y) => stockOf(db, depots.lyon.id, y.ean) - stockOf(db, depots.lyon.id, x.ean))[0];
-      tryOp(() => createTransfer(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { ean: a.ean, qty: 8, toDepotId: depots.paris.id }));
+      const most = [...arts].sort((x, y) => stockOf(db, depots.lyon.id, y.ean) - stockOf(db, depots.lyon.id, x.ean)).slice(0, 3);
+      tryOp(() => createParcel(db, ctxFor(users['Marc Dubois'], depots.lyon, tick(day)), { toDepotId: depots.paris.id, lines: most.map((a, i) => ({ ean: a.ean, qty: [8, 4, 6][i] })) }));
+    }
+    // Aujourd'hui : une production annulée laisse à Paris plus que son maximum de pièces qui manquent à Nice
+    // (sauf la chaîne : la série « VITRINE-12 » doit l'attendre). Il lui en manque toujours une : au besoin, une production la vide.
+    if (last) {
+      const lacking = () => reorderList(db, depots.nice.id, { withDraft: true }).filter((x) => x.article.ref !== 'BND-CD-110');
+      for (const a of arts) {
+        if (lacking().length) break;
+        const left = stockOf(db, depots.nice.id, a.ean);
+        if (left > 1) tryOp(() => moveStock(db, ctxFor(users['Pierre Blanc'], depots.nice, tick(day)), { type: 'out', ean: a.ean, qty: left - 1, reason: 'Production' }));
+      }
+      for (const r of lacking().slice(0, 3)) {
+        const { max } = levelOf(db, depots.paris.id, r.article);
+        const over = max + 2 * r.article.pack - stockOf(db, depots.paris.id, r.article.ean);
+        if (over > 0) tryOp(() => moveStock(db, ctxFor(users['Julie Laurent'], depots.paris, tick(day)), { type: 'in', ean: r.article.ean, qty: over, reason: 'Retour atelier' }));
+      }
     }
     // 8. Quelques transferts entre ateliers
     if (day % 11 === 5) {
       const [from, to] = [pick(ateliers), pick(ateliers)];
       if (from.key !== to.key) {
-        const a = pick(arts);
+        const a = pick(arts.filter((x) => !asleep(from, x) && !asleep(to, x)));
         const r = tryOp(() => createTransfer(db, ctxFor(pick(staffOf[from.key]), depots[from.key], tick(day)), { ean: a.ean, qty: int(2, 6), toDepotId: depots[to.key].id }));
         if (r && day < SIM_DAYS - 3) {
           if (rnd() < 0.85) tryOp(() => receiveTransfer(db, ctxFor(pick(staffOf[to.key]), depots[to.key], tick(day + 1)), { id: r.transferId }));
           else tryOp(() => cancelTransfer(db, ctxFor(pick(staffOf[from.key]), depots[from.key], tick(day + 1)), { id: r.transferId }));
         }
       }
+    }
+    // 9. Réparations : ouvertes d'après une fiche, pièces prélevées le lendemain, closes dans la semaine
+    for (const d of day > SIM_DAYS - 2 ? [] : ateliers) {
+      const depot = depots[d.key];
+      const settled = day === SIM_DAYS - 2; // tout est soldé : les dossiers de la démonstration sont ouverts plus bas
+      if (day > 8 && !settled && rnd() < 0.45 * d.activity) tryOp(() => openJob(pick(staffOf[d.key]), depot, tick(day), { kit: int(0, KITS.length - 1), due: inDays(date, int(5, 12)) }));
+      for (const j of Object.values(db.jobs).filter((x) => x.depotId === depot.id && x.status === 'open')) {
+        const age = (date.getTime() - Date.parse(j.createdAt)) / DAY;
+        const left = j.lines.filter((l) => l.qty > l.used).map((l) => ({ ean: l.ean, qty: l.qty - l.used }));
+        const c = () => ctxFor(pick(staffOf[d.key]), depot, tick(day));
+        if (left.length && (settled || age > 0.5)) tryOp(() => takeForJob(db, c(), { id: j.id, lines: left, close: settled || rnd() < 0.3 }));
+        else if (settled || age > 2 + rnd() * 4) tryOp(() => closeJob(db, c(), { id: j.id }));
+      }
+    }
+    // 10. Comptage tournant : une pièce de temps en temps, le plus souvent juste ; un responsable valide les écarts
+    for (const d of DEPOTS) {
+      if (day < 20 || rnd() > 0.35) continue;
+      const a = pick(arts), cur = stockOf(db, depots[d.key].id, a.ean);
+      const real = Math.max(0, cur + (rnd() < 0.14 ? pick([-2, -1, 1]) : 0));
+      const r = tryOp(() => countStock(db, ctxFor(pick(staffOf[d.key] ?? [lea, karim]), depots[d.key], tick(day)), { ean: a.ean, real, sys: cur }));
+      if (r && !r.settled) tryOp(() => settleCount(db, ctxFor(chief[d.key], depots[d.key], tick(day)), { ean: a.ean, accept: true }));
+    }
+    // Dossiers en cours pour la démonstration : un en retard, un entamé, un qui attend des pièces, un prêt à clore
+    if (day === SIM_DAYS - 1) {
+      const sophie = users['Sophie Martin'], julie = users['Julie Laurent'];
+      for (const [ref, need] of [['BTN-CO-22', 8], ['FRM-TO-18', 2], ['OEL-PR-10', 10]]) { // de quoi servir ces dossiers, quel que soit le jour
+        if (stockOf(db, depots.paris.id, byRef[ref].ean) < need) moveStock(db, ctxFor(julie, depots.paris, tick(day)), { type: 'in', ean: byRef[ref].ean, qty: need * 2, reason: 'Retour atelier' });
+      }
+      openJob(sophie, depots.paris, tick(day), { kit: 0, due: inDays(now, -1) });
+      const coat = openJob(julie, depots.paris, tick(day), { kit: 4, due: inDays(now, 3) });
+      tryOp(() => takeForJob(db, ctxFor(julie, depots.paris, tick(day)), { id: coat, lines: partsOf([['BTN-CO-22', 6]]) }));
+      const chain = stockOf(db, depots.paris.id, byRef['BND-CD-110'].ean);
+      openJob(sophie, depots.paris, tick(day), { ref: 'VITRINE-12', title: 'Série de sacs pour la vitrine', lines: [['BND-CD-110', chain + 4], ['ANN-DM-20', 12]], due: inDays(now, 9) });
+      openJob(users['Marc Dubois'], depots.lyon, tick(day), { kit: 1, due: inDays(now, 2) });
+      openJob(users['Pierre Blanc'], depots.nice, tick(day), { kit: 3, due: inDays(now, 4) });
+    }
+    if (last) {
+      const julie = users['Julie Laurent'];
+      const zip = openJob(julie, depots.paris, tick(day), { kit: 2, due: inDays(now, 5) });
+      tryOp(() => takeForJob(db, ctxFor(julie, depots.paris, tick(day)), { id: zip, lines: partsOf(KITS[2][2]) }));
+      const logo = byRef['BTN-CD-15'].ean, cur = stockOf(db, depots.paris.id, logo);
+      tryOp(() => countStock(db, ctxFor(julie, depots.paris, tick(day)), { ean: logo, real: cur > 1 ? cur - 2 : cur + 2, sys: cur }));
     }
   }
 

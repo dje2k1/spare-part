@@ -2,8 +2,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
+process.env.TZ = 'Europe/Paris'; // le fuseau du navigateur : la démonstration préparée par le test et l'application sont au même jour
+
 const executablePath = process.env.CHROMIUM_PATH || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
-const PORT = 4173;
+const PORT = Number(process.env.PW_PORT || 4173);
 const PREFIX = process.env.PW_PREFIX ?? '/spare-part/'; // PW_PREFIX=/ : vérifie que l'application ne dépend pas du sous-chemin GitHub Pages
 
 export default defineConfig({
@@ -23,7 +25,7 @@ export default defineConfig({
     serviceWorkers: 'block', // les tests dédiés au hors-ligne l'autorisent explicitement
     reducedMotion: 'reduce', // tests déterministes : animations décoratives coupées (préférence système respectée par l'application)
     launchOptions: { executablePath },
-    trace: 'retain-on-failure',
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure', // en CI, un test raté est rejoué : c'est ce second passage qui est enregistré
   },
   projects: [{ name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: false, hasTouch: true } }],
   webServer: {

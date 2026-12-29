@@ -3,7 +3,7 @@
 import { KEYS } from '../core/config.js';
 import { createSyncEngine } from '../core/sync-engine.js';
 import { verifyPin, hashPin } from '../core/auth.js';
-import { store, storage, state, setEngine, lockout } from './state.js';
+import { store, storage, state, prefs, setEngine, lockout } from './state.js';
 import { api, apiFetch, apiUrl } from './net.js';
 import { idbReplica } from './idb.js';
 import { html, fmtRelative, fmtDateTime, plural } from '../lib/text.js';
@@ -156,10 +156,16 @@ export async function serverLogin(user, pin, depotId) {
   } catch {
     return offlineUnlock(user, pin, depotId);
   }
-  if (r.status !== 200) return { ok: false, error: r.json?.error || 'Connexion refusée.', retryMs: r.json?.retryMs || 0, code: r.json?.code };
-  const u = r.json.user;
+  if (r.status !== 200) return refused(r);
+  return openOnline(r.json, await hashPin(pin));
+}
+
+const refused = (r) => ({ ok: false, error: r.json?.error || 'Connexion refusée.', retryMs: r.json?.retryMs || 0, code: r.json?.code });
+
+/** Session ouverte par le serveur : l'appareil garde de quoi rouvrir hors ligne dans la journée, puis charge les données. */
+async function openOnline({ user: u, depotId }, pin = null) {
   const all = known();
-  all[u.id] = { name: u.name, role: u.role, depotId: u.depotId, pin: await hashPin(pin), at: Date.now() };
+  all[u.id] = { name: u.name, role: u.role, depotId: u.depotId, pin: pin ?? all[u.id]?.pin ?? null, at: Date.now() };
   writeJson(KEYS.knownUsers, all);
   S.engine.setSession(u.id);
   try {
@@ -169,13 +175,14 @@ export async function serverLogin(user, pin, depotId) {
     return { ok: false, error: 'Connexion établie, mais le chargement des données a échoué. Réessayez.' };
   }
   connect();
-  return { ok: true, user: u, depotId: r.json.depotId, online: true };
+  return { ok: true, user: u, depotId, online: true };
 }
 
+const TOO_OLD = 'Serveur injoignable, et ce compte ne s\'est pas connecté en ligne sur cet appareil depuis 12 heures (ou s\'est déconnecté).';
 async function offlineUnlock(user, pin, depotId) {
   const k = known()[user.id];
-  if (!S.engine.db) return { ok: false, error: 'Serveur injoignable : la première connexion de cet appareil nécessite le réseau.' };
-  if (!k?.pin) return { ok: false, error: 'Serveur injoignable, et ce compte ne s\'est pas connecté en ligne sur cet appareil depuis 12 heures (ou s\'est déconnecté).' };
+  if (!S.engine.db) return openOffline(user.id, depotId);
+  if (!k?.pin) return { ok: false, error: TOO_OLD };
   const st = lockout.status(user.id);
   if (st.locked) return { ok: false, error: 'Trop d\'essais.', retryMs: st.remainingMs };
   if (!(await verifyPin(k.pin, pin))) {
@@ -183,8 +190,15 @@ async function offlineUnlock(user, pin, depotId) {
     return { ok: false, error: 'PIN incorrect.', retryMs: f.remainingMs };
   }
   lockout.success(user.id);
-  const db = S.engine.db;
-  const u = db.users[user.id] ?? { id: user.id, name: k.name, role: k.role, depotId: k.depotId };
+  return openOffline(user.id, depotId);
+}
+
+/** Serveur injoignable, personne reconnue (PIN, Face ID ou empreinte) : la copie de l'appareil, si elle s'y est connectée dans la journée. */
+export function openOffline(userId, depotId) {
+  const { db } = S.engine, k = known()[userId];
+  if (!db) return { ok: false, error: 'Serveur injoignable : la première connexion de cet appareil nécessite le réseau.' };
+  if (!k) return { ok: false, error: TOO_OLD };
+  const u = db.users[userId] ?? { id: userId, name: k.name, role: k.role, depotId: k.depotId };
   S.engine.setSession(u.id); // la session du serveur est peut-être toujours valide ; sinon, reconnexion demandée plus tard
   connect();
   return { ok: true, user: u, depotId: u.role === 'admin' && db.depots[depotId] ? depotId : u.depotId, online: false };
@@ -244,7 +258,7 @@ export function paint(s) {
 
 function relogin() {
   const id = state.session?.user.id;
-  endSession('Reconnectez-vous : vos saisies en attente partiront ensuite.', { userId: id });
+  endSession('Reconnectez-vous : vos saisies en attente partiront ensuite.', { userId: id, ask: true });
 }
 
 function statusBody() {
@@ -262,7 +276,7 @@ function statusBody() {
       <button type="button" class="btn btn--secondary btn--block" data-action="sync.ack">J'ai pris connaissance</button>` : ''}
     ${pending.length ? html`<h3 class="eyebrow">En attente d'envoi (${pending.length})</h3>
       <ul class="list">${pending.slice(0, 30).map((e) => html`<li class="row row--compact"><span class="row__body"><span class="row__title">${S.engine.describe(e)}</span><span class="row__meta">${e.user.name} · ${fmtRelative(e.at)}</span></span></li>`)}</ul>
-      ${pending.length > 30 ? html`<p class="muted">… et ${pending.length - 30} autre(s).</p>` : ''}
+      ${pending.length > 30 ? html`<p class="muted">… et ${plural(pending.length - 30, 'autre')}.</p>` : ''}
       ${others.length ? html`<p class="muted">${plural(others.length, 'saisie')} d'un autre compte (${[...new Set(others.map((e) => e.user.name))].join(', ')}) : envoi à sa prochaine connexion en ligne sur cet appareil.</p>` : ''}` : html`<p class="muted">Aucune saisie en attente : tout est enregistré sur le serveur.</p>`}
     <div class="stack">
       ${sum.state === 'auth' && me ? html`<button type="button" class="btn btn--primary btn--block" data-action="sync.relogin">Se reconnecter</button>` : ''}
@@ -286,18 +300,74 @@ const facade = {
   },
 };
 
-/**
- * Changement de son PIN en mode serveur : le PIN actuel est vérifié par le serveur, qui calcule l'empreinte.
- * Réseau obligatoire (aucune file d'attente pour un secret). @returns {Promise<{ok:boolean, error?:string}>}
- */
-export async function serverChangePin(current, next) {
+// ── Face ID, empreinte ── (voir unlock.js)
+const post = (path, body, timeout = 15_000) => apiFetch(path, { method: 'POST', body, timeout });
+const NO_NETWORK = 'Réseau indisponible : réessayez une fois reconnecté.';
+/** Activation : le serveur vérifie le PIN et donne un défi à signer. @returns {Promise<{challenge:string}|{error:string}>} */
+export async function newKeyChallenge(pin) {
+  try { const r = await post('key/new', { pin }); return r.status === 200 ? r.json : { error: refused(r).error }; } catch { return { error: NO_NETWORK }; }
+}
+/** Confie la clé publique au serveur. @returns {Promise<string>} '' si elle est enregistrée, sinon la raison */
+export async function saveKey(reply) {
+  try { const r = await post('key', reply); return r.status === 200 ? '' : refused(r).error; } catch { return NO_NETWORK; }
+}
+/** Désactivation : au mieux. Hors ligne, la clé reste au serveur mais plus aucun appareil ne la propose ; elle s'éteint au bout de 90 jours. */
+export const dropKey = (id) => post('key/remove', { id }).catch(() => {});
+/** Défi du serveur pour se connecter. @returns {Promise<{challenge:string}|{error:string, code?:string}|null>} null : injoignable */
+export async function loginChallenge() {
+  await S.logout;
+  if (!navigator.onLine) return null;
+  try { const r = await post('key/challenge', { orgCode: orgCode() }, 3000); return r.status === 200 ? r.json : refused(r); } catch { return null; }
+}
+/** Réponse signée → session. @returns comme `serverLogin`, ou null si le réseau vient de tomber */
+export async function loginWithKey(proof, depotId) {
   let r;
-  try { r = await apiFetch('pin', { method: 'POST', body: { current, next }, timeout: 15_000 }); } catch {
+  try { r = await post('key/login', { orgCode: orgCode(), depotId, ...proof }); } catch { return null; }
+  return r.status === 200 ? openOnline(r.json) : refused(r);
+}
+
+/**
+ * Changement de son PIN en mode serveur : le PIN actuel est vérifié par le serveur, qui calcule l'empreinte. `key` : clé de cet
+ * appareil (Face ID, empreinte), qui reste valable ; celles des autres tombent. Réseau obligatoire (aucune file d'attente pour un secret). @returns {Promise<{ok:boolean, error?:string}>}
+ */
+export async function serverChangePin(current, next, key) {
+  let r;
+  try { r = await apiFetch('pin', { method: 'POST', body: { current, next, key }, timeout: 15_000 }); } catch {
     return { ok: false, error: 'Réseau indisponible : changez votre PIN une fois reconnecté.' };
   }
   if (r.status !== 200) return { ok: false, error: r.json?.error || `Changement refusé (${r.status}).` };
   facade.rememberPin(await hashPin(next));
   return { ok: true };
+}
+
+/**
+ * PIN de la personne connectée, vérifié sur l'appareil (donc aussi hors ligne). @returns {Promise<{ok:boolean, error?:string}|null>}
+ * null : cet appareil n'a plus de quoi le vérifier.
+ */
+export async function checkOwnPin(pin) {
+  const id = state.session.user.id, k = known()[id];
+  if (!k?.pin) return null;
+  const st = lockout.status(id);
+  if (st.locked) return { ok: false, retryMs: st.remainingMs };
+  if (await verifyPin(k.pin, pin)) { lockout.success(id); return { ok: true }; }
+  return { ok: false, error: 'PIN incorrect.', retryMs: lockout.fail(id).remainingMs };
+}
+
+/**
+ * Inventaire validé par un autre responsable : le serveur vérifie son PIN et enregistre en une seule fois. Réseau obligatoire
+ * (un PIN n'attend jamais dans une file). `opId` reste le même d'un essai à l'autre. @returns {Promise<{ok:boolean, moved?:number, error?:string, retryMs?:number}>}
+ */
+export async function serverInventory({ userId, pin, opId, params }) {
+  let r;
+  try {
+    await Promise.race([S.engine.flush(), wait(8000)]); // les mouvements en attente d'abord
+    r = await apiFetch('inventory', { method: 'POST', body: { userId, pin, opId, params } });
+  } catch {
+    return { ok: false, error: 'Réseau indisponible : un autre responsable ne peut valider qu\'en ligne.' };
+  }
+  if (r.status !== 200) return { ok: false, error: r.json?.error || `Validation refusée (${r.status}).`, retryMs: r.json?.retryMs || 0 };
+  S.engine.resync().catch(() => {}); // sans attendre le temps réel ; hors ligne entre-temps, le flux rattrapera
+  return { ok: true, moved: r.json?.moved ?? 0 };
 }
 
 /** Sauvegarde complète du serveur (administrateur) : téléchargement direct (cookie de session). */
@@ -325,9 +395,10 @@ export async function restoreOnServer(text) {
   return r.json;
 }
 
-/** Oublie cet appareil : code d'accès, comptes connus, copie locale, file d'attente. */
+/** Oublie cet appareil : code d'accès, comptes connus, copie locale, file d'attente, inventaire commencé, clé API. */
 async function forgetDevice() {
-  for (const k of [KEYS.orgCode, KEYS.knownUsers, KEYS.syncState, KEYS.syncQueue, KEYS.syncRejected, KEYS.lock]) { try { storage.removeItem(k); } catch { /* ignoré */ } }
+  prefs.forgetPeople();
+  for (const k of [KEYS.orgCode, KEYS.knownUsers, KEYS.syncState, KEYS.syncQueue, KEYS.syncRejected, KEYS.lock, KEYS.session, KEYS.briefing, KEYS.apiKey]) { try { storage.removeItem(k); } catch { /* ignoré */ } }
   await idbReplica.clear();
 }
 

@@ -3,7 +3,7 @@
 // conflit entre deux sites, analyse photo relayée par le serveur (API Anthropic simulée).
 import http from 'node:http';
 import AxeBuilder from '@axe-core/playwright';
-import { test as base, expect, go, toastText, stockedArticle } from './helpers.js';
+import { chooseProfile, test as base, expect, go, toastText, stockedArticle, typePin, scribble } from './helpers.js';
 import { startApp, ORG, depotByCode } from '../server/helpers.js';
 
 const test = base.extend({
@@ -25,14 +25,14 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function connect(page, srv, { name, pin, depot }) {
   await page.goto(`${srv.base}/`);
   const org = page.locator('[data-submit="login.org"]');
-  const choice = page.locator('[data-action="login.depot"], [data-action="login.user"]').first();
+  const choice = page.locator('[data-action="login.depot"], [data-action="login.user"], .login__who').first();
   await expect(org.or(choice)).toBeVisible();
   if (await org.isVisible()) {
     await org.locator('[name=org]').fill(ORG);
     await org.getByRole('button', { name: 'Continuer' }).click();
   }
-  await page.locator('[data-action="login.depot"]', { hasText: depot }).click();
-  await page.locator('[data-action="login.user"]', { hasText: name }).click();
+  await expect(choice).toBeVisible();
+  await chooseProfile(page, name, depot);
   for (const d of pin) await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
   const sheet = page.locator('#sheet[open]');
@@ -79,7 +79,7 @@ const restoreServer = (srv) => new Promise((resolve) => srv.app.server.listen(Nu
 const articleNamed = (srv, prefix) => Object.values(srv.app.store.db.articles).find((a) => a.name.startsWith(prefix));
 
 test.describe('mode serveur', () => {
-  test.use({ expectedHttpErrors: [/\/api\/(directory|login|pin)$/] }); // code d'accès et PIN faux : refus volontaires
+  test.use({ expectedHttpErrors: [/\/api\/(directory|login|pin|inventory)$/] }); // code d'accès et PIN faux : refus volontaires
 
   test('appareil neuf : code d\'accès, PIN vérifié par le serveur, saisie enregistrée sur le serveur', async ({ page, srv }) => {
     await page.goto(`${srv.base}/`);
@@ -164,9 +164,8 @@ test.describe('mode serveur', () => {
     await atelier.locator('#cart-q').fill(nacre.ean);
     await atelier.locator('#cart-q').press('Enter');
     await expect(atelier.locator('.cart-line')).toHaveCount(1);
-    await atelier.getByTestId('cart-submit').click();
-    await atelier.locator('#modal [data-r="yes"]').click();
-    await expect(toastText(atelier)).toContainText(/Commande CMD \d+ envoyée/);
+    await atelier.getByTestId('cart-submit').click(); // sans confirmation : « Annuler » rattrape un envoi
+    await expect(toastText(atelier)).toContainText(/Commande CMD \d+\senvoyée/);
     await expect(badge).toHaveText(String(before + 1), { timeout: 8000 });
     const order = Object.values(srv.app.store.db.orders).filter((o) => o.status === 'submitted').sort((a, b) => b.no - a.no)[0];
     expect(order.submittedBy).toBe('Sophie Martin');
@@ -229,6 +228,53 @@ test.describe('mode serveur', () => {
     await ctxB.close();
   });
 
+  /** Compte 7 la première pièce, s'arrête là, signe. @returns {Promise<string>} code de la pièce comptée */
+  async function countOne(page) {
+    await go(page, '#/inventory');
+    await page.locator('[data-action="inv.start"]').click();
+    const ean = await page.getByTestId('inv-now').getAttribute('data-ean');
+    await page.locator('.numpad [data-digit="7"]').click();
+    await page.locator('[data-action="inv.next"]').click();
+    await page.locator('[data-action="inv.stop"]').click();
+    await scribble(page, '#sig');
+    return ean;
+  }
+
+  test('inventaire : validé hors ligne avec son propre PIN, envoyé au retour du réseau', async ({ page, context, srv }) => {
+    await connect(page, srv, SOPHIE);
+    const ean = await countOne(page);
+    await context.setOffline(true);
+    await page.locator('[data-action="inv.validate"]').click();
+    await typePin(page, '0000');
+    await expect(page.locator('#modal')).toContainText('PIN incorrect');
+    await typePin(page, SOPHIE.pin);
+    await expect(page.locator('#view')).toContainText('Inventaire validé');
+    await context.setOffline(false);
+    await expect.poll(() => serverStock(srv, 'DEP-01', ean), { timeout: 15_000 }).toBe(7);
+    expect(srv.app.store.db.history.find((h) => h.type === 'inv' && h.ean === ean).validatedBy).toBe('Sophie Martin');
+  });
+
+  test('inventaire : un autre responsable valide, son PIN est vérifié par le serveur', async ({ page, context, srv }) => {
+    await connect(page, srv, SOPHIE);
+    const ean = await countOne(page);
+    await page.locator('[data-change="inv.by"]').selectOption({ label: 'Administrateur' });
+    // Sans réseau, personne d'autre ne peut valider : c'est dit, et rien n'est perdu
+    await context.setOffline(true);
+    await page.locator('[data-action="inv.validate"]').click();
+    await typePin(page, '1234');
+    await expect(page.locator('#modal')).toContainText('qu\'en ligne', { timeout: 12_000 });
+    await context.setOffline(false);
+    await typePin(page, SOPHIE.pin); // le PIN de Sophie n'est pas celui de l'administrateur
+    await expect(page.locator('#modal')).toContainText('PIN incorrect', { timeout: 12_000 });
+    await typePin(page, '1234');
+    await expect(page.locator('#view')).toContainText('Validé par Administrateur', { timeout: 12_000 });
+    expect(serverStock(srv, 'DEP-01', ean)).toBe(7);
+    expect(srv.app.store.db.history.find((h) => h.type === 'inv' && h.ean === ean).validatedBy).toBe('Administrateur');
+    // L'appareil est à jour, et n'a pas envoyé l'inventaire une seconde fois
+    expect(await shownStock(page, ean)).toBe(7);
+    expect(srv.app.store.db.history.filter((h) => h.type === 'inv' && h.ean === ean && h.validatedBy === 'Administrateur')).toHaveLength(1);
+  });
+
   test('compte supprimé par l\'administrateur : déconnecté de son appareil', async ({ browser, srv }) => {
     const p = await browser.newPage();
     await connect(p, srv, JULIE);
@@ -239,6 +285,20 @@ test.describe('mode serveur', () => {
     await expect(p.locator('#login')).toContainText('n\'existe plus');
     await p.close();
   });
+});
+
+test('appareil partagé : la personne connue n\'a que son PIN à taper ; « Oublier cet appareil » efface toute trace d\'elle', async ({ page, srv }) => {
+  await connect(page, srv, SOPHIE);
+  await page.reload();
+  await expect(page.locator('.login__who')).toContainText('Sophie Martin');
+  await page.getByRole('button', { name: 'Ce n\'est pas moi' }).click();
+  await page.locator('[data-action="sync.forget"]').click();
+  await page.locator('#modal').getByRole('button', { name: 'Oublier' }).click();
+  await expect(page.locator('[data-submit="login.org"]')).toBeVisible();
+  const left = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+  const { id } = Object.values(srv.app.store.db.users).find((u) => u.name === SOPHIE.name);
+  expect(left).not.toContain(id);
+  expect(left).not.toContain(ORG);
 });
 
 for (const scheme of ['light', 'dark']) {
@@ -260,6 +320,44 @@ for (const scheme of ['light', 'dark']) {
 
 test.describe('application rouverte sans réseau', () => {
   test.use({ serviceWorkers: 'allow' });
+
+  /** Copie locale telle qu'elle est dans le navigateur : version de l'instantané, événements qui le suivent. */
+  const localCopy = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('mode-stock', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const s = req.result.transaction('replica', 'readonly').objectStore('replica'), main = s.get('main'), keys = s.getAllKeys();
+      keys.onsuccess = () => { req.result.close(); resolve({ id: main.result?.id, v: main.result?.v, events: keys.result.filter(Array.isArray) }); };
+    };
+  }));
+
+  test('mouvement d\'un collègue gardé sur l\'appareil sans réécrire toute la base ; visible après réouverture hors ligne', async ({ page, context, srv }) => {
+    await connect(page, srv, JULIE);
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 15_000 }).toBe('activated');
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await connect(page, srv, JULIE);
+    await expect(page.locator('#sync-btn')).toHaveAttribute('data-state', 'ok');
+    const part = stockedArticle(srv.app.store.db, 'Paris', 3), was = serverStock(srv, 'DEP-01', part.ean);
+    await expect.poll(async () => (await localCopy(page)).id).toBeTruthy();
+    const before = await localCopy(page);
+    // Sophie, sur un autre appareil du même atelier
+    const sophie = srv.client(), me = await sophie.login('Sophie Martin', '2345');
+    const r = await sophie.post('/api/ops', { userId: me.user.id, since: 0, ops: [{ opId: 'collegue000001', name: 'moveStock', params: { ean: part.ean, type: 'out', qty: 1 }, depotId: me.depotId, at: new Date().toISOString() }] });
+    expect(r.json.results[0].status).toBe('ok');
+    const last = srv.app.store.version;
+    await expect.poll(async () => (await localCopy(page)).events.at(-1)?.[1]).toBe(last);
+    const after = await localCopy(page);
+    expect([after.id, after.v]).toEqual([before.id, before.v]); // l'instantané n'a pas bougé
+    expect(after.events.every(([id]) => id === before.id)).toBe(true);
+
+    await context.setOffline(true);
+    await cutServer(srv);
+    await page.reload();
+    await connect(page, srv, JULIE);
+    await expect(page.locator('#sync-btn')).toHaveAttribute('data-state', 'offline');
+    expect(await shownStock(page, part.ean)).toBe(was - 1);
+  });
 
   test('déverrouillage sur l\'appareil, saisie conservée après rechargement, envoyée au retour du réseau', async ({ page, context, srv }) => {
     await connect(page, srv, JULIE);
@@ -298,10 +396,12 @@ test.describe('analyse photo relayée par le serveur', () => {
       let body = '';
       for await (const c of req) body += c;
       calls.push({ headers: req.headers, body: JSON.parse(body) });
+      const list = calls.at(-1).body.system?.[1]?.text.split('\n'); // « quelle est cette pièce ? » : le catalogue accompagne la photo
+      const answer = list ? { seen: 'Anneau en D doré', name: '', family: '', matches: [{ n: Number(list.find((l) => l.includes('Anneau D')).split(' | ')[0]), confidence: 'high', why: 'même forme' }] }
+        : { product_name: 'Sac cabas', product_description: 'Grand sac', product_category: 'Maroquinerie', confidence: 'high',
+          spare_parts: [{ name: 'Anse cuir 60cm', family: 'Anses', description: 'Anse', typical_threshold: 6, priority: 'high' }] };
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
-        content: [{ type: 'text', text: JSON.stringify({ product_name: 'Sac cabas', product_description: 'Grand sac', product_category: 'Maroquinerie', confidence: 'high',
-          spare_parts: [{ name: 'Anse cuir 60cm', family: 'Anses', description: 'Anse', typical_threshold: 6, priority: 'high' }] }) }] }));
+      res.end(JSON.stringify({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(answer) }] }));
     });
     await new Promise((r) => mock.listen(0, '127.0.0.1', r));
   });
@@ -310,7 +410,7 @@ test.describe('analyse photo relayée par le serveur', () => {
 
   test('aucune clé sur l\'appareil ; analyse et import enregistrés sur le serveur', async ({ page, srv }) => {
     await connect(page, srv, SOPHIE);
-    await go(page, '#/photo');
+    await go(page, '#/photo?m=product');
     await expect(page.locator('#photo-body')).toContainText('Analyse assurée par le serveur');
     await expect(page.locator('[name=key]')).toHaveCount(0);
     await page.locator('#photo-file').setInputFiles({ name: 'sac.png', mimeType: 'image/png', buffer: PNG });
@@ -318,8 +418,23 @@ test.describe('analyse photo relayée par le serveur', () => {
     await expect(page.locator('#photo-body')).toContainText('Sac cabas');
     expect(calls.at(-1).headers['x-api-key']).toBe('sk-ant-serveur-0000000000000000000000');
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('sk-ant-');
-    await page.getByRole('button', { name: /Importer 1 pièce/ }).click();
-    await expect(toastText(page)).toContainText('1 pièce(s) ajoutée(s)');
+    await page.locator('input[data-change="photo.kit"]').check();
+    await page.getByRole('button', { name: 'Ajouter 1 pièce et la fiche' }).click();
+    await expect(toastText(page)).toContainText('1 pièce ajoutée au catalogue, fiche de montage créée');
     await expect.poll(() => Object.values(srv.app.store.db.articles).some((x) => x.name === 'Anse cuir 60cm')).toBe(true);
+    // Même fiche des deux côtés : l'adresse ouverte sur l'appareil est celle du serveur
+    const kit = srv.app.store.db.kits[new URL(page.url()).hash.split('/').at(-1)];
+    expect(kit.lines.map((l) => srv.app.store.db.articles[l.ean].name)).toEqual(['Anse cuir 60cm']);
+  });
+
+  test('un magasinier reconnaît une pièce : comparée au catalogue du serveur, sans clé sur l\'appareil', async ({ page, srv }) => {
+    await connect(page, srv, JULIE);
+    await go(page, '#/search');
+    await page.getByRole('link', { name: /Reconnaître une pièce par photo/ }).click();
+    await page.locator('#photo-file').setInputFiles({ name: 'piece.png', mimeType: 'image/png', buffer: PNG });
+    await expect(page.locator('#view h2').first()).toHaveText('Sans doute celle-ci');
+    await expect(page.locator('#photo-body .row')).toContainText(/Anneau D[\s\S]*Très probable\s+même forme/);
+    expect(calls.at(-1).body.system[1].text).toContain('Bandoulière cuir naturel 120cm');
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('sk-ant-');
   });
 });

@@ -14,12 +14,45 @@ export class SafeHtml {
 /** Marque une chaîne comme sûre. À réserver à du contenu construit par le code (jamais saisi). */
 export const raw = (s) => new SafeHtml(String(s));
 
-const render = (v) => {
+const NB = '\u00a0', UNIT = '(?:j|h|min|s|cm|mm|kg)(?![\\p{L}\\d])';
+const BEFORE = / (?=[:;!?»%€–])/g, AFTER = /([«≈×]|n°) |(\d) (?=\p{L})/gu, LEADING = new RegExp(`^ (?=${UNIT})`, 'u');
+/** Espaces insécables du français : ni « ? », ni « € », ni « cm » seuls en début de ligne, ni « « » ou « 12 » (pièces) seul à la fin. */
+export const typo = (s) => s.replace(BEFORE, NB).replace(AFTER, `$1$2${NB}`);
+
+const render = (v, text) => {
   if (v == null || v === false || v === true) return '';
   if (v instanceof SafeHtml) return v.value;
-  if (Array.isArray(v)) return v.map(render).join('');
-  return esc(v);
+  if (Array.isArray(v)) return v.map((x) => render(x, text)).join('');
+  return esc(text && typeof v === 'string' ? typo(v) : v);
 };
+
+/**
+ * Lecture d'un gabarit, une fois pour toutes : ses textes fixes avec leurs espaces insécables et, pour chaque valeur,
+ * si elle est affichée. Ce qui est dans une balise (attribut, valeur d'un champ) ou dans un <textarea> n'est jamais touché.
+ */
+const read = new WeakMap();
+function readTemplate(strings) {
+  let tag = false, quote = '', area = false;
+  const text = [];
+  const fixed = strings.map((s, n) => {
+    let out = '', from = 0;
+    const flush = (to, shown) => { const part = s.slice(from, to); out += shown ? typo(n && !from ? part.replace(LEADING, NB) : part) : part; from = to; };
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) { if (c === quote) quote = ''; }
+      else if (tag) { if (c === '"') quote = c; else if (c === '>') { flush(i + 1, false); tag = false; } }
+      else if (c === '<') { flush(i, !area); tag = true; area = s.startsWith('<textarea', i); }
+      else if (c === '"' && s[i - 1] === '=') { flush(i, !area); quote = c; } // fragment d'attribut : html`max="${n}"`
+    }
+    const shown = !tag && !quote && !area;
+    flush(s.length, shown);
+    text.push(shown);
+    return out;
+  });
+  const t = { fixed, text };
+  read.set(strings, t);
+  return t;
+}
 
 /**
  * Gabarit HTML auto-échappant : toute valeur interpolée est échappée, sauf `SafeHtml`
@@ -27,8 +60,9 @@ const render = (v) => {
  * Règle d'équipe : attributs TOUJOURS entre guillemets (`class="${x}"`).
  */
 export function html(strings, ...values) {
-  let out = strings[0];
-  for (let i = 0; i < values.length; i++) out += render(values[i]) + strings[i + 1];
+  const { fixed, text } = read.get(strings) ?? readTemplate(strings);
+  let out = fixed[0];
+  for (let i = 0; i < values.length; i++) out += render(values[i], text[i]) + fixed[i + 1];
   return new SafeHtml(out);
 }
 
@@ -80,6 +114,23 @@ export function intIn(v, min, max, fallback = NaN) {
   return Number.isNaN(n) || n < min || n > max ? fallback : n;
 }
 
+/** Total d'une saisie de comptage : « 50+50+12 » → 112 (des paquets, puis le vrac). NaN si elle est vide ou illisible. */
+export function sumOf(v) {
+  const parts = String(v ?? '').replace(/\s/g, '').split('+').filter(Boolean);
+  return parts.length && parts.every((p) => /^\d+$/.test(p)) ? parts.reduce((n, p) => n + Number(p), 0) : NaN;
+}
+
+const LONGEST = 30;
+/** Contenu du champ après une touche du pavé. `fresh` : la quantité affichée n'a pas été tapée, le premier chiffre la remplace. */
+export function typeDigit(text, digit, fresh = false) {
+  if (digit === 'back') return text.slice(0, -1);
+  if (digit === '+') return !text || text.endsWith('+') ? text : `${text}+`;
+  const next = (fresh ? digit : text + digit).replace(/(^|\+)0+(?=\d)/g, '$1');
+  return next.length > LONGEST ? text : next;
+}
+/** Ce qu'un clavier ou une douchette a écrit dans ce champ : chiffres et « + » seulement. */
+export const typedDigits = (value) => value.replace(/[^\d+]/g, '').slice(0, LONGEST);
+
 /** Décimal tolérant la virgule française (`"2,5"`) ; NaN si invalide ou négatif. */
 export function toMoney(v) {
   const s = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.');
@@ -100,14 +151,33 @@ export const fmtEur = (n, decimals = false) => readable((decimals ? eur2 : eur0)
 
 const dFmt = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' });
 const tFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const longDate = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const dayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+const first = (s) => s.replace(/(^| )1 (?=\D)/, '$11er '); // « 1er janvier », et non « 1 janvier »
+const longDate = (d) => first(longFmt.format(d));
 
 const asDate = (v) => (v instanceof Date ? v : new Date(v));
 export const fmtDate = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : dFmt.format(asDate(v)));
 export const fmtDateTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : `${dFmt.format(asDate(v))} ${tFmt.format(asDate(v))}`);
-export const fmtLongDate = (v) => longDate.format(asDate(v));
+export const fmtLongDate = (v) => longDate(asDate(v));
+/** « 4 janvier » : jour proche, sans l'année. */
+export const fmtDayMonth = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : first(dayFmt.format(asDate(v))));
+/** « du 21 au 28 décembre », « du 28 décembre au 4 janvier ». */
+export function fmtSpan(from, to) {
+  const [a, b] = [fmtDayMonth(from), fmtDayMonth(to)], [day, month] = a.split(' ');
+  return `du ${b.endsWith(` ${month}`) ? day : a} au ${b}`;
+}
+export const fmtTime = (v) => (Number.isNaN(asDate(v).getTime()) ? '—' : tFmt.format(asDate(v)));
+/** Jour AAAA-MM-JJ en clair : « Aujourd'hui », « Hier », « lundi 21 décembre » (avec l'année si ce n'est pas celle-ci). */
+export function fmtDay(day, now = new Date()) {
+  if (day === localDay(now)) return 'Aujourd\'hui';
+  const d = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  if (day === localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12))) return 'Hier';
+  return `${longDate(d)}${d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+}
 
-/** « à l'instant », « il y a 5 min », « il y a 3 h », « il y a 2 j », sinon date courte. */
+/** « à l'instant », « il y a 5 min », « il y a 3 h », « il y a 2 j », « le 21 décembre », puis avec l'année au-delà de dix mois. */
 export function fmtRelative(v, now = new Date()) {
   const d = asDate(v);
   if (Number.isNaN(d.getTime())) return '—';
@@ -116,7 +186,7 @@ export function fmtRelative(v, now = new Date()) {
   if (s < 3600) return `il y a ${Math.max(1, Math.round(s / 60))} min`;
   if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
   if (s < 86400 * 7) return `il y a ${Math.floor(s / 86400)} j`;
-  return dFmt.format(d);
+  return `le ${s < 86400 * 300 ? fmtDayMonth(d) : dFmt.format(d)}`;
 }
 
 /**

@@ -25,12 +25,12 @@ const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 
 // [premier plan, arrière-plan, minimum] : 4,5 pour le texte, 3 pour les éléments d'interface
 const TEXT = 4.5, UI = 3;
-const SURFACES = ['bg', 'bg-soft', 'bg-sunken', 'surface'];
+const SURFACES = ['bg', 'bg-soft', 'bg-sunken', 'surface', 'plate'];
 const PAIRS = [
   ...['ink', 'ink-2', 'ink-3'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, TEXT])),
   ['on-ink', 'ink', TEXT],
   ...['red', 'green', 'amber', 'blue'].flatMap((s) => [[s, 'bg', TEXT], [s, 'surface', TEXT], [s, `${s}-bg`, TEXT]]),
-  ['control', 'bg', UI], ['control', 'surface', UI],
+  ['control', 'bg', UI], ['control', 'surface', UI], ['ink', 'tab', TEXT],
 ];
 
 for (const [name, tokens] of [['clair', light], ['sombre', darkAuto]]) {
@@ -40,6 +40,14 @@ for (const [name, tokens] of [['clair', light], ['sombre', darkAuto]]) {
     assert.deepEqual(fails, []);
   });
 }
+
+test('plaque neutre : une date ou une touche se voit sur une carte dans les deux thèmes', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) assert.ok(ratio(t.plate, t.surface) >= 1.25, `${name} : ${ratio(t.plate, t.surface).toFixed(2)}`);
+});
+
+test('sélecteur : la case choisie se détache de son creux dans les deux thèmes', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) assert.ok(ratio(t.tab, t['bg-sunken']) >= 1.25, `${name} : ${ratio(t.tab, t['bg-sunken']).toFixed(2)}`);
+});
 
 test('thème sombre : le mode automatique et le mode forcé portent exactement les mêmes valeurs', () => {
   assert.ok(Object.keys(darkAuto).length >= 18, 'jetons sombres introuvables');
@@ -76,4 +84,13 @@ test('monogrammes, avatars et lignes de dépôt : initiales blanches lisibles su
   assert.equal(hues.length, 10);
   const fails = hues.filter((c) => ratio('#ffffff', c) < TEXT).map((c) => `blanc sur ${c}`);
   assert.deepEqual(fails, []);
+});
+
+test('message (ticket) : texte, souche et marques d\'état lisibles, et le ticket se détache de la page', () => {
+  for (const [name, t] of [['clair', light], ['sombre', darkAuto]]) {
+    for (const [what, a, b, min] of [
+      ['texte', '#ffffff', t.ticket, TEXT], ['souche', '#ffffff', mix('#ffffff', t.ticket, 0.14), TEXT], ['souche appuyée', '#ffffff', mix('#ffffff', t.ticket, 0.28), TEXT],
+      ...['brand', 'red', 'green'].map((g) => [g, fams[`${g}-glow`], t.ticket, UI]), ['page', t.ticket, t.bg, 1.5],
+    ]) assert.ok(ratio(a, b) >= min, `${name}, ${what} : ${ratio(a, b).toFixed(2)} < ${min}`);
+  }
 });

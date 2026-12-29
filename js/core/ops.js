@@ -1,5 +1,6 @@
 // Opérations métier : SEUL endroit où le stock et les données de référence sont modifiés.
-// (Commandes, fournisseurs et seuils : ops-orders.js.)
+// (Commandes, fournisseurs et seuils : ops-orders.js ; mouvements groupés, fiches, réparations, comptage : ops-work.js ;
+// import du catalogue : ops-import.js.)
 //
 // Contrat de chaque opération `op(db, ctx, params)` :
 //   1. vérifie permission, accès au dépôt et paramètres, et lève `OpError` AVANT toute mutation ;
@@ -9,18 +10,21 @@
 // Les paramètres sont traités comme NON FIABLES (ils peuvent venir d'un appareil distant) : tout est validé.
 import { LIMITS, ROLES, DEPOT_KINDS } from './config.js';
 import { can, isStrongPinRecord, ADMIN_PIN_MIN } from './auth.js';
-import { locCode, stockOf, totalStock, levelOf, isLow } from './queries.js';
-import { isCode, nextInternalEan } from '../lib/ean.js';
+import { locCode, stockOf, totalStock, levelOf, isLow, centralDepot } from './queries.js';
 import { isImageDataUrl } from '../lib/image.js';
-import { toInt, intIn, toMoney } from '../lib/text.js';
-import { parse as parseCsv } from '../lib/csv.js';
+import { toInt, intIn, toMoney, plural, clamp } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage,
+  fail, own, obj, list, need, depotFor, clean, qtyOf, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
+  parseLocCode, findLoc, ensureLoc, linkLoc, initStocks,
 } from './ops-kit.js';
 
+const AUTH = {
+  login: (n) => `Connexion de ${n}`, logout: (n) => `Déconnexion de ${n}`, 'key-login': (n) => `Connexion de ${n} par Face ID ou empreinte`,
+  'key-on': (n) => `Face ID ou empreinte activé sur un appareil par ${n}`, 'key-off': (n) => `Face ID ou empreinte désactivé sur un appareil par ${n}`,
+};
 /**
- * Trace de connexion, de déconnexion ou de verrouillage d'un compte (PIN erronés). `kind` borné : aucun texte
- * libre n'entre dans le journal par ce biais. Avec un serveur, seul le serveur l'émet (jamais un appareil).
+ * Trace de connexion, de déconnexion, d'activation de Face ID ou de verrouillage d'un compte (PIN erronés). `kind` borné : aucun
+ * texte libre n'entre dans le journal par ce biais. Avec un serveur, seul le serveur l'émet (jamais un appareil).
  */
 export function recordAuth(db, ctx, p) {
   const f = obj(p);
@@ -29,38 +33,7 @@ export function recordAuth(db, ctx, p) {
     audit(db, ctx, 'login', `Compte verrouillé après ${n} PIN erronés : ${ctx.user.name}`, { role: ctx.user.role, failures: n });
     return;
   }
-  const kind = f.kind === 'logout' ? 'logout' : 'login';
-  audit(db, ctx, 'login', `${kind === 'login' ? 'Connexion' : 'Déconnexion'} de ${ctx.user.name}`, { role: ctx.user.role });
-}
-
-// ── Emplacements ──
-export function parseLocCode(input) {
-  // Espaces, « _ », « / » et « . » valent séparateur : « r2 a3 e1 » → R2-A3-E1
-  const code = String(input ?? '').trim().toUpperCase().replace(/[\s_/.]+/g, '-');
-  if (!/^[A-Z0-9]{1,8}(-[A-Z0-9]{1,8}){0,3}$/.test(code)) fail('Emplacement invalide (exemple : R1-A2-E3-C1).');
-  const [rack = '', allee = '', etagere = '', cas = ''] = code.split('-');
-  return { code, rack, allee, etagere, case: cas };
-}
-
-function findLoc(db, depotId, code) {
-  return Object.values(db.locations).find((l) => l.depotId === depotId && locCode(l) === code);
-}
-
-function ensureLoc(db, ctx, depotId, input) {
-  const p = parseLocCode(input);
-  let loc = findLoc(db, depotId, p.code);
-  if (!loc) {
-    loc = { id: newId(ctx), depotId, rack: p.rack, allee: p.allee, etagere: p.etagere, case: p.case, desc: '' };
-    db.locations[loc.id] = loc;
-    audit(db, ctx, 'admin', `Emplacement créé : ${p.code}`, { locId: loc.id }, depotId);
-  }
-  return loc;
-}
-
-function linkLoc(db, ean, depotId, locId, asDefault) {
-  const a = db.articles[ean];
-  const cur = (own(a.locations, depotId) ?? []).filter((id) => id !== locId);
-  a.locations[depotId] = asDefault ? [locId, ...cur] : [...cur, locId];
+  audit(db, ctx, 'login', (Object.hasOwn(AUTH, f.kind) ? AUTH[f.kind] : AUTH.login)(ctx.user.name), { role: ctx.user.role });
 }
 
 // ── Articles ──
@@ -83,10 +56,9 @@ function articleFields(db, f, { keep = {} } = {}) {
   return {
     name, family: clean(f.family, LIMITS.short), ref: clean(f.ref, LIMITS.ref), price, threshold, photo,
     supplierId, supplierRef: f.supplierRef === undefined ? (keep.supplierRef ?? '') : clean(f.supplierRef, LIMITS.ref), pack,
+    note: f.note === undefined ? (keep.note ?? '') : clean(f.note, LIMITS.note),
   };
 }
-
-const initStocks = (db, ean) => { for (const id of Object.keys(db.depots)) (db.stocks[id] ??= {})[ean] ??= 0; };
 
 /** `createOnly` : le formulaire « Nouvelle pièce » ne doit jamais écraser une pièce existante portant le même code. */
 export function upsertArticle(db, ctx, p) {
@@ -111,12 +83,22 @@ export function deleteArticle(db, ctx, p) {
   const a = own(db.articles, ean);
   if (!a) fail('Article introuvable.', 'notfound');
   const units = totalStock(db, ean);
-  if (units > 0) fail(`Suppression impossible : ${units} unité(s) en stock. Ramenez le stock à 0 d'abord.`);
+  if (units > 0) fail(`Suppression impossible : ${plural(units, 'unité')} en stock. Ramenez le stock à 0 d'abord.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && t.ean === ean)) fail('Suppression impossible : un transfert en cours concerne cet article.');
   if (openOrderWith(db, ean)) fail('Suppression impossible : une commande en cours contient cet article.');
+  const kit = Object.values(db.kits).find((k) => k.lines.some((l) => l.ean === ean));
+  if (kit) fail(`Suppression impossible : la fiche de montage « ${kit.name} » utilise cette pièce.`);
+  if (Object.values(db.jobs).some((j) => j.status === 'open' && j.lines.some((l) => l.ean === ean))) fail('Suppression impossible : une réparation en cours utilise cette pièce.');
+  for (const other of a.alts ?? []) {
+    const b = own(db.articles, other);
+    if (!b?.alts) continue;
+    const next = b.alts.filter((x) => x !== ean);
+    if (next.length) b.alts = next; else delete b.alts;
+  }
   delete db.articles[ean];
   for (const m of Object.values(db.stocks)) delete m[ean];
   for (const m of Object.values(db.levels)) delete m[ean];
+  for (const id of Object.keys(db.counts)) setCount(db, id, ean, null);
   audit(db, ctx, 'admin', `Article supprimé : ${a.name}`, { ean });
 }
 
@@ -157,7 +139,7 @@ export function moveStock(db, ctx, p) {
   const depot = depotFor(db, ctx, ctx.depotId);
   const cur = stockOf(db, depot.id, ean);
   const next = p.type === 'in' ? cur + qty : cur - qty;
-  if (next < 0) fail(`Stock insuffisant : ${cur} disponible(s), ${qty} demandé(s).`);
+  if (next < 0) fail(`Stock insuffisant : ${plural(cur, 'disponible')}, ${plural(qty, 'demandé')}.`);
   if (next > LIMITS.maxStock) fail('Stock maximal dépassé.');
   const loc = p.locCode ? parseLocCode(p.locCode) : null; // valide avant toute mutation
   const draft = obj(p.article);
@@ -203,22 +185,8 @@ export function undoMovement(db, ctx, p) {
   const historyId = typeof p === 'object' && p ? p.historyId : p;
   const h = typeof historyId === 'string' ? db.history.find((x) => x.id === historyId) : undefined;
   if (!h) fail('Mouvement introuvable.', 'notfound');
-  if (h.type !== 'in' && h.type !== 'out') fail('Seules les entrées et sorties peuvent être annulées.');
-  // Une réception de commande fait partie d'un document (quantités reçues, écarts) : l'annuler ici
-  // désynchroniserait la commande et le stock.
-  if (h.orderId || h.transferId) fail('Ce mouvement fait partie d\'une commande ou d\'un transfert : corrigez le stock depuis la fiche de la pièce.');
-  if (h.undone || h.undoOf) fail('Ce mouvement est déjà annulé ou est une annulation.');
-  const depot = depotFor(db, ctx, h.depotId);
-  if (h.operatorId !== ctx.user.id && !can(ctx.user.role, 'stock.adjust')) fail('Vous ne pouvez annuler que vos propres mouvements.', 'forbidden');
-  if (ctx.now.getTime() - new Date(h.date).getTime() > LIMITS.undoWindowMs) fail('Délai d\'annulation dépassé : utilisez une correction de stock.');
-  const cur = stockOf(db, depot.id, h.ean);
-  const next = cur - h.delta;
-  if (next < 0) fail('Annulation impossible : le stock a déjà été consommé.');
-  if (next > LIMITS.maxStock) fail('Stock maximal dépassé.');
-  setStock(db, depot.id, h.ean, next);
-  if (h.type === 'out') addUsage(db, ctx, depot.id, h.ean, -h.qty, h.date);
-  h.undone = true;
-  logMove(db, ctx, { ean: h.ean, name: h.name, type: h.type === 'in' ? 'out' : 'in', qty: h.qty, delta: -h.delta, depotId: depot.id, depotName: depot.name, note: 'Annulation', undoOf: h.id });
+  const depot = checkUndo(db, ctx, h);
+  const next = reverseMove(db, ctx, depot, h);
   audit(db, ctx, h.type === 'in' ? 'out' : 'in', `Annulation de ${h.type === 'in' ? 'l\'entrée' : 'la sortie'} ${h.qty} × ${h.name}`, { ean: h.ean, qty: h.qty }, depot.id);
   return { ean: h.ean, stock: next };
 }
@@ -237,14 +205,17 @@ export function adjustStock(db, ctx, p) {
   if (next === cur) fail('Aucune modification : la quantité est identique.');
   setStock(db, depot.id, ean, next);
   logMove(db, ctx, { ean, name: a.name, type: 'inv', qty: next, delta: next - cur, depotId: depot.id, depotName: depot.name, ...(reason && { reason: clean(reason, 60) }) });
+  setCount(db, depot.id, ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: false });
   audit(db, ctx, 'inv', `Correction de stock : ${a.name} ${cur}→${next}`, { ean, old: cur, new: next }, depot.id);
   return { ean, stock: next, diff: next - cur };
 }
 
 /**
- * Valide un inventaire compté. `lines` : [{ean, real, sys}] ; `validator` : responsable ayant saisi son PIN
- * (la vérification du PIN est faite par l'appelant). Retourne aussi les articles dont le stock a bougé
- * pendant le comptage (`conflicts`) : la valeur physique comptée prévaut.
+ * Valide un inventaire compté. `lines` : [{ ean, real, was }], `was` étant le stock enregistré au moment où la pièce a été
+ * comptée : c'est l'écart qui est appliqué, au stock d'aujourd'hui. Une sortie faite entre le comptage et la validation
+ * n'est donc pas effacée. (`sys`, envoyé par les versions précédentes : stock au début de l'inventaire ; la quantité
+ * comptée remplace alors le stock.) `validator` : responsable ayant saisi son PIN, vérifié par l'appelant.
+ * @returns {{corrections:number, total:number, conflicts:number}} `conflicts` : pièces dont le stock a bougé depuis
  */
 export function commitInventory(db, ctx, p) {
   const { depotId, lines, validator, signature = '' } = obj(p);
@@ -261,18 +232,20 @@ export function commitInventory(db, ctx, p) {
     if (!own(db.articles, ean)) continue;
     const real = intIn(l.real, 0, LIMITS.maxStock);
     if (Number.isNaN(real)) fail(`Quantité comptée invalide pour ${db.articles[ean].name}.`);
-    todo.push({ ean, real, sys: toInt(l.sys) });
+    todo.push({ ean, real, was: intIn(l.was, 0, LIMITS.maxStock), sys: toInt(l.sys) });
   }
   let corrections = 0, conflicts = 0;
   for (const l of todo) {
-    const cur = stockOf(db, depot.id, l.ean);
-    if (!Number.isNaN(l.sys) && l.sys !== cur) conflicts++;
-    if (l.real === cur) continue;
-    setStock(db, depot.id, l.ean, l.real);
-    logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: l.real, delta: l.real - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
+    const cur = stockOf(db, depot.id, l.ean), dated = !Number.isNaN(l.was), then = dated ? l.was : l.sys;
+    if (!Number.isNaN(then) && then !== cur) conflicts++;
+    const next = dated ? clamp(cur + l.real - l.was, 0, LIMITS.maxStock) : l.real;
+    setCount(db, depot.id, l.ean, { at: ctx.now.toISOString(), by: ctx.user.name, ok: l.real === (dated ? l.was : cur) });
+    if (next === cur) continue;
+    setStock(db, depot.id, l.ean, next);
+    logMove(db, ctx, { ean: l.ean, name: db.articles[l.ean].name, type: 'inv', qty: next, delta: next - cur, depotId: depot.id, depotName: depot.name, validatedBy: validatorName });
     corrections++;
   }
-  audit(db, ctx, 'inv', `Inventaire validé par ${validatorName} — ${corrections} correction(s)`, {
+  audit(db, ctx, 'inv', `Inventaire validé par ${validatorName} — ${plural(corrections, 'correction')}`, {
     corrections, total: todo.length, conflicts, validator: validatorName, depotName: depot.name,
     ...(isImageDataUrl(signature) && { sig: signature }),
   }, depot.id);
@@ -280,29 +253,72 @@ export function commitInventory(db, ctx, p) {
 }
 
 // ── Transferts ──
+// Un transfert = une pièce. Un colis = plusieurs transferts partis ensemble (même `batchId`) : ils se réceptionnent, se
+// refusent ou s'annulent d'un seul geste, ou pièce par pièce.
+function route(db, ctx, toDepotId) {
+  need(ctx, 'transfer.create');
+  const from = depotFor(db, ctx, ctx.depotId);
+  const to = own(db.depots, toDepotId);
+  if (!to) fail('Choisissez un dépôt destinataire.');
+  if (to.id === from.id) fail('Le dépôt destinataire doit être différent du dépôt source.');
+  return { from, to };
+}
+
+/** Départ d'une pièce : le stock est retiré tout de suite, et rendu si le transfert est annulé ou refusé. */
+function send(db, ctx, { from, to }, a, n, batchId = '') {
+  const left = stockOf(db, from.id, a.ean) - n;
+  setStock(db, from.id, a.ean, left);
+  addUsage(db, ctx, from.id, a.ean, n);
+  const tr = {
+    id: newId(ctx), ean: a.ean, name: a.name, qty: n, fromDepotId: from.id, fromDepotName: from.name, toDepotId: to.id, toDepotName: to.name,
+    operator: ctx.user.name, operatorId: ctx.user.id, date: ctx.now.toISOString(), status: 'pending', ...(batchId && { batchId }),
+  };
+  db.transfers[tr.id] = tr;
+  logMove(db, ctx, { ean: a.ean, name: a.name, type: 'transfer', qty: n, delta: -n, depotId: from.id, depotName: from.name, note: `→ ${to.name}`, transferId: tr.id, ...(batchId && { batchId }) });
+  return { transferId: tr.id, stock: left };
+}
+
 export function createTransfer(db, ctx, p) {
   const { qty, toDepotId } = obj(p);
   need(ctx, 'transfer.create');
   const ean = eanOf(obj(p).ean);
   const n = qtyOf(qty);
-  const from = depotFor(db, ctx, ctx.depotId);
-  const to = own(db.depots, toDepotId);
-  if (!to) fail('Choisissez un dépôt destinataire.');
-  if (to.id === from.id) fail('Le dépôt destinataire doit être différent du dépôt source.');
+  const way = route(db, ctx, toDepotId);
   const a = own(db.articles, ean);
   if (!a) fail('Article inconnu : créez-le avant de le transférer.', 'notfound');
-  const cur = stockOf(db, from.id, ean);
-  if (cur < n) fail(`Stock insuffisant pour le transfert : ${cur} disponible(s), ${n} demandé(s).`);
-  setStock(db, from.id, ean, cur - n);
-  addUsage(db, ctx, from.id, ean, n);
-  const tr = {
-    id: newId(ctx), ean, name: a.name, qty: n, fromDepotId: from.id, fromDepotName: from.name, toDepotId: to.id, toDepotName: to.name,
-    operator: ctx.user.name, operatorId: ctx.user.id, date: ctx.now.toISOString(), status: 'pending',
-  };
-  db.transfers[tr.id] = tr;
-  logMove(db, ctx, { ean, name: a.name, type: 'transfer', qty: n, delta: -n, depotId: from.id, depotName: from.name, note: `→ ${to.name}`, transferId: tr.id });
-  audit(db, ctx, 'transfer', `Transfert ${n} × ${a.name} → ${to.name}`, { ean, qty: n, fromDepot: from.name, toDepot: to.name }, from.id);
-  return { transferId: tr.id, stock: cur - n };
+  const cur = stockOf(db, way.from.id, ean);
+  if (cur < n) fail(`Stock insuffisant pour le transfert : ${plural(cur, 'disponible')}, ${plural(n, 'demandé')}.`);
+  const done = send(db, ctx, way, a, n);
+  audit(db, ctx, 'transfer', `Transfert ${n} × ${a.name} → ${way.to.name}`, { ean, qty: n, fromDepot: way.from.name, toDepot: way.to.name }, way.from.id);
+  return done;
+}
+
+/** Colis : plusieurs pièces vers un même dépôt, tout part ou rien ne part. `{ toDepotId, lines: [{ean, qty}] }` */
+export function createParcel(db, ctx, p) {
+  const { toDepotId, lines } = obj(p);
+  const way = route(db, ctx, toDepotId);
+  const parts = readParts(db, lines, LIMITS.batchLines);
+  if (!parts.length) fail('Ajoutez au moins une pièce.');
+  needStock(db, way.from.id, parts);
+  const batchId = newId(ctx);
+  const transferIds = parts.map((l) => send(db, ctx, way, db.articles[l.ean], l.qty, batchId).transferId);
+  const units = parts.reduce((n, l) => n + l.qty, 0);
+  audit(db, ctx, 'transfer', `Colis de ${plural(parts.length, 'référence')}, ${plural(units, 'pièce')} → ${way.to.name}`, { batchId, lines: parts.length, qty: units, fromDepot: way.from.name, toDepot: way.to.name }, way.from.id);
+  return { batchId, transferIds, lines: parts.length, units, to: way.to.name };
+}
+
+const VERDICTS = { receive: ['Colis réceptionné', receiveOne], refuse: ['Colis refusé', giveBack], cancel: ['Colis annulé', giveBack] };
+/** Décision sur tout un colis (ce qui a déjà été traité pièce par pièce est ignoré). `{ batchId, verdict: 'receive'|'refuse'|'cancel' }` */
+export function settleParcel(db, ctx, p) {
+  const { batchId, verdict } = obj(p);
+  const [label, act] = own(VERDICTS, verdict) ?? fail('Décision invalide.');
+  const todo = typeof batchId === 'string' && batchId ? Object.values(db.transfers).filter((t) => t.batchId === batchId && t.status === 'pending') : [];
+  if (!todo.length) fail('Ce colis est déjà traité.');
+  for (const tr of todo) allowed(db, ctx, tr, verdict); // toutes les lignes, avant la première écriture
+  for (const tr of todo) act(db, ctx, tr, verdict);
+  const units = todo.reduce((n, t) => n + t.qty, 0);
+  audit(db, ctx, 'transfer', `${label} : ${plural(todo.length, 'référence')}, ${plural(units, 'pièce')} depuis ${todo[0].fromDepotName}`, { batchId, lines: todo.length, qty: units }, verdict === 'cancel' ? todo[0].fromDepotId : todo[0].toDepotId);
+  return { lines: todo.length, units };
 }
 
 function pendingTransfer(db, p) {
@@ -313,45 +329,67 @@ function pendingTransfer(db, p) {
   return tr;
 }
 
+/**
+ * Cette personne peut-elle décider du transfert, et la décision est-elle possible ? Rien n'est écrit ici.
+ *   receive, refuse : le dépôt destinataire ; cancel : l'expéditeur (son auteur, ou un responsable du dépôt source).
+ */
+function allowed(db, ctx, tr, verdict) {
+  if (verdict === 'cancel') {
+    depotFor(db, ctx, tr.fromDepotId);
+    if (tr.operatorId !== ctx.user.id) need(ctx, 'transfer.cancel');
+  } else {
+    need(ctx, 'transfer.receive');
+    depotFor(db, ctx, tr.toDepotId);
+  }
+  if (verdict === 'receive') {
+    if (stockOf(db, tr.toDepotId, tr.ean) + tr.qty > LIMITS.maxStock) fail('Stock maximal dépassé.');
+    if (!own(db.articles, tr.ean)) fail('Article supprimé du catalogue : réception impossible.');
+  } else if (!own(db.depots, tr.fromDepotId)) fail('Dépôt d\'origine supprimé : opération impossible.');
+}
+
+/** Arrivée au dépôt destinataire. @returns {number} stock après réception */
+function receiveOne(db, ctx, tr) {
+  const to = db.depots[tr.toDepotId];
+  const next = stockOf(db, to.id, tr.ean) + tr.qty;
+  setStock(db, to.id, tr.ean, next);
+  tr.status = 'done'; tr.receivedBy = ctx.user.name; tr.receivedDate = ctx.now.toISOString();
+  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_in', qty: tr.qty, delta: tr.qty, depotId: to.id, depotName: to.name, note: `← ${tr.fromDepotName}`, transferId: tr.id, ...(tr.batchId && { batchId: tr.batchId }) });
+  return next;
+}
+
+/** Transfert annulé ou refusé : le stock revient à la source. */
+function giveBack(db, ctx, tr, verdict) {
+  const from = db.depots[tr.fromDepotId];
+  setStock(db, from.id, tr.ean, Math.min(LIMITS.maxStock, stockOf(db, from.id, tr.ean) + tr.qty));
+  addUsage(db, ctx, from.id, tr.ean, -tr.qty, tr.date);
+  tr.status = verdict === 'cancel' ? 'cancelled' : 'refused'; tr.cancelledBy = ctx.user.name; tr.cancelledDate = ctx.now.toISOString();
+  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_cancel', qty: tr.qty, delta: tr.qty, depotId: from.id, depotName: from.name, note: returnNote(ctx, verdict), transferId: tr.id, ...(tr.batchId && { batchId: tr.batchId }) });
+}
+const returnNote = (ctx, verdict) => (verdict === 'cancel' ? 'Transfert annulé' : `Transfert refusé par ${ctx.user.name}`);
+
 export function receiveTransfer(db, ctx, p) {
   need(ctx, 'transfer.receive');
   const tr = pendingTransfer(db, p);
-  const to = depotFor(db, ctx, tr.toDepotId);
-  const cur = stockOf(db, to.id, tr.ean);
-  if (cur + tr.qty > LIMITS.maxStock) fail('Stock maximal dépassé.');
-  if (!own(db.articles, tr.ean)) fail('Article supprimé du catalogue : réception impossible.');
-  setStock(db, to.id, tr.ean, cur + tr.qty);
-  tr.status = 'done'; tr.receivedBy = ctx.user.name; tr.receivedDate = ctx.now.toISOString();
-  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_in', qty: tr.qty, delta: tr.qty, depotId: to.id, depotName: to.name, note: `← ${tr.fromDepotName}`, transferId: tr.id });
-  audit(db, ctx, 'transfer', `Réception ${tr.qty} × ${tr.name} depuis ${tr.fromDepotName}`, { ean: tr.ean, qty: tr.qty }, to.id);
-  return { stock: cur + tr.qty };
+  allowed(db, ctx, tr, 'receive');
+  const stock = receiveOne(db, ctx, tr);
+  audit(db, ctx, 'transfer', `Réception ${tr.qty} × ${tr.name} depuis ${tr.fromDepotName}`, { ean: tr.ean, qty: tr.qty }, tr.toDepotId);
+  return { stock };
 }
 
-function returnToSender(db, ctx, tr, status, note) {
-  const from = own(db.depots, tr.fromDepotId);
-  if (!from) fail('Dépôt d\'origine supprimé : opération impossible.');
-  const cur = stockOf(db, from.id, tr.ean);
-  setStock(db, from.id, tr.ean, Math.min(LIMITS.maxStock, cur + tr.qty));
-  addUsage(db, ctx, from.id, tr.ean, -tr.qty, tr.date);
-  tr.status = status; tr.cancelledBy = ctx.user.name; tr.cancelledDate = ctx.now.toISOString();
-  logMove(db, ctx, { ean: tr.ean, name: tr.name, type: 'transfer_cancel', qty: tr.qty, delta: tr.qty, depotId: from.id, depotName: from.name, note, transferId: tr.id });
-  audit(db, ctx, 'transfer', `${note} : ${tr.qty} × ${tr.name}`, { ean: tr.ean, qty: tr.qty }, from.id);
+function endTransfer(db, ctx, p, verdict) {
+  const tr = pendingTransfer(db, p);
+  allowed(db, ctx, tr, verdict);
+  giveBack(db, ctx, tr, verdict);
+  audit(db, ctx, 'transfer', `${returnNote(ctx, verdict)} : ${tr.qty} × ${tr.name}`, { ean: tr.ean, qty: tr.qty }, tr.fromDepotId);
 }
 
 /** Annulation par l'expéditeur (son auteur, ou un responsable du dépôt source). Le stock revient à la source. */
-export function cancelTransfer(db, ctx, p) {
-  const tr = pendingTransfer(db, p);
-  depotFor(db, ctx, tr.fromDepotId);
-  if (tr.operatorId !== ctx.user.id) need(ctx, 'transfer.cancel');
-  returnToSender(db, ctx, tr, 'cancelled', 'Transfert annulé');
-}
+export const cancelTransfer = (db, ctx, p) => endTransfer(db, ctx, p, 'cancel');
 
 /** Refus par le destinataire (colis non reçu, erreur…). Le stock revient à la source. */
 export function refuseTransfer(db, ctx, p) {
   need(ctx, 'transfer.receive');
-  const tr = pendingTransfer(db, p);
-  depotFor(db, ctx, tr.toDepotId);
-  returnToSender(db, ctx, tr, 'refused', `Transfert refusé par ${ctx.user.name}`);
+  endTransfer(db, ctx, p, 'refuse');
 }
 
 // ── Emplacements (administration) ──
@@ -387,6 +425,38 @@ export function deleteLocation(db, ctx, p) {
   audit(db, ctx, 'admin', `Emplacement supprimé : ${locCode(loc)}`, { locId: id }, loc.depotId);
 }
 
+/** Série d'emplacements créée d'un coup (`codes`) ; ceux qui existent déjà sont laissés tels quels. */
+export function saveLocations(db, ctx, p) {
+  const { depotId, codes } = obj(p);
+  need(ctx, 'location.edit');
+  const depot = depotFor(db, ctx, depotId);
+  list(codes, LIMITS.places, 'emplacements');
+  const known = new Set(Object.values(db.locations).filter((l) => l.depotId === depot.id).map(locCode));
+  const fresh = [...new Map(codes.map((c) => parseLocCode(c)).map((x) => [x.code, x])).values()].filter((x) => !known.has(x.code));
+  if (!fresh.length) fail('Tous ces emplacements existent déjà.');
+  const ids = fresh.map(({ rack, allee, etagere, case: cas }) => {
+    const id = newId(ctx);
+    db.locations[id] = { id, depotId: depot.id, rack, allee, etagere, case: cas, desc: '' };
+    return id;
+  });
+  audit(db, ctx, 'admin', `${plural(ids.length, 'emplacement créé', 'emplacements créés')} : ${fresh[0].code}${ids.length > 1 ? ` à ${fresh.at(-1).code}` : ''}`, { count: ids.length }, depot.id);
+  return { ids };
+}
+
+/** Retire d'un coup des emplacements encore vides (annulation d'une série) ; ceux où une pièce est rangée restent. */
+export function dropLocations(db, ctx, p) {
+  const { ids } = obj(p);
+  need(ctx, 'location.edit');
+  const locs = [...new Set(list(ids, LIMITS.places, 'emplacements'))].map((id) => own(db.locations, id)).filter(Boolean);
+  for (const l of locs) depotFor(db, ctx, l.depotId);
+  const used = new Set(Object.values(db.articles).flatMap((a) => Object.values(a.locations).flat()));
+  const empty = locs.filter((l) => !used.has(l.id));
+  if (!empty.length) fail('Aucun emplacement vide à retirer.');
+  for (const l of empty) delete db.locations[l.id];
+  audit(db, ctx, 'admin', `${plural(empty.length, 'emplacement vide retiré', 'emplacements vides retirés')} : ${locCode(empty[0])}${empty.length > 1 ? ` à ${locCode(empty.at(-1))}` : ''}`, { count: empty.length }, empty[0].depotId);
+  return { removed: empty.length };
+}
+
 // ── Dépôts ──
 export function saveDepot(db, ctx, p) {
   const { id, name, location, code, kind = 'atelier' } = obj(p);
@@ -419,12 +489,13 @@ export function deleteDepot(db, ctx, p) {
   if (Object.keys(db.depots).length <= 1) fail('Impossible de supprimer le dernier dépôt.');
   if (ctx.depotId === id) fail('Impossible de supprimer votre dépôt actif : changez de dépôt avant.');
   const users = Object.values(db.users).filter((u) => u.depotId === id);
-  if (users.length) fail(`${users.length} utilisateur(s) sont rattachés à ce dépôt : réassignez-les d'abord.`);
+  if (users.length) fail(`${plural(users.length, 'compte est rattaché', 'comptes sont rattachés')} à ce dépôt : changez d'abord leur dépôt.`);
   const units = Object.values(db.stocks[id] ?? {}).reduce((s, v) => s + v, 0);
-  if (units > 0) fail(`Ce dépôt contient ${units} unité(s) : transférez ou corrigez le stock avant suppression.`);
+  if (units > 0) fail(`Ce dépôt contient ${plural(units, 'unité')} : transférez ou corrigez le stock avant suppression.`);
   if (Object.values(db.transfers).some((t) => t.status === 'pending' && (t.fromDepotId === id || t.toDepotId === id))) fail('Des transferts en cours concernent ce dépôt.');
   if (Object.values(db.orders).some((o) => (o.depotId === id || o.sourceId === id) && !CLOSED.includes(o.status))) fail('Des commandes en cours concernent ce dépôt.');
-  delete db.depots[id]; delete db.stocks[id]; delete db.levels[id]; delete db.usage[id];
+  if (Object.values(db.jobs).some((j) => j.depotId === id && j.status === 'open')) fail('Des réparations en cours concernent ce dépôt.');
+  delete db.depots[id]; delete db.stocks[id]; delete db.levels[id]; delete db.usage[id]; delete db.counts[id];
   for (const l of Object.values(db.locations)) if (l.depotId === id) delete db.locations[l.id];
   for (const a of Object.values(db.articles)) if (own(a.locations, id)) delete a.locations[id];
   audit(db, ctx, 'admin', `Dépôt supprimé : ${d.name}`, {}, ctx.depotId);
@@ -480,128 +551,33 @@ export function changeOwnPin(db, ctx, p) {
   audit(db, ctx, 'admin', `PIN modifié : ${u.name}`, {});
 }
 
-/** Réglages de l'organisation (verrouillage, délais et niveau de service des seuils, briefing). */
+/** Réglages numériques : [minimum, maximum, libellé, unité]. */
+const SETTINGS = {
+  sessionMinutes: [0, 240, 'Durée de verrouillage', ' min'],
+  leadDaysInternal: [0, 60, 'Délai de livraison de l\'entrepôt', ' j'],
+  leadDaysSupplier: [0, 180, 'Délai fournisseur par défaut', ' j'],
+  coverDaysAtelier: [1, 120, 'Couverture des ateliers', ' j'],
+  coverDaysCentral: [1, 180, 'Couverture de l\'entrepôt', ' j'],
+  serviceLevel: [50, 99, 'Niveau de service', ' %'],
+  countPerDay: [0, 100, 'Nombre de pièces à compter par jour', ''],
+};
+
+/** Réglages de l'organisation (verrouillage, comptage du jour, délais et niveau de service des seuils, briefing). */
 export function updateSettings(db, ctx, p) {
   const f = obj(p);
   need(ctx, 'data.manage');
   const s = db.meta.settings;
   const next = { ...s };
-  const num = (key, min, max, label) => {
-    if (f[key] === undefined) return;
+  for (const [key, [min, max, label]] of Object.entries(SETTINGS)) {
+    if (f[key] === undefined) continue;
     const v = intIn(f[key], min, max);
     if (Number.isNaN(v)) fail(`${label} invalide (${min} à ${max}).`);
     next[key] = v;
-  };
-  num('sessionMinutes', 0, 240, 'Durée de verrouillage');
-  num('leadDaysInternal', 0, 60, 'Délai de livraison de l\'entrepôt');
-  num('leadDaysSupplier', 0, 180, 'Délai fournisseur par défaut');
-  num('coverDaysAtelier', 1, 120, 'Couverture des ateliers');
-  num('coverDaysCentral', 1, 180, 'Couverture de l\'entrepôt');
-  num('serviceLevel', 50, 99, 'Niveau de service');
+  }
   if (f.briefing !== undefined) next.briefing = f.briefing === true;
   db.meta.settings = next;
-  const changed = Object.keys(next).filter((k) => next[k] !== s[k]);
+  const changed = Object.keys(next).filter((k) => next[k] !== s[k])
+    .map((k) => (SETTINGS[k] ? `${SETTINGS[k][2].toLowerCase()} ${s[k]} → ${next[k]}${SETTINGS[k][3]}` : `« Votre journée » ${next[k] ? 'affichée' : 'masquée'}`));
   audit(db, ctx, 'admin', `Réglages modifiés : ${changed.join(', ') || 'aucun changement'}`, { minutes: next.sessionMinutes });
   return next;
-}
-
-// ── Import de catalogue (CSV) ──
-const ALIASES = {
-  ean: ['ean13', 'ean', 'code', 'gtin', 'codebarres', 'codebarre', 'barcode'],
-  name: ['name', 'nom', 'designation', 'libelle', 'article'],
-  family: ['family', 'famille', 'categorie'],
-  ref: ['ref', 'reference'],
-  price: ['price', 'prix', 'prixunitaire', 'pu'],
-  threshold: ['threshold', 'seuil', 'seuilalerte', 'min'],
-  stock: ['stock', 'quantite', 'qte', 'qty'],
-  pack: ['pack', 'conditionnement', 'colisage', 'lot'],
-  supplier: ['supplier', 'fournisseur'],
-  supplierRef: ['supplierref', 'reffournisseur', 'referencefournisseur'],
-};
-const pick = (row, keys) => { for (const k of keys) if (Object.hasOwn(row, k) && String(row[k]).trim() !== '') return row[k]; return ''; };
-
-/**
- * Importe des lignes CSV (déjà lues par `csv.parse`). `dryRun` : aperçu sans écriture.
- * `applyStock` : applique aussi la colonne de quantités au dépôt courant (écart tracé en « inventaire »).
- */
-export function importCatalogue(db, ctx, rows, { dryRun = false, applyStock = false } = {}) {
-  need(ctx, 'import');
-  const depot = depotFor(db, ctx, ctx.depotId);
-  if (!Array.isArray(rows)) fail('Fichier illisible.');
-  if (rows.length > LIMITS.rows) fail(`Fichier trop volumineux : ${LIMITS.rows} lignes maximum.`);
-  const report = { total: rows.length, created: 0, updated: 0, unchanged: 0, stockSet: 0, skipped: [] };
-  const seen = new Map();
-  const plan = [];
-  for (const raw of rows) {
-    const row = obj(raw);
-    const line = Number.isInteger(row._line) ? row._line : 0;
-    const ean = String(pick(row, ALIASES.ean)).trim();
-    const name = clean(pick(row, ALIASES.name), LIMITS.name);
-    if (!ean && !name) continue;
-    if (!isCode(ean)) { report.skipped.push({ line, reason: `code « ${clean(ean, 20) || 'vide'} » invalide (8 à 14 chiffres)` }); continue; }
-    if (!name) { report.skipped.push({ line, reason: 'désignation manquante' }); continue; }
-    if (seen.has(ean)) { report.skipped.push({ line, reason: `doublon du code ${ean} (déjà ligne ${seen.get(ean)})` }); continue; }
-    seen.set(ean, line);
-    const priceRaw = pick(row, ALIASES.price), thrRaw = pick(row, ALIASES.threshold), stockRaw = pick(row, ALIASES.stock), packRaw = pick(row, ALIASES.pack);
-    const price = priceRaw === '' ? null : toMoney(priceRaw);
-    const threshold = thrRaw === '' ? null : intIn(thrRaw, 0, 100000);
-    const pack = packRaw === '' ? null : intIn(packRaw, 1, 10000);
-    if (price !== null && Number.isNaN(price)) { report.skipped.push({ line, reason: `prix « ${clean(priceRaw, 20)} » invalide` }); continue; }
-    if (threshold !== null && Number.isNaN(threshold)) { report.skipped.push({ line, reason: `seuil « ${clean(thrRaw, 20)} » invalide` }); continue; }
-    if (pack !== null && Number.isNaN(pack)) { report.skipped.push({ line, reason: `conditionnement « ${clean(packRaw, 20)} » invalide` }); continue; }
-    const qty = stockRaw === '' ? null : intIn(stockRaw, 0, LIMITS.maxStock);
-    if (applyStock && qty !== null && Number.isNaN(qty)) { report.skipped.push({ line, reason: `quantité « ${clean(stockRaw, 20)} » invalide` }); continue; }
-    // Fournisseur désigné par son nom (colonne de l'export du catalogue) : il doit déjà exister
-    const supplierName = clean(pick(row, ALIASES.supplier), LIMITS.short);
-    const supplier = supplierName ? Object.values(db.suppliers).find((x) => x.name.toLowerCase() === supplierName.toLowerCase()) : null;
-    if (supplierName && !supplier) { report.skipped.push({ line, reason: `fournisseur « ${supplierName} » inconnu (créez-le d'abord)` }); continue; }
-    plan.push({ ean, name, family: clean(pick(row, ALIASES.family), LIMITS.short), ref: clean(pick(row, ALIASES.ref), LIMITS.ref), price, threshold, pack, qty: Number.isNaN(qty) ? null : qty,
-      supplierId: supplier?.id ?? null, supplierRef: clean(pick(row, ALIASES.supplierRef), LIMITS.ref) });
-  }
-  for (const p of plan) {
-    const a = own(db.articles, p.ean);
-    const next = {
-      name: p.name, family: p.family || a?.family || '', ref: p.ref || a?.ref || '', price: p.price ?? a?.price ?? 0, threshold: p.threshold ?? a?.threshold ?? 0, pack: p.pack ?? a?.pack ?? 1,
-      supplierId: p.supplierId ?? a?.supplierId ?? '', supplierRef: p.supplierRef || a?.supplierRef || '',
-    };
-    const changed = !a || Object.keys(next).some((k) => a[k] !== next[k]);
-    if (!a) report.created++; else if (changed) report.updated++; else report.unchanged++;
-    const cur = stockOf(db, depot.id, p.ean);
-    const willSet = applyStock === true && p.qty !== null && p.qty !== cur;
-    if (willSet) report.stockSet++;
-    if (dryRun === true) continue;
-    if (changed) {
-      db.articles[p.ean] = { ...(a ?? { locations: {}, photo: '', supplierId: '', supplierRef: '' }), ean: p.ean, ...next };
-      initStocks(db, p.ean);
-    }
-    if (willSet) {
-      setStock(db, depot.id, p.ean, p.qty);
-      logMove(db, ctx, { ean: p.ean, name: p.name, type: 'inv', qty: p.qty, delta: p.qty - cur, depotId: depot.id, depotName: depot.name, note: 'Import CSV' });
-    }
-  }
-  if (dryRun !== true) audit(db, ctx, 'admin', `Import catalogue : ${report.created} créé(s), ${report.updated} modifié(s)`, { created: report.created, updated: report.updated, skipped: report.skipped.length });
-  return report;
-}
-
-/** Texte CSV brut → aperçu/import (raccourci pratique pour l'interface). */
-export const importCatalogueText = (db, ctx, text, opts) => importCatalogue(db, ctx, parseCsv(text).rows, opts);
-
-/** Pièces suggérées par l'IA → nouveaux articles (codes internes ; les EAN proposés par le modèle sont ignorés). */
-export function importSuggestedParts(db, ctx, parts) {
-  need(ctx, 'article.edit');
-  depotFor(db, ctx, ctx.depotId);
-  if (!Array.isArray(parts)) fail('Liste de pièces invalide.');
-  const created = [];
-  for (const raw of parts.slice(0, 50)) {
-    const p = obj(raw);
-    const name = clean(p.name, LIMITS.name);
-    if (!name) continue;
-    const ean = nextInternalEan(Object.keys(db.articles));
-    const threshold = Math.max(0, intIn(p.typical_threshold ?? p.threshold, 0, 100000, 5));
-    db.articles[ean] = { ean, name, family: clean(p.family, LIMITS.short), ref: '', price: 0, threshold, photo: '', supplierId: '', supplierRef: '', pack: 1, locations: {} };
-    initStocks(db, ean);
-    created.push(ean);
-  }
-  audit(db, ctx, 'admin', `Import de ${created.length} pièce(s) suggérée(s) par l'analyse photo`, { count: created.length });
-  return created;
 }

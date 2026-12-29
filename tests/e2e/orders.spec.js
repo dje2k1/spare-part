@@ -7,7 +7,6 @@ const SOPHIE = { name: 'Sophie Martin', pin: '2345', depot: 'Paris' };
 const KARIM = { name: 'Karim Benali', pin: '2468', depot: 'Entrepôt' };
 const depotBy = (d, code) => Object.values(d.depots).find((x) => x.code === code);
 const confirmModal = (page) => page.locator('#modal [data-r="yes"]').click();
-const declineModal = (page) => page.locator('#modal [data-r="no"]').click();
 
 async function stubPrint(page) {
   await page.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
@@ -20,6 +19,7 @@ test('commande atelier → préparation entrepôt (reliquat) → réception avec
     const cen = depotBy(d, 'CEN');
     const nacre = Object.values(d.articles).find((a) => a.name.startsWith('Bouton nacre'));
     d.stocks[cen.id][nacre.ean] = 4;
+    d.stocks[cen.id][Object.values(d.articles).find((a) => a.name.startsWith('Zip YKK 20cm')).ean] = 200;
     for (const o of Object.values(d.orders)) if (o.kind === 'internal' && o.status === 'draft') delete d.orders[o.id];
   } });
   const start = await db(page);
@@ -39,8 +39,7 @@ test('commande atelier → préparation entrepôt (reliquat) → réception avec
   await page.locator(`.cart-line [data-action="cart.step"][data-ean="${zip.ean}"][data-delta="1"]`).click();
   await expect(page.locator(`.cart-line input[data-ean="${zip.ean}"]`)).toHaveValue('20');
   await page.getByTestId('cart-submit').click();
-  await confirmModal(page);
-  await expect(toastText(page)).toContainText(/Commande CMD \d+ envoyée/);
+  await expect(toastText(page)).toContainText(/Commande CMD \d+\senvoyée/); // sans question : « Annuler » la reprend
   await expect(page).toHaveURL(/#\/orders/);
   let d = await db(page);
   const order = Object.values(d.orders).filter((o) => o.depotId === depotBy(d, 'DEP-01').id && o.status === 'submitted').sort((a, b) => b.no - a.no)[0];
@@ -51,19 +50,23 @@ test('commande atelier → préparation entrepôt (reliquat) → réception avec
   await go(page, '#/orders');
   await page.locator(`[data-action="orders.open"][data-id="${order.id}"]`).click();
   await expect(page).toHaveURL(new RegExp(`#/pick/${order.id}`));
-  await expect(page.locator('.recv-line')).toHaveCount(2);
+  const now = page.getByTestId('check-now');
+  await expect(now).toBeVisible();
   d = await db(page);
   expect(d.orders[order.id]).toMatchObject({ status: 'picking', pickedBy: 'Karim Benali' });
-  await expect(page.locator(`#pick-${nacre.ean} input`)).toHaveValue('4', { timeout: 3000 }); // limité au disponible
-  await page.locator('#pick-q').fill(zip.ean);
-  await page.locator('#pick-q').press('Enter');
-  await expect(page.locator(`#pick-${zip.ean}`)).toHaveClass(/is-checked/);
+  await page.locator('#check-q').fill(zip.ean);
+  await page.locator('#check-q').press('Enter');
+  await expect(page.locator(`.check-row.is-done[data-ean="${zip.ean}"]`)).toBeVisible();
+  await expect(now).toHaveAttribute('data-ean', nacre.ean);
+  await expect(now.locator('input')).toHaveValue('4'); // limité au disponible
+  await expect(now).toContainText('6 en moins');
+  await page.getByTestId('check-ok').click();
+  await expect(page.getByTestId('check-all')).toContainText('24 pièces');
   await page.getByTestId('pick-ship').click();
   await expect(page.locator('#modal')).toContainText('reliquat');
-  await confirmModal(page); // expédier
-  await expect(page.locator('#modal')).toContainText('bon de livraison');
-  await confirmModal(page); // imprimer le bon
-  await expect(page).toHaveURL(/#\/orders/);
+  await confirmModal(page); // une ligne incomplète : une seule question
+  await expect(page.getByTestId('terminus')).toContainText('est partie');
+  await page.getByRole('button', { name: 'Imprimer le bon de livraison' }).click();
   await expect.poll(() => page.evaluate(() => window.__printed)).toBe(1);
   d = await db(page);
   expect(d.orders[order.id].status).toBe('shipped');
@@ -74,21 +77,86 @@ test('commande atelier → préparation entrepôt (reliquat) → réception avec
   // ── Atelier : réception avec un manquant ──
   await login(page, SOPHIE);
   await go(page, `#/receive/${order.id}`);
-  await page.locator('#recv-q').fill(nacre.ean);
-  await page.locator('#recv-q').press('Enter');
-  await page.locator(`#line-${zip.ean} [data-delta="-1"]`).click(); // 19 reçus sur 20
-  await expect(page.locator(`#line-${zip.ean}`)).toContainText('Manque 1');
+  await wedge(page, nacre.ean);
+  await expect(now).toHaveAttribute('data-ean', nacre.ean); // la pièce scannée reste affichée
+  await expect(now).toContainText('Conforme');
+  await wedge(page, zip.ean);
+  await now.locator('[data-delta="-1"]').click(); // 19 reçus sur 20
+  await expect(now).toContainText('Manque 1');
   await page.getByTestId('recv-validate').click();
   await expect(page.locator('#modal')).toContainText('1 écart');
   await confirmModal(page);
-  await expect(page.locator('#modal')).toContainText('Étiqueter les pièces reçues');
-  await declineModal(page);
-  await expect(page).toHaveURL(/#\/home/);
+  await expect(page.getByTestId('terminus')).toContainText('23 pièces ajoutées au stock');
+  await expect(page.getByTestId('terminus')).toContainText('1 écart signalé');
+  await expect(page.getByRole('button', { name: 'Étiqueter ces pièces (23)' })).toBeVisible();
   d = await db(page);
   expect(d.orders[order.id]).toMatchObject({ status: 'received', gaps: 1 });
   const paris = depotBy(d, 'DEP-01').id;
   expect(d.stocks[paris][zip.ean]).toBe(start.stocks[paris][zip.ean] + 19);
   expect(d.stocks[paris][nacre.ean]).toBe(start.stocks[paris][nacre.ean] + 4);
+});
+
+test('panier : envoyer, vider ou retirer se rattrape d\'un appui ; une commande envoyée se modifie tant que rien n\'est préparé', async ({ page }) => {
+  await loginDemo(page, { ...SOPHIE, mutate(d) { for (const o of Object.values(d.orders)) if (o.kind === 'internal' && o.status === 'draft') delete d.orders[o.id]; } });
+  const cart = async () => { const d = await db(page); return Object.values(d.orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === depotBy(d, 'DEP-01').id) ?? null; };
+  await go(page, '#/order');
+  await page.locator('[data-action="cart.addall"]').click();
+  await expect(page.locator('.cart-line').first()).toBeVisible();
+  const start = await cart();
+  const undo = page.locator('.toast__action', { hasText: 'Annuler' });
+
+  await page.locator('[data-action="cart.discard"]').click();
+  await expect(page.locator('.cart-line')).toHaveCount(0);
+  await undo.click();
+  await expect(page.locator('.cart-line')).toHaveCount(start.lines.length);
+
+  const first = start.lines[0];
+  const qty = page.locator(`.cart-line input[data-ean="${first.ean}"]`);
+  await qty.fill('0');
+  await qty.dispatchEvent('change');
+  await expect(page.locator('.cart-line')).toHaveCount(start.lines.length - 1);
+  await undo.click();
+  await expect(qty).toHaveValue(String(first.qty));
+
+  await page.getByTestId('cart-submit').click();
+  await expect(page).toHaveURL(/#\/orders/);
+  expect(await cart()).toBeNull();
+  await undo.click();
+  await expect(page).toHaveURL(/#\/order$/);
+  await expect(page.locator('.cart-line')).toHaveCount(start.lines.length);
+
+  await page.getByTestId('cart-submit').click();
+  await page.locator('[data-action="orders.open"]').first().click();
+  await page.locator('#sheet').getByRole('button', { name: 'Modifier' }).click();
+  await expect(page).toHaveURL(/#\/order$/);
+  const again = await cart();
+  expect(again.no).toBeGreaterThan(0); // elle garde son numéro
+  await page.getByTestId('cart-submit').click();
+  await expect(toastText(page).last()).toContainText(`CMD ${again.no} envoyée`);
+});
+
+test('préparation : l\'avancement survit à un rechargement ; la commande suivante s\'enchaîne', async ({ page }) => {
+  await loginDemo(page, KARIM);
+  const d = await db(page);
+  const cen = depotBy(d, 'CEN').id;
+  const full = Object.values(d.orders).filter((o) => o.kind === 'internal' && o.status === 'submitted' && o.lines.length > 1 && o.lines.some((l) => d.stocks[cen][l.ean] >= l.qty));
+  const order = full.sort((a, b) => b.lines.length - a.lines.length)[0];
+  await go(page, `#/pick/${order.id}`);
+  const now = page.getByTestId('check-now');
+  const first = await now.getAttribute('data-ean');
+  await page.getByTestId('check-ok').click();
+  await expect(page.locator(`.check-row.is-done[data-ean="${first}"]`)).toBeVisible();
+  await page.reload();
+  await login(page, KARIM);
+  await go(page, `#/pick/${order.id}`);
+  await expect(page.locator(`.check-row.is-done[data-ean="${first}"]`)).toBeVisible();
+  await expect(now).not.toHaveAttribute('data-ean', first);
+  await page.getByTestId('pick-ship').click();
+  await confirmModal(page); // lignes non pointées
+  await expect(page.getByTestId('terminus')).toBeVisible();
+  await page.getByRole('button', { name: /Préparer la suivante/ }).click();
+  await expect(now).toBeVisible();
+  await expect(page).not.toHaveURL(new RegExp(order.id));
 });
 
 test('commande fournisseur : suggestions → brouillon → envoi → réception partielle', async ({ page }) => {
@@ -103,38 +171,65 @@ test('commande fournisseur : suggestions → brouillon → envoi → réception 
   await first.fill('120');
   await first.dispatchEvent('change');
   await expect(page.locator('[data-change="pu.qty"]').first()).toHaveValue('120');
-  await page.getByRole('button', { name: 'Envoyer au fournisseur' }).click();
-  await confirmModal(page);
-  await expect(page.locator('#modal')).toContainText('e-mail');
-  await declineModal(page);
+  await page.locator('[data-action="pu.send"]').click();
+  await expect(page.locator('#modal [data-r="mail"]')).toBeVisible();
+  await page.locator('#modal [data-r="done"]').click();
+  await expect(toastText(page)).toContainText('envoyée à');
   let d = await db(page);
   expect(d.orders[id]).toMatchObject({ kind: 'supplier', status: 'sent' });
   expect(d.orders[id].lines[0].qty).toBe(120);
   // Réception partielle : la première ligne seulement
   await go(page, `#/preceive/${id}`);
   const lines = d.orders[id].lines;
-  for (const l of lines.slice(1)) await page.locator(`#line-${l.ean} input`).fill('0').then(() => page.locator(`#line-${l.ean} input`).dispatchEvent('change'));
+  for (const l of lines.slice(1)) {
+    await page.locator(`.check-row[data-ean="${l.ean}"]`).click();
+    const qty = page.getByTestId('check-now').locator(`input[data-ean="${l.ean}"]`);
+    await qty.fill('0');
+    await qty.dispatchEvent('change');
+  }
   await page.getByTestId('recv-validate').click();
   if (await page.locator('#modal[open]').count()) await confirmModal(page);
-  await expect(toastText(page)).toContainText(/reçue\(s\) ; le reste reste attendu|soldée/);
+  await expect(page.getByTestId('terminus')).toContainText('120 pièces ajoutées au stock');
   d = await db(page);
   expect(d.orders[id].status).toBe(lines.length > 1 ? 'partial' : 'received');
   expect(d.orders[id].lines[0].received).toBe(120);
 });
 
-test('seuils intelligents : sélection et application', async ({ page }) => {
-  await loginDemo(page, SOPHIE);
+test('seuils intelligents : ce qui change est déjà coché, un appui applique, un autre rétablit', async ({ page }) => {
+  // Deux pièces souvent sorties, au seuil démesuré : il y a toujours quelque chose à revoir, quel que soit le jour de la démonstration
+  await loginDemo(page, { ...SOPHIE, mutate(d) {
+    const paris = depotBy(d, 'DEP-01').id;
+    const weeks = (ean) => Object.keys(d.usage[paris]?.[ean] ?? {}).length;
+    for (const ean of Object.keys(d.articles).sort((a, b) => weeks(b) - weeks(a)).slice(0, 2)) (d.levels[paris] ??= {})[ean] = { min: 500, max: 900 };
+  } });
+  const levels = async () => { const d = await db(page); return d.levels[depotBy(d, 'DEP-01').id] ?? {}; };
+  const before = await levels();
   await go(page, '#/levels');
-  await page.getByRole('button', { name: 'Toutes les pièces' }).click();
-  await expect(page.locator('.levels__row').first()).toBeVisible();
-  const n = await page.locator('.levels__row').count();
-  await page.getByRole('button', { name: 'Tout sélectionner' }).click();
-  await expect(page.locator('#levels-apply')).toContainText(`Appliquer ${n}`);
+  const rows = page.locator('.levels__row');
+  await expect(rows.first()).toBeVisible();
+  const first = rows.first().locator('input');
+  await expect(first).toBeChecked();
+  const all = Number((await page.locator('#levels-apply').textContent()).replace(/\D/g, ''));
+  await first.uncheck();
+  if (all > 1) await expect(page.locator('#levels-apply')).toContainText(`Appliquer ${all - 1}`); else await expect(page.locator('#levels-apply')).toHaveCount(0);
+  await first.check();
   await page.locator('#levels-apply').click();
-  await confirmModal(page);
-  await expect(toastText(page)).toContainText('mis à jour');
-  const d = await db(page);
-  expect(Object.keys(d.levels[depotBy(d, 'DEP-01').id]).length).toBeGreaterThanOrEqual(n);
+  await expect(toastText(page)).toContainText('mis');
+  expect(await levels()).not.toEqual(before);
+  await page.locator('.toast__action', { hasText: 'Annuler' }).click();
+  await expect(toastText(page).last()).toContainText('rétablis');
+  expect(await levels()).toEqual(before);
+  await page.getByRole('button', { name: 'Toutes les pièces' }).click();
+  const every = page.getByRole('checkbox', { name: /^Tout cocher/ });
+  await expect(every).toBeVisible();
+  await rows.first().locator('input').uncheck();
+  await rows.last().locator('input').check();
+  expect(await every.evaluate((el) => [el.checked, el.indeterminate])).toEqual([false, true]); // une partie seulement
+  await every.check();
+  await expect(page.locator('.levels__row input:not(:checked)')).toHaveCount(0);
+  await every.uncheck();
+  await expect(page.locator('.levels__row input:checked')).toHaveCount(0);
+  await expect(page.locator('#levels-apply')).toHaveCount(0); // rien de coché : pas de bouton inutile
 });
 
 test('étiquettes : planche A4 imprimée, puis fichier ZPL pour imprimante thermique', async ({ page }) => {
@@ -186,6 +281,6 @@ test('opérateur d\'atelier : pas de seuils, rapports ni fournisseurs ; achats r
     await go(page, h);
     await expect(page).toHaveURL(/#\/home/);
   }
-  await go(page, '#/purchases');
-  await expect(page.locator('#view')).toContainText('Réservé à l\'entrepôt central');
+  await go(page, '#/purchases'); // les achats se font à l'entrepôt : l'atelier retrouve ses propres commandes
+  await expect(page).toHaveURL(/#\/orders/);
 });

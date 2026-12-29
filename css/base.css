@@ -27,7 +27,7 @@ body {
 h1, h2, h3, h4 { font-weight: 750; font-stretch: 92%; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
 p { max-width: 68ch; text-wrap: pretty; }
 a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1.5px; }
-a:where(.tabbar__btn, .tabbar__fab, .action, .btn, .row, .kpi, .login__choice, .tile, .hstat, .today__item, .ligne) { text-decoration: none; }
+a:where(.tabbar__btn, .tabbar__fab, .btn, .icon-btn, .row, .kpi, .login__choice, .tile, .hstat, .today__item, .ligne, .lookup, .shortcut, .topbar__search, .rail__sign, .rail__stop) { text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 img, svg, canvas { display: block; max-width: 100%; }
@@ -41,6 +41,12 @@ table { border-collapse: collapse; width: 100%; }
 :focus-visible { outline: 3px solid var(--f-text); outline-offset: 2px; border-radius: var(--r-xs); }
 :where(.topbar, .page-head, .hero, .tile, .boot, .login__brand, .drawer__head, .scanner) :focus-visible,
 :where(.tile, .scanner__start):focus-visible { outline-color: var(--f-on, #fff); }
+/* Choisir un fichier : le champ est dans l'étiquette, qui montre son focus, ou le fichier glissé au-dessus */
+label:has(> input[type='file']:focus-visible), label.is-over { outline: 3px solid var(--f-text); outline-offset: 2px; }
+.scanner label:has(> input[type='file']:focus-visible), .scanner label.is-over { outline-color: var(--f-on, #fff); }
+
+/* Mots recherchés, repérés dans les résultats */
+mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: color-mix(in srgb, var(--amber-fill) 45%, transparent); color: var(--ink); }
 
 ::selection { background: var(--f, var(--brand-fill)); color: var(--f-on, #fff); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -73,6 +79,7 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
 .flex--between { justify-content: space-between; flex-wrap: wrap; row-gap: var(--s2); }
 .flex--wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
+.block { display: block; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 .right { text-align: right; }
@@ -83,11 +90,14 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
    .is-entering pendant l'animation, jamais lors d'une mise à jour des données — une liste ne « clignote » pas à
    chaque scan). Le seul moment signé : les livraisons qui roulent jusqu'à leur station (voir work.css). */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes from-right { from { opacity: 0; transform: translateX(18px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-18px); } }
 @keyframes bar-grow { from { transform: scaleY(0); } }
 @keyframes bar-grow-x { from { transform: scaleX(0); } }
 
 .is-entering .enter, .is-entering .dash-card { animation: rise 260ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

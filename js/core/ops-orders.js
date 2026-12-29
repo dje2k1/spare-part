@@ -1,17 +1,17 @@
 // Opérations : approvisionnement des ateliers par l'entrepôt central, commandes fournisseurs, seuils par dépôt.
 //
 // Commande interne (atelier → entrepôt central)
-//   brouillon (panier partagé de l'atelier) → envoyée → en préparation (prise en charge par un préparateur)
+//   brouillon (panier partagé de l'atelier) → envoyée (rappelable tant qu'elle n'est pas prise) → en préparation (prise en charge par un préparateur)
 //   → expédiée (le stock quitte l'entrepôt, reliquat éventuel = nouvelle commande) → reçue (écarts tracés)
 //   Annulation possible tant que la préparation n'a pas commencé ; l'entrepôt peut refuser avec un motif.
 // Commande fournisseur (entrepôt central → fournisseur)
 //   brouillon → envoyée → reçue en partie / reçue → soldée (reste abandonné) ou annulée.
 import { LIMITS, ORDER_LIMITS } from './config.js';
 import { can } from './auth.js';
-import { stockOf } from './queries.js';
-import { intIn } from '../lib/text.js';
+import { stockOf, centralDepot, buysDirect } from './queries.js';
+import { intIn, plural } from '../lib/text.js';
 import {
-  fail, own, obj, list, need, depotFor, centralDepot, clean, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage,
+  fail, own, obj, list, need, depotFor, clean, qtyOf, qty0, eanOf, newId, audit, logMove, setStock, addUsage,
 } from './ops-kit.js';
 
 const orderLabel = (o) => `${o.kind === 'supplier' ? 'ACH' : 'CMD'} ${o.no || '—'}`;
@@ -57,12 +57,26 @@ export function saveSupplier(db, ctx, p) {
   return db.suppliers[sid];
 }
 
+/** Associe des pièces à un fournisseur ('' : aucun). `eans` : leurs codes. */
+export function assignSupplier(db, ctx, p) {
+  const { supplierId = '', eans } = obj(p);
+  need(ctx, 'article.edit');
+  const s = supplierId ? own(db.suppliers, supplierId) : null;
+  if (supplierId && !s) fail('Fournisseur introuvable.', 'notfound');
+  const parts = [...new Set(list(eans, LIMITS.rows, 'pièces').map((x) => eanOf(x)))].map((ean) => own(db.articles, ean) ?? fail(`Article ${ean} inconnu du catalogue.`, 'notfound'));
+  if (!parts.length) fail('Choisissez au moins une pièce.');
+  for (const a of parts) a.supplierId = s?.id ?? '';
+  audit(db, ctx, 'admin', s ? `${plural(parts.length, 'pièce associée', 'pièces associées')} au fournisseur ${s.name}` : `${plural(parts.length, 'pièce')} sans fournisseur`, { supplierId: s?.id ?? '', count: parts.length });
+  return { count: parts.length };
+}
+
 export function deleteSupplier(db, ctx, p) {
   need(ctx, 'supplier.manage');
   const id = typeof p === 'object' && p ? p.id : p;
   const s = own(db.suppliers, id);
   if (!s) fail('Fournisseur introuvable.', 'notfound');
   if (Object.values(db.orders).some((o) => o.kind === 'supplier' && o.supplierId === id && ['draft', 'sent', 'partial'].includes(o.status))) fail('Des commandes en cours concernent ce fournisseur.');
+  for (const o of Object.values(db.orders)) if (o.kind === 'supplier' && o.supplierId === id) o.supplierName ??= s.name; // l'historique garde son nom
   delete db.suppliers[id];
   for (const a of Object.values(db.articles)) if (a.supplierId === id) a.supplierId = '';
   audit(db, ctx, 'admin', `Fournisseur supprimé : ${s.name}`, {});
@@ -91,19 +105,27 @@ export function setLevels(db, ctx, p) {
     if (l.reset) delete map[l.ean]; else map[l.ean] = { min: l.min, max: l.max };
   }
   if (!Object.keys(map).length) delete db.levels[depot.id];
-  audit(db, ctx, 'admin', `Seuils mis à jour : ${plan.length} article(s) — ${depot.name}`, { count: plan.length }, depot.id);
+  audit(db, ctx, 'admin', `Seuils mis à jour : ${plural(plan.length, 'pièce')} — ${depot.name}`, { count: plan.length }, depot.id);
   return { count: plan.length };
 }
 
 // ── Commandes internes (atelier → entrepôt central) ──
 const draftOf = (db, depotId) => Object.values(db.orders).find((o) => o.kind === 'internal' && o.status === 'draft' && o.depotId === depotId) ?? null;
 
+/** Panier abandonné : effacé, sauf s'il s'agit d'une commande rappelée (elle a un numéro) — elle reste, annulée. */
+function dropDraft(db, ctx, o) {
+  if (!o.no) { delete db.orders[o.id]; return; }
+  o.status = 'cancelled';
+  o.cancelledAt = ctx.now.toISOString();
+  o.cancelledBy = ctx.user.name;
+}
+
 function requester(db, ctx) {
   need(ctx, 'order.request');
   const depot = depotFor(db, ctx, ctx.depotId);
   if (depot.kind === 'central') fail('L\'entrepôt central s\'approvisionne auprès des fournisseurs (commandes fournisseurs).');
   const central = centralDepot(db);
-  if (!central) fail('Aucun entrepôt central n\'est défini : demandez à un administrateur de le désigner.');
+  if (!central) fail('Il n\'y a pas d\'entrepôt central : commandez directement aux fournisseurs.');
   return { depot, central };
 }
 
@@ -123,7 +145,7 @@ export function setDraftLines(db, ctx, p) {
   }
   if (next.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
   if (!next.size) {
-    if (o) delete db.orders[o.id];
+    if (o) dropDraft(db, ctx, o);
     return { orderId: null, lines: 0 };
   }
   if (!o) {
@@ -146,13 +168,39 @@ export function submitOrder(db, ctx, p) {
   if (!lines.length) fail('La commande est vide.');
   o.lines = lines.map((l) => ({ ean: l.ean, name: db.articles[l.ean].name, qty: l.qty }));
   o.sourceId = central.id;
-  o.no = ++db.meta.orderSeq;
+  if (!o.no) o.no = ++db.meta.orderSeq; // une commande rappelée puis renvoyée garde son numéro
   o.status = 'submitted';
   o.submittedAt = ctx.now.toISOString();
   o.submittedBy = ctx.user.name;
   if (note !== undefined) o.note = clean(note, 200);
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} envoyée à ${central.name} : ${o.lines.length} ligne(s)`, { orderId: o.id, lines: o.lines.length }, o.depotId);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} envoyée à ${central.name} : ${plural(o.lines.length, 'ligne')}`, { orderId: o.id, lines: o.lines.length }, o.depotId);
   return { orderId: o.id, no: o.no };
+}
+
+/**
+ * Rappelle une commande envoyée dont la préparation n'a pas commencé : elle redevient le panier de l'atelier, avec son
+ * numéro. Ce que contenait déjà le panier s'y ajoute.
+ */
+export function recallOrder(db, ctx, p) {
+  requester(db, ctx);
+  const o = orderOf(db, p, 'internal');
+  depotFor(db, ctx, o.depotId);
+  if (o.status === 'picking') fail('La préparation a commencé : contactez l\'entrepôt central.');
+  if (o.status !== 'submitted') fail('Cette commande ne peut plus être modifiée.');
+  if (o.submittedBy !== ctx.user.name) need(ctx, 'order.manage');
+  const cart = draftOf(db, o.depotId);
+  const lines = new Map(o.lines.map((l) => [l.ean, { ean: l.ean, name: l.name, qty: l.qty }]));
+  for (const l of cart?.lines ?? []) {
+    const cur = lines.get(l.ean);
+    if (cur) cur.qty = Math.min(LIMITS.maxQty, cur.qty + l.qty); else lines.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty });
+  }
+  if (lines.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
+  if (cart) delete db.orders[cart.id];
+  o.lines = [...lines.values()];
+  o.status = 'draft';
+  delete o.submittedAt; delete o.submittedBy;
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} rappelée pour modification`, { orderId: o.id }, o.depotId);
+  return { orderId: o.id };
 }
 
 export function discardDraft(db, ctx, p) {
@@ -160,7 +208,7 @@ export function discardDraft(db, ctx, p) {
   const o = orderOf(db, p, 'internal');
   depotFor(db, ctx, o.depotId);
   if (o.status !== 'draft') fail('Seul un brouillon peut être supprimé.');
-  delete db.orders[o.id];
+  dropDraft(db, ctx, o);
 }
 
 /**
@@ -235,10 +283,10 @@ export function shipOrder(db, ctx, p) {
   for (const ean of given.keys()) if (!o.lines.some((l) => l.ean === ean)) fail(`${db.articles[ean].name} ne fait pas partie de la commande.`);
   const plan = o.lines.map((l) => {
     const s = given.get(l.ean) ?? 0;
-    if (s > l.qty) fail(`${l.name} : ${s} préparé(s) pour ${l.qty} demandé(s). Expédiez au plus la quantité demandée.`);
+    if (s > l.qty) fail(`${l.name} : ${plural(s, 'préparé')} pour ${plural(l.qty, 'demandé')}. Expédiez au plus la quantité demandée.`);
     if (s > 0 && !own(db.articles, l.ean)) fail(`${l.name} a été supprimé du catalogue.`);
     const cur = stockOf(db, central.id, l.ean);
-    if (s > cur) fail(`${l.name} : stock insuffisant à l'entrepôt (${cur} disponible(s), ${s} préparé(s)).`);
+    if (s > cur) fail(`${l.name} : stock insuffisant à l'entrepôt (${plural(cur, 'disponible')}, ${plural(s, 'préparé')}).`);
     return { line: l, s, cur };
   });
   const units = plan.reduce((n, x) => n + x.s, 0);
@@ -267,7 +315,7 @@ export function shipOrder(db, ctx, p) {
     db.orders[b.id] = b;
     backorderId = b.id;
   }
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} expédiée à ${atelier.name} : ${units} unité(s)${backorderId ? `, reliquat ${rest.length} ligne(s)` : ''}`, { orderId: o.id, units }, central.id);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} expédiée à ${atelier.name} : ${plural(units, 'unité')}${backorderId ? `, reliquat de ${plural(rest.length, 'ligne')}` : ''}`, { orderId: o.id, units }, central.id);
   return { orderId: o.id, units, backorderId };
 }
 
@@ -303,15 +351,15 @@ export function receiveOrder(db, ctx, p) {
   o.receivedAt = ctx.now.toISOString();
   o.receivedBy = ctx.user.name;
   o.gaps = gaps;
-  audit(db, ctx, 'order', `Commande ${orderLabel(o)} réceptionnée : ${units} unité(s)${gaps ? ` — ${gaps} écart(s)` : ''}`, { orderId: o.id, units, gaps }, atelier.id);
+  audit(db, ctx, 'order', `Commande ${orderLabel(o)} réceptionnée : ${plural(units, 'unité')}${gaps ? ` — ${plural(gaps, 'écart')}` : ''}`, { orderId: o.id, units, gaps }, atelier.id);
   return { orderId: o.id, units, gaps };
 }
 
-// ── Commandes fournisseurs (entrepôt central) ──
+// ── Commandes fournisseurs (l'entrepôt central, ou chaque dépôt tant qu'il n'y en a pas) ──
 function buyer(db, ctx) {
   need(ctx, 'purchase.manage');
   const depot = depotFor(db, ctx, ctx.depotId);
-  if (depot.kind !== 'central') fail('Les commandes fournisseurs se passent depuis l\'entrepôt central.');
+  if (!buysDirect(db, depot)) fail('Les commandes fournisseurs se passent depuis l\'entrepôt central.');
   return depot;
 }
 
@@ -339,12 +387,46 @@ export function savePurchaseDraft(db, ctx, p) {
   return { orderId: o.id };
 }
 
+/**
+ * Fixe la quantité de quelques pièces (0 = retirer) dans un brouillon fournisseur sans toucher aux autres lignes : deux
+ * personnes peuvent compléter la même commande. Sans `id`, celui du fournisseur ; il naît avec sa première ligne et part
+ * avec la dernière. `lines` : [{ean, qty, price?}] — un prix absent garde celui de la ligne, sinon de la fiche.
+ */
+export function setPurchaseLines(db, ctx, p) {
+  const { id, supplierId, lines, note } = obj(p);
+  const depot = buyer(db, ctx);
+  let o = id ? orderOf(db, p, 'supplier') : Object.values(db.orders).find((x) => x.kind === 'supplier' && x.status === 'draft' && x.depotId === depot.id && x.supplierId === supplierId);
+  if (o && o.depotId !== depot.id) fail('Commande d\'un autre dépôt.', 'forbidden');
+  if (o && o.status !== 'draft') fail('Cette commande a déjà été envoyée au fournisseur.');
+  const supplier = own(db.suppliers, o?.supplierId ?? supplierId);
+  if (!supplier) fail('Choisissez un fournisseur.');
+  const next = new Map((o?.lines ?? []).map((l) => [l.ean, l]));
+  for (const l of readLines(db, lines, { allowZero: true })) {
+    if (l.qty === 0) { next.delete(l.ean); continue; }
+    const price = l.price === undefined || l.price === '' || l.price === null ? next.get(l.ean)?.price ?? db.articles[l.ean].price : Number(l.price);
+    if (!Number.isFinite(price) || price < 0 || price > 1_000_000) fail(`Prix invalide pour ${l.name}.`);
+    next.set(l.ean, { ean: l.ean, name: l.name, qty: l.qty, price: Math.round(price * 100) / 100 });
+  }
+  if (next.size > ORDER_LIMITS.lines) fail(`Une commande compte au plus ${ORDER_LIMITS.lines} lignes.`);
+  if (!next.size) {
+    if (o) dropDraft(db, ctx, o);
+    return { orderId: null, lines: 0 };
+  }
+  if (!o) {
+    o = { id: newId(ctx), kind: 'supplier', no: 0, status: 'draft', depotId: depot.id, supplierId: supplier.id, lines: [], createdAt: ctx.now.toISOString(), createdBy: ctx.user.name };
+    db.orders[o.id] = o;
+  }
+  o.lines = [...next.values()];
+  if (note !== undefined) o.note = clean(note, 200);
+  return { orderId: o.id, lines: o.lines.length };
+}
+
 export function deletePurchaseDraft(db, ctx, p) {
   const depot = buyer(db, ctx);
   const o = orderOf(db, p, 'supplier');
   if (o.depotId !== depot.id) fail('Commande d\'un autre dépôt.', 'forbidden');
   if (o.status !== 'draft') fail('Seul un brouillon peut être supprimé.');
-  delete db.orders[o.id];
+  dropDraft(db, ctx, o);
 }
 
 export function sendPurchase(db, ctx, p) {
@@ -353,13 +435,27 @@ export function sendPurchase(db, ctx, p) {
   if (o.depotId !== depot.id) fail('Commande d\'un autre dépôt.', 'forbidden');
   if (o.status !== 'draft') fail('Cette commande a déjà été envoyée.');
   if (!o.lines.length) fail('La commande est vide.');
-  if (!own(db.suppliers, o.supplierId)) fail('Fournisseur supprimé.');
-  o.no = ++db.meta.purchaseSeq;
+  const supplier = own(db.suppliers, o.supplierId);
+  if (!supplier) fail('Fournisseur supprimé.');
+  if (!o.no) o.no = ++db.meta.purchaseSeq; // une commande reprise puis renvoyée garde son numéro
+  o.supplierName = supplier.name; // l'historique reste lisible si le fournisseur est supprimé un jour
   o.status = 'sent';
   o.sentAt = ctx.now.toISOString();
   o.sentBy = ctx.user.name;
-  audit(db, ctx, 'order', `Commande fournisseur ${orderLabel(o)} envoyée à ${db.suppliers[o.supplierId].name}`, { orderId: o.id, lines: o.lines.length }, depot.id);
+  audit(db, ctx, 'order', `Commande fournisseur ${orderLabel(o)} envoyée à ${supplier.name}`, { orderId: o.id, lines: o.lines.length }, depot.id);
   return { orderId: o.id, no: o.no };
+}
+
+/** Reprend une commande envoyée dont rien n'est encore arrivé : elle redevient un brouillon, avec son numéro. */
+export function recallPurchase(db, ctx, p) {
+  const depot = buyer(db, ctx);
+  const o = orderOf(db, p, 'supplier');
+  if (o.depotId !== depot.id) fail('Commande d\'un autre dépôt.', 'forbidden');
+  if (o.status !== 'sent') fail(o.status === 'partial' ? 'Une partie est déjà arrivée : soldez cette commande et passez-en une autre.' : 'Cette commande ne peut plus être modifiée.');
+  o.status = 'draft';
+  delete o.sentAt; delete o.sentBy;
+  audit(db, ctx, 'order', `Commande fournisseur ${orderLabel(o)} reprise pour modification`, { orderId: o.id }, depot.id);
+  return { orderId: o.id };
 }
 
 /** Réception (partielle ou totale) d'une commande fournisseur. `lines` : quantités reçues ce jour. */
@@ -389,7 +485,7 @@ export function receivePurchase(db, ctx, p) {
   const complete = o.lines.every((l) => (l.received ?? 0) >= l.qty);
   o.status = complete ? 'received' : 'partial';
   if (complete) { o.receivedAt = ctx.now.toISOString(); o.receivedBy = ctx.user.name; }
-  audit(db, ctx, 'order', `Réception fournisseur ${orderLabel(o)} : ${units} unité(s)${complete ? ' — commande soldée' : ''}`, { orderId: o.id, units }, depot.id);
+  audit(db, ctx, 'order', `Réception fournisseur ${orderLabel(o)} : ${plural(units, 'unité')}${complete ? ' — commande soldée' : ''}`, { orderId: o.id, units }, depot.id);
   return { orderId: o.id, units, complete };
 }
 

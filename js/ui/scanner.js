@@ -7,6 +7,9 @@ const FORMATS = () => {
   return F ? [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE] : undefined;
 };
 
+/** Un code est accepté de nouveau quand il a quitté le champ aussi longtemps : on relit la même pièce en l'éloignant. */
+const GONE_MS = 1200;
+
 export const scannerAvailable = () => typeof globalThis.Html5Qrcode === 'function';
 
 /** Message lisible pour une erreur de caméra. */
@@ -28,7 +31,7 @@ export function createScanner({ containerId, onCode }) {
   let running = false;
   let paused = false;
   let lastCode = '';
-  let lastAt = 0;
+  let lastAt = 0; // dernière fois que ce code était dans le champ (et non dernière prise en compte)
 
   return {
     get running() { return running; },
@@ -42,11 +45,11 @@ export function createScanner({ containerId, onCode }) {
         { facingMode: 'environment' },
         { fps: 12, qrbox: (w, h) => ({ width: Math.floor(w * 0.86), height: Math.floor(Math.min(h * 0.55, w * 0.42)) }), disableFlip: false },
         (text) => {
+          if (!text) return;
           const now = Date.now();
-          if (paused || !text) return;
-          if (text === lastCode && now - lastAt < 2500) return; // anti-doublon (même code en rafale)
+          const still = text === lastCode && now - lastAt < GONE_MS; // toujours devant l'objectif : déjà compté
           lastCode = text; lastAt = now;
-          onCode(text.trim());
+          if (!paused && !still) onCode(text.trim());
         },
         () => {},
       );
@@ -55,7 +58,8 @@ export function createScanner({ containerId, onCode }) {
 
     /** Fige l'image (code capté) sans couper la caméra. */
     pause() { if (running && !paused) { try { qr.pause(true); } catch { /* déjà en pause */ } paused = true; } },
-    resume() { if (running && paused) { try { qr.resume(); } catch { /* ignoré */ } paused = false; lastCode = ''; } },
+    /** La pièce qu'on vient de valider est souvent encore devant l'objectif : elle compte comme toujours présente. */
+    resume() { if (running && paused) { try { qr.resume(); } catch { /* ignoré */ } paused = false; lastAt = Date.now(); } },
 
     async stop() {
       if (!qr) return;

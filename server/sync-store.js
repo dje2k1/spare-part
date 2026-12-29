@@ -7,8 +7,11 @@
 //   2. diffusé aux appareils connectés (sans empreintes de PIN).
 // Un instantané complet (snapshot.json, écriture atomique) est pris régulièrement ; au redémarrage :
 // instantané + rejeu du journal. Une ligne de journal tronquée (coupure de courant) est ignorée.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, appendFileSync, ftruncateSync } from 'node:fs';
+//
+// Une base faite par une version antérieure est convertie au démarrage, l'original copié d'abord dans `before-v…/`.
+import { readFileSync, writeFileSync, existsSync, mkdirSync, openSync, writeSync, fsyncSync, closeSync, renameSync, appendFileSync, copyFileSync, ftruncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { DB_VERSION } from '../js/core/config.js';
 import { normalizeDb } from '../js/core/schema.js';
 import { runRecorded, applyPatch, publicPatch, publicDb, stateHash } from '../js/core/recorder.js';
 import { OPS, isOpName } from '../js/core/registry.js';
@@ -18,13 +21,20 @@ import { isUid, uid } from '../js/lib/id.js';
 const DAY = 86_400_000;
 export const MAX_OP_AGE_DAYS = 14;
 export const REPLICA_LOGS = { history: 4000, audit: 1500 }; // journaux envoyés à un appareil (instantané)
+/**
+ * Le format de l'instantané nomme la version de la base : relancée par erreur, une version antérieure du serveur s'arrête
+ * (« snapshot.json illisible ») au lieu d'effacer sans rien dire les tables qu'elle ne connaît pas.
+ */
+const FORMAT = `mode-stock-server/${DB_VERSION}`;
+/** Fichiers d'origine d'une base convertie : de quoi revenir à la version précédente (docs/DEPLOIEMENT.md, §7). */
+export const ORIGINALS = `before-v${DB_VERSION}`;
 
 export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery = 500, keepEvents = 5000, keepOpIds = 50_000, historyMax = 200_000, auditMax = 100_000, log = console }) {
   mkdirSync(dataDir, { recursive: true });
   const files = {
     snapshot: join(dataDir, 'snapshot.json'), events: join(dataDir, 'events.jsonl'), archive: join(dataDir, 'archive-history.jsonl'),
     archiveAudit: join(dataDir, 'archive-audit.jsonl'),
-    archiveOrders: join(dataDir, 'archive-orders.jsonl'), archiveTransfers: join(dataDir, 'archive-transfers.jsonl'),
+    archiveOrders: join(dataDir, 'archive-orders.jsonl'), archiveTransfers: join(dataDir, 'archive-transfers.jsonl'), archiveJobs: join(dataDir, 'archive-jobs.jsonl'),
   };
   let db = null;
   let v = 0;
@@ -58,7 +68,7 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
   function writeSnapshot() {
     const tmp = `${files.snapshot}.tmp`;
     const fd = openSync(tmp, 'w');
-    writeSync(fd, JSON.stringify({ format: 'mode-stock-server', v, savedAt: now().toISOString(), ops: [...recent.entries()].slice(-keepOpIds), db }));
+    writeSync(fd, JSON.stringify({ format: FORMAT, v, savedAt: now().toISOString(), ops: [...recent.entries()].slice(-keepOpIds), db }));
     fsyncSync(fd);
     closeSync(fd);
     renameSync(tmp, files.snapshot);
@@ -84,10 +94,22 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     }
   }
 
+  /** Les deux fichiers qui font une base, tels quels ; ceux d'une conversion plus ancienne sont remplacés. */
+  function keepOriginals() {
+    const dir = join(dataDir, ORIGINALS);
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(files.snapshot, join(dir, 'snapshot.json'));
+    if (existsSync(files.events)) copyFileSync(files.events, join(dir, 'events.jsonl'));
+    else writeFileSync(join(dir, 'events.jsonl'), '');
+  }
+
   function load() {
     if (!existsSync(files.snapshot)) return false;
     const snap = JSON.parse(readFileSync(files.snapshot, 'utf8'));
-    if (snap?.format !== 'mode-stock-server' || !snap.db) throw new Error('snapshot.json illisible');
+    if (!/^mode-stock-server(\/\d+)?$/.test(snap?.format) || !snap.db) throw new Error('snapshot.json illisible');
+    const from = Number(snap.db.v) || 0;
+    if (from > DB_VERSION) throw new Error('Ces données viennent d\'une version plus récente de l\'application : relancez cette version-là. Rien n\'a été modifié.');
+    if (from < DB_VERSION) keepOriginals();
     db = normalizeDb(snap.db, now(), { limits: { history: historyMax, audit: auditMax } }).db;
     v = Number(snap.v) || 0;
     for (const [opId, ver] of Array.isArray(snap.ops) ? snap.ops : []) remember(opId, ver);
@@ -113,7 +135,11 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
         replayed++;
         sinceSnapshot++;
       }
-      if (replayed) log.info?.(`journal : ${replayed} événement(s) rejoué(s)`);
+      if (replayed) log.info?.(`journal : ${replayed} événements rejoués`);
+    }
+    if (from < DB_VERSION) {
+      writeSnapshot(); // tout de suite : ce qui s'écrit ensuite au journal prolonge une base déjà convertie
+      log.info?.(`base convertie pour cette version ; les fichiers d'origine sont dans ${ORIGINALS}/`);
     }
     return true;
   }
@@ -170,22 +196,25 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
   }
 
   /**
-   * Archivage : commandes soldées (reçues, annulées, clôturées) et transferts terminés depuis plus de `days` jours
+   * Archivage : commandes soldées (reçues, annulées, clôturées), transferts terminés et réparations closes depuis plus de `days` jours
    * quittent la base vivante — envoyée en entier à chaque appareil — pour des fichiers d'archive sur le serveur.
    * Le retrait est un événement comme un autre : diffusé, journalisé, rejoué au redémarrage.
-   * @returns {{orders:number, transfers:number}}
+   * @returns {{orders:number, transfers:number, jobs:number}}
    */
   function archiveOld({ days = 400 } = {}) {
     const limit = now().getTime() - days * DAY;
     const old = (iso) => Boolean(iso) && Date.parse(iso) < limit;
     const orders = Object.values(db.orders).filter((o) => ['received', 'cancelled', 'closed'].includes(o.status) && old(o.receivedAt ?? o.cancelledAt ?? o.createdAt));
     const transfers = Object.values(db.transfers).filter((t) => t.status !== 'pending' && old(t.receivedDate ?? t.cancelledDate ?? t.date));
-    if (!orders.length && !transfers.length) return { orders: 0, transfers: 0 };
+    const jobs = Object.values(db.jobs).filter((j) => j.status !== 'open' && old(j.closedAt));
+    if (!orders.length && !transfers.length && !jobs.length) return { orders: 0, transfers: 0, jobs: 0 };
     if (orders.length) appendFileSync(files.archiveOrders, orders.map((o) => JSON.stringify(o)).join('\n') + '\n');
     if (transfers.length) appendFileSync(files.archiveTransfers, transfers.map((t) => JSON.stringify(t)).join('\n') + '\n');
+    if (jobs.length) appendFileSync(files.archiveJobs, jobs.map((j) => JSON.stringify(j)).join('\n') + '\n');
     const out = runRecorded(db, (d) => {
       for (const o of orders) delete d.orders[o.id];
       for (const t of transfers) delete d.transfers[t.id];
+      for (const j of jobs) delete d.jobs[j.id];
     });
     v += 1;
     const ev = { v, at: now().toISOString(), opId: uid(), name: 'archive', by: 'serveur', depotId: '', patch: out.patch };
@@ -195,8 +224,8 @@ export function createSyncStore({ dataDir, now = () => new Date(), snapshotEvery
     pushRing(pub);
     emit(pub);
     if (sinceSnapshot >= snapshotEvery) writeSnapshot();
-    log.info?.(`archivage : ${orders.length} commande(s), ${transfers.length} transfert(s) de plus de ${days} jours`);
-    return { orders: orders.length, transfers: transfers.length };
+    log.info?.(`archivage : ${orders.length} commandes, ${transfers.length} transferts, ${jobs.length} réparations de plus de ${days} jours`);
+    return { orders: orders.length, transfers: transfers.length, jobs: jobs.length };
   }
 
   return {

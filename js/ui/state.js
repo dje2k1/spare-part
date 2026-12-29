@@ -3,6 +3,8 @@ import { createStore } from '../core/store.js';
 import { createLockout, can as canRole } from '../core/auth.js';
 import { KEYS } from '../core/config.js';
 import { OPS, opName } from '../core/registry.js';
+import { reorderList } from '../core/queries.js';
+import { countPlan } from '../core/work.js';
 
 /** localStorage si disponible, sinon mémoire (navigation privée stricte) — l'application reste utilisable. */
 function pickStorage() {
@@ -25,7 +27,8 @@ export const lockout = createLockout({ storage, key: KEYS.lock });
  *         online:boolean, serverMode:boolean}}
  * `serverMode` : l'application est servie par le serveur de synchronisation (sinon : autonome, données locales).
  */
-export const state = { session: null, online: typeof navigator === 'undefined' ? true : navigator.onLine, serverMode: false };
+/** `shown` : pièce dont la fiche est ouverte à côté de l'écran (repérée dans les listes). */
+export const state = { session: null, shown: null, online: typeof navigator === 'undefined' ? true : navigator.onLine, serverMode: false };
 
 export const db = () => store.db;
 export const depot = () => store.db.depots[state.session.depotId];
@@ -55,14 +58,52 @@ export function preview(op, params) {
   return OPS[opName(op)](structuredClone(store.db), ctx(), params);
 }
 
+// ── Requêtes mémorisées ──
+const memo = new Map();
+let memoKey = '';
+/**
+ * Résultat d'une requête coûteuse, gardé tant que la base, le dépôt et la minute ne changent pas : un écran affiché
+ * plusieurs fois de suite (recherche, filtre, retour) ne recalcule rien. L'appelant ne modifie pas ce qu'il reçoit.
+ * @template T @param {string} name nom ET paramètres @param {() => T} fn @returns {T}
+ */
+export function cached(name, fn) {
+  const key = `${store.version}|${state.session?.user.id ?? ''}|${state.session?.depotId ?? ''}|${Math.floor(Date.now() / 60_000)}`;
+  if (key !== memoKey) { memo.clear(); memoKey = key; }
+  if (!memo.has(name)) memo.set(name, fn());
+  return memo.get(name);
+}
+
+/** Ce que l'accueil, le menu et les écrans concernés demandent chacun : pièces à commander, pièces à vérifier aujourd'hui. */
+export const toOrder = () => cached('to-order', () => reorderList(db(), depot().id, { withDraft: true }));
+export const countToday = () => cached('count:0', () => countPlan(db(), depot().id));
+
+// ── Écrans : ce que chacun y a choisi ──
+const screens = [];
+/**
+ * État d'un écran : filtres, onglet, sélection, brouillon. Il reste d'une visite à l'autre, mais pas d'une personne à l'autre.
+ * @template T @param {() => T} blank @returns {T}
+ */
+export function screenState(blank) {
+  const s = blank();
+  screens.push(() => Object.assign(s, blank()));
+  return s;
+}
+export const resetScreens = () => { for (const reset of screens) reset(); };
+
 // ── Préférences d'appareil (thème, son, dernier dépôt…) ──
 const readPrefs = () => { try { return JSON.parse(storage.getItem(KEYS.prefs)) || {}; } catch { return {}; } };
+const DEVICE_PREFS = ['theme', 'sound', 'printer', 'scanMode', 'scanLot', 'export']; // réglages de l'appareil, pas des personnes
 export const prefs = {
   get: (key, fallback) => readPrefs()[key] ?? fallback,
   set(key, value) {
     const p = readPrefs();
     p[key] = value;
     try { storage.setItem(KEYS.prefs, JSON.stringify(p)); } catch { /* quota : préférence non conservée */ }
+  },
+  /** Oublie qui s'est servi de l'appareil et ce qu'il y a fait (dernier dépôt, pièces récentes, vérifications en cours…). */
+  forgetPeople() {
+    const p = readPrefs();
+    try { storage.setItem(KEYS.prefs, JSON.stringify(Object.fromEntries(DEVICE_PREFS.filter((k) => k in p).map((k) => [k, p[k]])))); } catch { /* ignoré */ }
   },
 };
 

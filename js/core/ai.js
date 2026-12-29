@@ -1,4 +1,5 @@
-// Analyse photo par l'API Claude : appel direct depuis le navigateur avec la clé de l'utilisateur.
+// Analyse photo par l'API Claude : appel direct depuis le navigateur avec la clé de l'utilisateur, ou relais du serveur.
+// Ce module liste les pièces d'un produit ; js/core/identify.js reconnaît une pièce du catalogue avec les mêmes appels.
 //
 // SÉCURITÉ : la clé est conservée sur l'appareil (localStorage) — c'est inévitable sans serveur. Mesures :
 // CSP stricte (aucun script tiers ne peut la lire), utilisation limitée à api.anthropic.com, effacement sur
@@ -81,7 +82,7 @@ export function buildRequest({ base64, mime = 'image/jpeg' }) {
 }
 
 // ── Réponse ──
-const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** Extrait le premier objet JSON équilibré d'un texte (tolère balises ``` et texte parasite). */
 export function extractJson(text) {
@@ -101,12 +102,18 @@ export function extractJson(text) {
   throw new AiError('Réponse tronquée : réessayez avec une photo plus nette.', { code: 'parse' });
 }
 
-/** Réponse de l'API (objet) → { product, parts } assaini. Les EAN proposés par le modèle sont ignorés. */
-export function parseResponse(data) {
+/** Réponse de l'API → objet JSON écrit par le modèle, encore à assainir champ par champ. */
+export function readAnswer(data) {
   if (data?.stop_reason === 'refusal') throw new AiError('L\'analyse a été refusée pour cette image.', { code: 'refusal' });
+  if (data?.stop_reason === 'schema_enforcement_failed') throw new AiError('Réponse inexploitable : réessayez.', { code: 'parse' });
   const text = (data?.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text ?? '').join('');
   if (!text.trim()) throw new AiError(data?.stop_reason === 'max_tokens' ? 'Réponse trop longue : réessayez.' : 'Réponse vide du modèle.', { code: 'parse' });
-  const raw = extractJson(text);
+  return extractJson(text);
+}
+
+/** Réponse de l'API (objet) → { product, parts } assaini. Les EAN proposés par le modèle sont ignorés. */
+export function parseResponse(data) {
+  const raw = readAnswer(data);
   const priorities = ['high', 'medium', 'low'];
   const parts = (Array.isArray(raw.spare_parts) ? raw.spare_parts : []).flatMap((p) => {
     const name = str(p?.name, LIMITS.name);
@@ -138,8 +145,8 @@ const HTTP_MESSAGES = {
   529: 'Service surchargé. Réessayez dans un instant.',
 };
 
-/** Appel complet. `fetchImpl` est injectable (tests). */
-export async function analyzePhoto({ apiKey, base64, mime, fetchImpl = globalThis.fetch.bind(globalThis), signal }) {
+/** Appel direct de l'API avec la clé de l'appareil. `fetchImpl` est injectable (tests). @returns {Promise<object>} réponse brute */
+export async function callApi({ apiKey, request, fetchImpl = globalThis.fetch.bind(globalThis), signal }) {
   if (!isValidKeyFormat(apiKey)) throw new AiError('Clé API absente ou invalide.', { code: 'key', clearKey: true });
   let res;
   try {
@@ -149,7 +156,7 @@ export async function analyzePhoto({ apiKey, base64, mime, fetchImpl = globalThi
         'content-type': 'application/json', 'anthropic-version': AI.version, 'x-api-key': apiKey.trim(),
         'anthropic-dangerous-direct-browser-access': 'true', // requis pour un appel direct depuis un navigateur
       },
-      body: JSON.stringify(buildRequest({ base64, mime })),
+      body: JSON.stringify(request),
     });
   } catch (e) {
     if (e?.name === 'AbortError') throw new AiError('Analyse annulée.', { code: 'abort' });
@@ -162,19 +169,14 @@ export async function analyzePhoto({ apiKey, base64, mime, fetchImpl = globalThi
     const base = HTTP_MESSAGES[res.status] ?? (res.status >= 500 ? HTTP_MESSAGES[500] : `Erreur API (${res.status}).`);
     throw new AiError(detail && res.status === 400 ? `${base} (${detail})` : base, { code: `http${res.status}` });
   }
-  let data;
-  try { data = await res.json(); } catch { throw new AiError('Réponse illisible de l\'API.', { code: 'parse' }); }
-  return parseResponse(data);
+  try { return await res.json(); } catch { throw new AiError('Réponse illisible de l\'API.', { code: 'parse' }); }
 }
 
-/**
- * Mode serveur : l'analyse passe par le serveur de l'entreprise, qui détient la clé API (aucune clé sur l'appareil).
- * `url` : adresse de /api/ai/analyze ; `fetchImpl` injectable (tests).
- */
-export async function analyzeViaServer({ url, base64, mime, fetchImpl = globalThis.fetch.bind(globalThis), signal }) {
+/** Mode serveur : le serveur de l'entreprise détient la clé et fait l'appel, l'appareil n'en voit jamais. `url` : /api/ai/… */
+export async function callServer({ url, body, fetchImpl = globalThis.fetch.bind(globalThis), signal }) {
   let res;
   try {
-    res = await fetchImpl(url, { method: 'POST', signal, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base64, mime }) });
+    res = await fetchImpl(url, { method: 'POST', signal, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch (e) {
     if (e?.name === 'AbortError') throw new AiError('Analyse annulée.', { code: 'abort' });
     throw new AiError('Serveur injoignable : l\'analyse nécessite une connexion.', { code: 'network' });
@@ -185,5 +187,9 @@ export async function analyzeViaServer({ url, base64, mime, fetchImpl = globalTh
     if (res.status === 401) throw new AiError('Session expirée : reconnectez-vous pour analyser une photo.', { code: 'session' });
     throw new AiError(str(data?.error, 200) || `Erreur du serveur (${res.status}).`, { code: `http${res.status}` });
   }
-  return parseResponse(data?.message);
+  return data;
 }
+
+/** Les pièces détachées d'un produit photographié : avec la clé de l'appareil, ou par le serveur. */
+export const analyzePhoto = async ({ base64, mime, ...call }) => parseResponse(await callApi({ ...call, request: buildRequest({ base64, mime }) }));
+export const analyzeViaServer = async ({ base64, mime, ...call }) => parseResponse((await callServer({ ...call, body: { base64, mime } }))?.message);

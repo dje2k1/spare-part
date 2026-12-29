@@ -14,42 +14,65 @@ test('douchette pendant qu\'un champ quantité a le focus : le champ est restaur
   test.skip(!order, 'aucune livraison à plusieurs lignes dans la démonstration');
   await go(page, `#/receive/${order.id}`);
   const [a, b] = order.lines;
-  const qtyA = page.locator(`#line-${a.ean} .mini-qty__input`);
+  const now = page.getByTestId('check-now');
+  const qtyA = now.locator(`input[data-ean="${a.ean}"]`);
   await expect(qtyA).toHaveValue(String(a.shipped));
   await qtyA.click();
   await wedge(page, b.ean); // rafale tapée par erreur dans la quantité de A
-  await expect(page.locator(`#line-${b.ean}`)).toHaveClass(/is-checked/);
-  await expect(page.locator(`#line-${a.ean} .mini-qty__input`)).toHaveValue(String(a.shipped));
-  await expect(page.locator(`#line-${a.ean}`)).not.toHaveClass(/is-checked/);
+  await expect(now).toHaveAttribute('data-ean', b.ean);
+  await expect(now.locator('input')).toHaveValue(String(b.shipped));
+  const rowA = page.locator(`.check-row[data-ean="${a.ean}"]`);
+  await expect(rowA.locator('.row__qty')).toHaveText(String(a.shipped));
+  await expect(rowA).not.toHaveClass(/is-done/);
   // Une saisie humaine (lente) reste une saisie
-  await page.locator(`#line-${a.ean} .mini-qty__input`).fill(String(a.shipped + 2));
-  await page.locator(`#line-${a.ean} .mini-qty__input`).press('Tab');
-  await expect(page.locator(`#line-${a.ean}`)).toContainText('Surplus 2');
+  await rowA.click();
+  await qtyA.fill(String(a.shipped + 2));
+  await qtyA.press('Tab');
+  await expect(now).toContainText('2 de plus');
 });
 
 test('inventaire : chaque lecture de la pièce affichée ajoute 1 ; une autre pièce de l\'inventaire s\'affiche', async ({ page }) => {
   await loginDemo(page, SOPHIE);
   const d = await db(page);
   await go(page, '#/inventory');
-  await page.getByRole('button', { name: 'Démarrer l\'inventaire' }).click();
-  const nameOf = async () => (await page.locator('.scan-card__name').innerText()).trim();
-  const eanNamed = (n) => Object.values(d.articles).find((x) => x.name === n).ean;
-  const first = await nameOf();
-  await expect(page.locator('#inv-qty')).toBeFocused();
-  for (let i = 0; i < 2; i++) await wedge(page, eanNamed(first));
-  await expect(page.locator('#inv-qty')).toHaveValue('2');
-  // Une pièce plus loin dans la tournée : elle s'affiche et compte 1
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  const third = await nameOf();
-  await page.getByRole('button', { name: 'Précédent' }).click();
-  await wedge(page, eanNamed(third));
-  await expect(page.locator('.scan-card__name')).toHaveText(third);
-  await expect(page.locator('#inv-qty')).toHaveValue('1');
+  await page.locator('[data-action="inv.start"]').click();
+  const now = page.getByTestId('inv-now'), qty = page.locator('#inv-qty');
+  const first = await now.getAttribute('data-ean');
+  for (let i = 0; i < 2; i++) await wedge(page, first);
+  await expect(qty).toHaveValue('2');
+  // Une pièce plus loin dans la tournée : elle s'affiche et compte 1 ; la précédente garde ses 2
+  const rows = page.locator('[data-key="ahead"] .row');
+  const third = await rows.nth(1).getAttribute('data-ean');
+  await wedge(page, third);
+  await expect(now).toHaveAttribute('data-ean', third);
+  await expect(qty).toHaveValue('1');
+  await expect(page.locator(`[data-key="behind"] [data-ean="${first}"] .row__qty`)).toHaveText('2');
+  // Rafale reçue pendant que le champ a le focus : le code ne reste pas dans la quantité
+  await qty.click();
+  await wedge(page, first);
+  await expect(now).toHaveAttribute('data-ean', first);
+  await expect(qty).toHaveValue('3');
+  await expect(page.locator(`[data-key="behind"] [data-ean="${third}"] .row__qty`)).toHaveText('1');
   // Code hors catalogue : refusé, rien ne change
   await wedge(page, '96385074');
   await expect(toastText(page)).toContainText('inconnu');
-  await expect(page.locator('#inv-qty')).toHaveValue('1');
+  await expect(qty).toHaveValue('3');
+});
+
+test('inventaire : une pièce rangée ailleurs, trouvée pendant la tournée, dit où est sa place', async ({ page }) => {
+  await loginDemo(page, SOPHIE);
+  const d = await db(page), here = parisOf(d).id;
+  await go(page, '#/inventory');
+  await page.locator('[name=scope][value=rack]').check();
+  const chip = page.locator('[data-action="inv.rack"]').first();
+  const rack = await chip.getAttribute('data-value');
+  await chip.click();
+  await page.locator('[data-action="inv.start"]').click();
+  await expect(page.locator('#inv-qty')).toBeVisible();
+  const rackOf = (a) => (a.locations?.[here] ?? []).map((id) => d.locations[id]);
+  const lost = Object.values(d.articles).find((a) => rackOf(a).length && rackOf(a).every((l) => l.rack !== rack));
+  await wedge(page, lost.ean);
+  await expect(toastText(page)).toContainText(`n'est pas dans cet inventaire : sa place est en ${rackOf(lost)[0].rack}-`);
 });
 
 test('scan : historique de la session, annulation après la disparition du toast', async ({ page }) => {
@@ -64,14 +87,16 @@ test('scan : historique de la session, annulation après la disparition du toast
   await expect(page.locator('.recap')).toContainText('1 opération');
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove())); // le toast « Annuler » a disparu
   expect(stockAt(await db(page), art.ean)).toBe(was - 1);
-  await page.locator('.recap').getByRole('button', { name: 'Voir', exact: true }).click();
   const sheet = page.locator('#sheet[open]');
-  await expect(sheet).toContainText(art.name);
+  await expect(async () => { // (les touches sont ignorées 400 ms après une validation : un double appui n'ouvre rien)
+    await page.locator('.recap').getByRole('button', { name: 'Voir', exact: true }).click();
+    await expect(sheet).toContainText(art.name, { timeout: 500 });
+  }).toPass();
   await sheet.getByRole('button', { name: 'Annuler' }).click();
   await expect(sheet).toContainText('annulée');
   expect(stockAt(await db(page), art.ean)).toBe(was);
   await sheet.locator('[data-action="sheet.close"]').first().click();
-  await expect(page.locator('.recap')).toContainText('0 opération');
+  await expect(page.locator('.recap')).toHaveCount(0); // plus rien à récapituler
 });
 
 test('sortie au-delà du stock : signalée tout de suite, « Tout » remplit la quantité disponible', async ({ page }) => {
@@ -120,7 +145,7 @@ test('grand site : un champ filtre la liste des profils à la connexion', async 
   await page.goto('./');
   await page.locator('[data-action="login.depot"]', { hasText: 'Paris' }).click();
   const filter = page.getByRole('searchbox', { name: 'Rechercher votre nom' });
-  await expect(filter).toBeFocused();
+  await expect(filter).not.toBeFocused(); // au doigt, le clavier ne s'ouvre pas sans qu'on le demande
   await filter.fill('chloe');
   await expect(page.locator('[data-action="login.user"]:visible')).toHaveCount(1);
   await expect(page.locator('[data-action="login.user"]:visible')).toContainText('Chloé Garnier');
@@ -135,5 +160,5 @@ test('indicateurs d\'un atelier : les livraisons de l\'entrepôt comptent comme 
   await go(page, '#/dashboard');
   const entries = page.locator('.kpi', { hasText: 'Entrées 30 j' }).locator('.kpi__value');
   await expect(entries).not.toHaveText('+0');
-  await expect(page.locator('.kpi', { hasText: 'Stock sain' })).toBeVisible();
+  await expect(page.getByTestId('dash-health')).toContainText('au-dessus de leur seuil');
 });

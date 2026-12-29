@@ -91,7 +91,7 @@ test.describe('opérateur : droits limités', () => {
   test.beforeEach(async ({ page }) => { await loginDemo(page, { name: 'Julie Laurent', pin: '4567', depot: 'Paris' }); });
 
   test('écrans réservés aux responsables : redirection avec message', async ({ page }) => {
-    for (const hash of ['#/admin', '#/inventory', '#/reorder', '#/photo']) {
+    for (const hash of ['#/admin', '#/inventory', '#/levels', '#/reports']) {
       await go(page, hash);
       await expect(page).toHaveURL(/#\/home/);
       await expect(toastText(page)).toContainText('réservé');
@@ -118,26 +118,35 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
     await expect(page.locator('#sheet .row').first()).toBeVisible();
   });
 
-  test('transfert reçu : le stock du dépôt de destination augmente', async ({ page }) => {
+  test('colis reçu : une pièce à part, puis tout le reste d\'un geste ; le stock de destination augmente', async ({ page }) => {
     const before = await db(page);
-    const t = Object.values(before.transfers).find((x) => x.status === 'pending' && x.toDepotId === Object.values(before.depots).find((d) => d.code === 'DEP-01').id);
-    const was = stockOf(before, 'Paris', t.ean);
+    const paris = Object.values(before.depots).find((d) => d.code === 'DEP-01').id;
+    const sent = Object.values(before.transfers).filter((x) => x.status === 'pending' && x.toDepotId === paris);
+    expect(sent.length).toBe(3);
     await go(page, '#/transfers');
-    await expect(page.locator('.tr-card')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Réceptionner' }).click();
-    await expect(toastText(page)).toContainText(/reçu|Réception/i);
+    await expect(page.locator('.tr-card')).toHaveCount(1); // un colis, pas trois transferts
+    await expect(page.locator('.tr-card')).toContainText('Colis de 3 références');
+    await page.getByRole('button', { name: `Réceptionner seulement ${sent[0].name}` }).click();
+    await expect(toastText(page)).toContainText(`${sent[0].name} reçu`);
+    await expect(page.locator('.tr-card')).toContainText('Colis de 2 références');
+    await page.getByRole('button', { name: 'Tout réceptionner' }).click();
+    await expect(toastText(page).last()).toContainText('Colis réceptionné');
+    await expect(page.locator('.tr-card')).toHaveCount(0);
     const after = await db(page);
-    expect(stockOf(after, 'Paris', t.ean)).toBe(was + t.qty);
-    expect(after.transfers[t.id].status).toBe('done');
+    for (const t of sent) {
+      expect(stockOf(after, 'Paris', t.ean)).toBe(stockOf(before, 'Paris', t.ean) + t.qty);
+      expect(after.transfers[t.id].status).toBe('done');
+    }
     const badge = Number(await page.locator('#orders-count').innerText().catch(() => '0')) || 0;
-    expect(badge).toBe(Object.values(after.orders).filter((o) => o.depotId === t.toDepotId && o.status === 'shipped').length, 'pastille : livraisons restant à réceptionner');
+    expect(badge).toBe(Object.values(after.orders).filter((o) => o.depotId === paris && o.status === 'shipped').length, 'pastille : livraisons restant à réceptionner');
   });
 
   test('journal : filtres par type et recherche, onglet audit réservé aux responsables', async ({ page }) => {
     await go(page, '#/journal');
     await expect(page.locator('#journal-list .row').first()).toBeVisible();
     await page.getByRole('button', { name: 'Sorties' }).click();
-    for (const m of await page.locator('#journal-list .row__sub').allInnerTexts()) expect(m).toMatch(/Sortie/);
+    await expect(page.getByRole('button', { name: 'Sorties' })).toHaveAttribute('aria-pressed', 'true'); // l'écran se met à jour juste après le geste
+    for (const m of await page.locator('#journal-list .row__trail .row__sub').allTextContents()) expect(m).toMatch(/Sortie/); // (innerText est vide hors écran : content-visibility)
     await page.locator('[data-input="journal.search"]').fill('zzzzzz');
     await expect(page.locator('#journal-list')).toContainText('Aucun mouvement');
     await page.getByRole('button', { name: 'Audit' }).click();
@@ -147,22 +156,30 @@ test.describe('plan, transferts, journal, tableau de bord', () => {
 
   test('tableau de bord : changement de période', async ({ page }) => {
     await go(page, '#/dashboard');
-    await expect(page.getByRole('button', { name: '30 jours' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '7 jours' }).click();
-    await expect(page.getByRole('button', { name: '7 jours' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '30 jours', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '7 jours', exact: true }).click();
+    await expect(page.getByRole('button', { name: '7 jours', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#view')).toContainText('Entrées 7 j');
-    await expect(page.locator('.chart')).toBeVisible();
+    await expect(page.locator('[data-readout="dash.stock"]')).toHaveAttribute('data-n', '7');
   });
 });
 
-test('réassort : pièce sous le seuil sans commande en cours → quantité suggérée', async ({ page }) => {
+test('réassort : pièce sous son seuil et sans commande en cours → proposée dans le panier avec sa quantité', async ({ page }) => {
+  let ean;
   await loginDemo(page, { ...SOPHIE, mutate(d) {
     const paris = Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
     const busy = new Set(Object.values(d.orders).filter((o) => o.depotId === paris && ['draft', 'submitted', 'picking', 'shipped'].includes(o.status)).flatMap((o) => o.lines.map((l) => l.ean)));
     const a = Object.values(d.articles).find((x) => !busy.has(x.ean) && x.threshold > 0);
     d.stocks[paris][a.ean] = 0;
+    ean = a.ean;
   } });
-  await go(page, '#/reorder');
-  await expect(page.locator('#view .row').first()).toBeVisible();
-  await expect(page.locator('#view .row__qty').first()).toHaveText(/^\+\d+/);
+  await go(page, '#/reorder'); // ancienne adresse de la liste : elle mène là où l'on commande
+  await expect(page).toHaveURL(/#\/order$/);
+  if (await page.locator('[data-action="cart.unfold"]').count()) await page.locator('[data-action="cart.unfold"]').click();
+  const add = page.locator(`[data-action="cart.addone"][data-ean="${ean}"]`);
+  await expect(add).toHaveText(/^\+\d+/);
+  const qty = (await add.textContent()).replace(/\D/g, '');
+  await add.click();
+  await expect(page.locator(`.cart-line input[data-ean="${ean}"]`)).toHaveValue(qty);
+  await expect(add).toHaveCount(0); // au panier : plus proposée
 });

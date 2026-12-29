@@ -1,42 +1,36 @@
-// Menu « Plus » : toutes les fonctions avancées, regroupées par usage et filtrées par rôle et par type de
-// dépôt. L'accueil reste réservé aux gestes quotidiens.
+// Menu « Plus » : toutes les destinations (nav.js), regroupées par usage, et les réglages de cet appareil. L'accueil reste
+// réservé aux gestes quotidiens. Grand écran : les destinations sont dans le rail, le menu ne garde que les réglages.
 import { html } from '../lib/text.js';
 import { icon, actions, val } from './dom.js';
-import { state, db, depot, can, prefs, applyTheme, run, lockout, syncEngine } from './state.js';
+import { state, db, depot, prefs, applyTheme, run, lockout, syncEngine } from './state.js';
 import { openDrawer, closeDrawer, openSheet, closeSheet, confirmDialog } from './dialogs.js';
 import { navigate } from './router.js';
 import { endSession } from './session.js';
 import { serverChangePin } from './sync-ui.js';
+import { canUnlock, keyOf, renewKey, unlockWith, unlockIcon } from './unlock.js';
 import { toast } from './toast.js';
-import { pendingIncoming } from '../core/queries.js';
 import { ROLES, APP_LABEL, APP_VERSION } from '../core/config.js';
 import { hashPin, verifyPin, pinPolicy } from '../core/auth.js';
 import { changeOwnPin } from '../core/ops.js';
 import { printerSheet, printerLabel } from './views/labels.js';
 import { avatar } from './components.js';
 import { familyOf } from './look.js';
+import { destinationGroups } from './nav.js';
+import { isWide } from './wide.js';
 
 let installPrompt = null;
 export const setInstallPrompt = (e) => { installPrompt = e; };
 
 const THEMES = { auto: ['Thème : automatique', 'sun'], light: ['Thème : clair', 'sun'], dark: ['Thème : sombre', 'moon'] };
 
-function item(to, ic, label, extra = '') {
-  return html`<button type="button" class="menu-item fam-${familyOf(to.split('?')[0])}" data-action="menu.go" data-to="${to}">${icon(ic)}<span>${label}</span>${extra}</button>`;
-}
-const group = (title, items) => {
-  const list = items.filter(Boolean);
-  return list.length ? html`<p class="menu-group eyebrow">${title}</p>${list}` : '';
-};
+const item = ({ to, icon: ic, label, badge }) => html`<button type="button" class="menu-item fam-${familyOf(to)}" data-action="menu.go" data-to="${to}">${icon(ic)}<span>${label}</span>${badge ? html`<span class="menu-item__badge">${badge}</span>` : ''}</button>`;
 
 function menu() {
   const u = state.session.user;
   const d = depot();
-  const central = d.kind === 'central';
-  const pending = pendingIncoming(db(), d.id).length;
   const theme = prefs.get('theme', 'auto');
   const sound = prefs.get('sound', true);
-  const sync = syncEngine()?.status();
+  const sync = syncEngine()?.status(), key = Boolean(keyOf(u.id));
   return html`
     <div class="drawer__head">
       ${avatar(u.name)}
@@ -44,32 +38,12 @@ function menu() {
       <button type="button" class="icon-btn" data-action="drawer.close" aria-label="Fermer le menu">${icon('x')}</button>
     </div>
     <div class="drawer__body">
-      ${group('Stock', [
-        item('articles', 'box', 'Articles et stock'),
-        item('transfers', 'swap', 'Transferts entre dépôts', pending ? html`<span class="menu-item__badge">${pending}</span>` : ''),
-        item('plan', 'map', 'Plan des emplacements'),
-        can('inventory') && item('inventory', 'clipboard', 'Inventaire guidé'),
-        can('labels') && item('labels', 'tag', 'Étiquettes'),
-      ])}
-      ${group('Approvisionnement', [
-        central && can('purchase.manage') && item('purchases', 'cart', 'Commandes fournisseurs'),
-        central && can('supplier.manage') && item('suppliers', 'store', 'Fournisseurs'),
-        !central && can('order.request') && item('order', 'cart', 'Panier de commande'),
-        item('orders', 'truck', central ? 'Commandes des ateliers' : 'Mes commandes'),
-        can('levels.manage') && item('levels', 'sliders', 'Seuils intelligents'),
-        can('stock.adjust') && item('reorder', 'list', 'À réapprovisionner'),
-      ])}
-      ${group('Pilotage', [
-        can('reports') && item('reports', 'file', 'Rapport hebdomadaire'),
-        item('dashboard', 'chart', 'Tableau de bord'),
-        item('journal', 'clock', can('audit.view') ? 'Journal & audit' : 'Historique'),
-        can('article.edit') && item('photo', 'sparkles', 'Analyser une pièce (photo)'),
-      ])}
-      ${can('import') ? group('Gestion', [item('admin', 'settings', 'Administration')]) : ''}
+      ${isWide() ? '' : destinationGroups().map(([title, list]) => html`<p class="menu-group eyebrow">${title}</p>${list.map(item)}`)}
       <p class="menu-group eyebrow">Cet appareil</p>
       <button type="button" class="menu-item fam-teal" data-action="menu.printer">${icon('printer')}<span>Imprimante : ${printerLabel()}</span></button>
       <button type="button" class="menu-item fam-violet" data-action="menu.theme">${icon(THEMES[theme][1])}<span>${THEMES[theme][0]}</span></button>
       <button type="button" class="menu-item fam-amber" data-action="menu.sound">${icon('flash')}<span>Son et vibration : ${sound ? 'activés' : 'désactivés'}</span></button>
+      ${key || canUnlock() ? html`<button type="button" class="menu-item fam-brand" data-action="unlock.${key ? 'off' : 'on'}">${icon(unlockIcon)}<span>Ouvrir avec ${unlockWith} : ${key ? 'activé' : 'désactivé'}</span></button>` : ''}
       <button type="button" class="menu-item fam-slate" data-action="menu.pin">${icon('key')}<span>Changer mon PIN</span></button>
       ${installPrompt ? html`<button type="button" class="menu-item fam-brand" data-action="menu.install">${icon('download')}<span>Installer l'application</span></button>` : ''}
     </div>
@@ -108,13 +82,13 @@ export function initMenu() {
     'menu.pin': () => { closeDrawer(); changePinSheet(); },
     async 'menu.pin.save'(form) {
       const err = form.querySelector('[data-err]');
-      const u = db().users[state.session.user.id];
+      const u = db().users[state.session.user.id], key = keyOf(u.id);
       const policy = pinPolicy(val(form, 'new'), { role: state.session.user.role });
       if (!policy.ok) { err.textContent = policy.reason; return; }
       if (val(form, 'new') !== val(form, 'new2')) { err.textContent = 'Les deux PIN ne correspondent pas.'; return; }
       if (state.serverMode) {
         // Le serveur vérifie le PIN actuel et calcule l'empreinte : une session laissée ouverte ne suffit pas
-        const r = await serverChangePin(val(form, 'old'), val(form, 'new'));
+        const r = await serverChangePin(val(form, 'old'), val(form, 'new'), key?.id);
         if (!r.ok) { err.textContent = r.error; return; }
       } else {
         const st = lockout.status(u.id);
@@ -123,6 +97,7 @@ export function initMenu() {
         lockout.success(u.id);
         run(changeOwnPin, { pin: await hashPin(val(form, 'new')) });
       }
+      renewKey(key);
       await closeSheet();
       toast('PIN modifié.', { tone: 'ok' });
     },

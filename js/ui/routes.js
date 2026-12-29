@@ -18,6 +18,10 @@ import { purchasesRoute, purchaseRoute, suppliersRoute, initPurchases } from './
 import { levelsRoute, initLevels } from './views/levels.js';
 import { labelsRoute, initLabels } from './views/labels.js';
 import { reportsRoute, initReports } from './views/reports.js';
+import { searchRoute, initFind } from './views/find.js';
+import { jobsRoute, jobRoute, initJobs } from './views/jobs.js';
+import { kitsRoute, kitRoute, initKits } from './views/kits.js';
+import { countRoute, initCount } from './views/count.js';
 
 export const routes = {
   home: homeRoute,
@@ -42,6 +46,12 @@ export const routes = {
   levels: levelsRoute,
   labels: labelsRoute,
   reports: reportsRoute,
+  search: searchRoute,
+  jobs: jobsRoute,
+  job: jobRoute,
+  kits: kitsRoute,
+  kit: kitRoute,
+  count: countRoute,
 };
 
 export function initViews() {
@@ -64,4 +74,8 @@ export function initViews() {
   initLevels();
   initLabels();
   initReports();
+  initFind();
+  initJobs();
+  initKits();
+  initCount();
 }

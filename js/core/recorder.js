@@ -6,13 +6,13 @@
 // - `rollback()` : restaure exactement l'état d'avant (serveur : une opération qui échoue à mi-chemin
 //                  ne laisse jamais une base à moitié modifiée).
 //
-// Structure suivie (schéma v6) :
-//   tables à 1 niveau : depots, users, articles, locations, suppliers, orders, transfers → [table][id]
-//   tables à 2 niveaux : stocks, levels, usage → [table][dépôt][ean]
+// Structure suivie (schéma v7) :
+//   tables à 1 niveau : depots, users, articles, locations, suppliers, orders, transfers, kits, jobs → [table][id]
+//   tables à 2 niveaux : stocks, levels, usage, counts → [table][dépôt][ean]
 //   journaux : history, audit (ajouts en tête, entrées existantes modifiées)
 //   meta : objet entier
-const MAP1 = new Set(['depots', 'users', 'articles', 'locations', 'suppliers', 'orders', 'transfers']);
-const MAP2 = new Set(['stocks', 'levels', 'usage']);
+const MAP1 = new Set(['depots', 'users', 'articles', 'locations', 'suppliers', 'orders', 'transfers', 'kits', 'jobs']);
+const MAP2 = new Set(['stocks', 'levels', 'usage', 'counts']);
 const LOGS = new Set(['history', 'audit']);
 const ALL = 'ALL';
 

@@ -45,7 +45,7 @@ test('CSP stricte et aucune requête vers un domaine tiers', async ({ page }) =>
   page.on('request', (r) => { const u = new URL(r.url()); if (u.protocol.startsWith('http')) hosts.add(u.host); });
   await loginDemo(page);
   for (const h of ['#/articles', '#/plan', '#/dashboard', '#/journal', '#/admin']) { await page.evaluate((x) => { location.hash = x; }, h); await page.waitForTimeout(150); }
-  expect([...hosts]).toEqual(['127.0.0.1:4173']);
+  expect([...hosts]).toEqual([new URL(page.url()).host]);
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   expect(csp).toMatch(/script-src 'self'(;|$)/);
   expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline/);

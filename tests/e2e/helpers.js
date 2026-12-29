@@ -2,6 +2,7 @@
 // ÉCHOUER tout test produisant une erreur JS, une violation de CSP ou une erreur réseau inattendue.
 import { test as base, expect } from '@playwright/test';
 import { buildDemoDb } from '../../js/core/seed.js';
+import { createStore } from '../../js/core/store.js';
 import { KEYS } from '../../js/core/config.js';
 
 let cachedDemo = null;
@@ -9,6 +10,20 @@ let cachedDemo = null;
 export async function demoJson() {
   cachedDemo ??= JSON.stringify(await buildDemoDb(new Date()));
   return cachedDemo;
+}
+
+/** Dans la page : un message affiché doit être visible et sous le doigt, jamais recouvert ni inerte. Sinon, erreur de console. */
+function watchToasts() {
+  addEventListener('DOMContentLoaded', () => {
+    const host = document.getElementById('toasts');
+    if (!host) return;
+    const check = (el) => {
+      if (!el.isConnected || el.getAnimations().some((a) => a.playState === 'running')) return;
+      const r = el.getBoundingClientRect(), over = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (!el.contains(over)) console.error(`Message recouvert par ${over ? `${over.tagName}.${over.className}` : 'rien (hors écran ou inerte)'} : ${el.textContent}`);
+    };
+    new MutationObserver((changes) => { for (const el of changes.flatMap((c) => [...c.addedNodes])) setTimeout(check, 400, el); }).observe(host, { childList: true });
+  });
 }
 
 export const test = base.extend({
@@ -26,6 +41,7 @@ export const test = base.extend({
       if (/^Failed to load resource/.test(t)) return; // déjà signalé (ou attendu) via l'écouteur « response »
       problems.push(`console.error: ${t}`);
     });
+    await page.addInitScript(watchToasts);
     await use(page);
     const appErrors = await page.evaluate(() => window.__errors ?? []).catch(() => []);
     expect([...problems, ...appErrors.map((e) => `__errors: ${e}`)], 'erreurs JS / CSP pendant le test').toEqual([]);
@@ -39,21 +55,43 @@ export async function seedDemo(page, mutate) {
   if (mutate) { const d = JSON.parse(json); mutate(d); json = JSON.stringify(d); }
   // Une seule fois par onglet : un effacement volontaire (ou une restauration) ne doit pas être « réparé » par le test.
   await page.addInitScript(([key, value]) => {
-    if (sessionStorage.getItem('__seeded')) return;
+    if (location.protocol === 'about:' || sessionStorage.getItem('__seeded')) return; // page vide : l'application est refermée
     sessionStorage.setItem('__seeded', '1');
     if (!localStorage.getItem(key)) localStorage.setItem(key, value);
   }, [KEYS.db, json]);
 }
 
-/** Écrans de connexion : dépôt (si plusieurs) → profil → PIN. */
-export async function login(page, { name = 'Administrateur', pin = '1234', depot, keepBriefing = false } = {}) {
-  await page.goto('./');
-  const depotBtn = page.locator('[data-action="login.depot"]');
-  if (await depotBtn.count()) await (depot ? depotBtn.filter({ hasText: depot }) : depotBtn.first()).click();
+/**
+ * Dépôt et profil, quel que soit l'écran de départ : appareil neuf (dépôt), déjà utilisé par plusieurs personnes (profils)
+ * ou par une seule (son PIN est demandé tout de suite).
+ */
+export async function chooseProfile(page, name, depot) {
+  const depots = page.locator('[data-action="login.depot"]'), back = page.locator('[data-action="login.back"]'), who = page.locator('.login__who');
+  // Mode serveur : après le code d'accès, les dépôts et les personnes arrivent du serveur ; on les attend
+  const ready = page.locator('.login__step:is([data-key^="depot"], [data-key^="user"], [data-key^="pin"])');
+  const step = async () => { await ready.first().waitFor(); return page.locator('.login__step').last().getAttribute('data-key'); };
+  if ((await step()).startsWith('pin')) {
+    const shown = await who.innerText();
+    if (shown.includes(name) && (!depot || shown.includes(depot))) return;
+    await back.click();
+    await expect(who).toHaveCount(0);
+  }
+  if ((await step()).startsWith('user') && depot && await back.count() && !(await page.locator('.login__where').innerText()).includes(depot)) {
+    await back.click();
+    await expect(depots.first()).toBeVisible();
+  }
+  if (await depots.count()) await (depot ? depots.filter({ hasText: depot }) : depots.first()).click();
   await page.locator('[data-action="login.user"]', { hasText: name }).click();
+}
+
+/** Connexion : dépôt et profil si nécessaire, puis PIN. `stay` : sur la page déjà ouverte, sans la recharger. */
+export async function login(page, { name = 'Administrateur', pin = '1234', depot, keepBriefing = false, stay = false } = {}) {
+  if (!stay) await page.goto('./');
+  await chooseProfile(page, name, depot);
   for (const d of pin) await page.locator(`.keypad [data-key="${d}"]`).click();
   await expect(page.locator('#app')).toBeVisible();
   await expect(page.locator('#view')).toBeVisible();
+  await expect(page.locator('.doors')).toHaveCount(0); // avec les animations, les portes s'ouvrent d'abord
   if (keepBriefing) return;
   // « Votre journée » s'ouvre à la première connexion du jour : on la ferme pour la suite du test
   const sheet = page.locator('#sheet[open]');
@@ -63,13 +101,26 @@ export async function login(page, { name = 'Administrateur', pin = '1234', depot
   }
 }
 
+export const paris = (d) => Object.values(d.depots).find((x) => x.code === 'DEP-01').id;
+/** `mutate` : la même démonstration sans entrepôt central. Plus de commande interne, les achats sont ceux de l'atelier de Paris. */
+export const noCentral = (more = () => {}) => (d) => {
+  for (const x of Object.values(d.depots)) x.kind = 'atelier';
+  for (const [id, o] of Object.entries(d.orders)) if (o.kind === 'internal') delete d.orders[id]; else o.depotId = paris(d);
+  more(d);
+};
+
 /** Raccourci : base de démo + connexion. */
 export async function loginDemo(page, opts = {}) {
   await seedDemo(page, opts.mutate);
   await login(page, opts);
 }
 
-export const db = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEYS.db);
+/** Base enregistrée sur l'appareil, relue comme au prochain démarrage : instantané + journal des opérations. */
+export async function db(page) {
+  const saved = await page.evaluate((keys) => keys.map((k) => localStorage.getItem(k)), [KEYS.db, KEYS.log]);
+  const storage = { getItem: (k) => ({ [KEYS.db]: saved[0], [KEYS.log]: saved[1] })[k] ?? null, setItem() {}, removeItem() {} };
+  return createStore({ storage }).load();
+}
 
 /**
  * Pièce en stock (au moins `min`) dans le dépôt dont le nom contient `depotName`, la mieux pourvue.
@@ -97,6 +148,7 @@ export async function typePin(page, pin, { ok = false } = {}) {
 
 /** Dessine un trait sur un canvas (signature). */
 export async function scribble(page, selector) {
+  await page.locator(selector).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = await page.locator(selector).boundingBox();
   await page.mouse.move(box.x + 20, box.y + 30);
   await page.mouse.down();

@@ -65,9 +65,10 @@ test('manifeste : icônes existantes, maskable présente, portée relative (sous
 test('aucune dépendance de CDN dans les fichiers servis', () => {
   const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
   const offenders = [];
+  // w3.org et schemas.openxmlformats.org : espaces de noms XML, des identifiants jamais téléchargés
   for (const f of ['index.html', 'sw.js', 'manifest.webmanifest', ...walk(join(root, 'css')).map((p) => relative(root, p)), ...walk(join(root, 'js')).map((p) => relative(root, p))]) {
     for (const m of read(f).matchAll(/https?:\/\/[\w-][^\s'"`)]*/g)) {
-      if (!/^https:\/\/api\.anthropic\.com|^https?:\/\/www\.w3\.org\/|^https:\/\/console\.anthropic\.com|^https:\/\/(?:github\.com|dje2k1)/.test(m[0])) offenders.push(`${f} : ${m[0]}`);
+      if (!/^https:\/\/api\.anthropic\.com|^https?:\/\/www\.w3\.org\/|^http:\/\/schemas\.openxmlformats\.org$|^https:\/\/console\.anthropic\.com|^https:\/\/(?:github\.com|dje2k1)/.test(m[0])) offenders.push(`${f} : ${m[0]}`);
     }
   }
   assert.deepEqual(offenders, []);

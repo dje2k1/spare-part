@@ -1,13 +1,13 @@
 // Parcours de toutes les vues avec la base de démo : aucune erreur JS/CSP, contenu attendu, captures optionnelles.
-import { test, expect, loginDemo, go } from './helpers.js';
+import { test, expect, loginDemo, go, db } from './helpers.js';
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
 
 const ROUTES = [
-  ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/reorder', 'À réapprovisionner'], ['#/plan', 'Emplacements'],
+  ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/order', 'Panier'], ['#/plan', 'Emplacements'],
   ['#/transfers', 'Transferts'], ['#/journal', 'Journal'], ['#/inventory', 'Inventaire guidé'],
-  ['#/dashboard', 'Tableau de bord'], ['#/admin', 'Administration'], ['#/photo', 'Analyser une pièce'],
+  ['#/dashboard', 'Tableau de bord'], ['#/admin', 'Administration'], ['#/photo', 'Quelle est cette pièce'], ['#/photo?m=product', 'Analyser un produit'],
 ];
 
 /** Aucun défilement horizontal : rien ne dépasse la largeur du téléphone (390 px). */
@@ -37,7 +37,7 @@ test.describe('vues', () => {
 
   test('fiche de scan, fiche article et accueil de l\'entrepôt : sans défilement horizontal', async ({ page }) => {
     await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
-    const longest = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('mode_stock_v5')).articles).sort((a, b) => b.name.length - a.name.length)[0].ean);
+    const longest = Object.values((await db(page)).articles).sort((a, b) => b.name.length - a.name.length)[0].ean;
     await go(page, '#/scan/out');
     await page.locator('#scan-q').fill(longest);
     await page.locator('#scan-q').press('Enter');
@@ -48,4 +48,24 @@ test.describe('vues', () => {
     await expect(page.locator('#sheet')).toBeVisible();
     await noSideScroll(page, 'fiche article');
   });
+});
+
+test('icône de l\'application installée : le même nombre que « Commandes », effacé à la déconnexion', async ({ page }) => {
+  await page.addInitScript(() => {
+    globalThis.badges = [];
+    navigator.setAppBadge = async (n) => { globalThis.badges.push(n); };
+    navigator.clearAppBadge = async () => { globalThis.badges.push(0); };
+  });
+  await loginDemo(page, { name: 'Sophie Martin', pin: '2345', depot: 'Paris' });
+  const shown = Number(await page.locator('#orders-count').textContent()), badges = () => page.evaluate(() => globalThis.badges);
+  expect(shown).toBeGreaterThan(0);
+  expect(await badges()).toEqual([shown]);
+  await go(page, '#/articles');
+  expect(await badges()).toEqual([shown]); // rien n'a changé : le système n'est pas rappelé
+  await go(page, '#/home');
+  await page.locator('.tabbar [data-action="menu.open"]').click();
+  await page.locator('#drawer').getByRole('button', { name: 'Se déconnecter' }).click();
+  await page.locator('#modal [data-r="yes"]').click();
+  await expect(page.locator('#login')).toBeVisible();
+  expect(await badges()).toEqual([shown, 0]);
 });

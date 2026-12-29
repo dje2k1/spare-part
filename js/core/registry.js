@@ -3,11 +3,11 @@
 // Toute opération a la forme `(db, ctx, params)` où `params` est un objet sérialisable en JSON.
 import * as stock from './ops.js';
 import * as orders from './ops-orders.js';
+import * as work from './ops-work.js';
+import { importCatalogue, importSuggestedParts } from './ops-import.js';
 
-/** Import CSV : `{ rows, dryRun?, applyStock? }`. */
-export const importCatalogueOp = (db, ctx, p) => stock.importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true });
-/** Pièces suggérées par l'analyse photo : `{ parts }`. */
-export const importSuggestedPartsOp = (db, ctx, p) => stock.importSuggestedParts(db, ctx, p?.parts);
+/** Import du catalogue : `{ rows, dryRun?, applyStock?, applyPlaces?, makeCodes?, makeSuppliers? }`. */
+export const importCatalogueOp = (db, ctx, p) => importCatalogue(db, ctx, p?.rows, { dryRun: p?.dryRun === true, applyStock: p?.applyStock === true, applyPlaces: p?.applyPlaces === true, makeCodes: p?.makeCodes === true, makeSuppliers: p?.makeSuppliers === true });
 
 export const OPS = Object.freeze({
   recordAuth: stock.recordAuth,
@@ -32,7 +32,7 @@ export const OPS = Object.freeze({
   changeOwnPin: stock.changeOwnPin,
   updateSettings: stock.updateSettings,
   importCatalogue: importCatalogueOp,
-  importSuggestedParts: importSuggestedPartsOp,
+  importSuggestedParts,
   saveSupplier: orders.saveSupplier,
   deleteSupplier: orders.deleteSupplier,
   setLevels: orders.setLevels,
@@ -49,6 +49,28 @@ export const OPS = Object.freeze({
   sendPurchase: orders.sendPurchase,
   receivePurchase: orders.receivePurchase,
   closePurchase: orders.closePurchase,
+  recallOrder: orders.recallOrder,
+  setPurchaseLines: orders.setPurchaseLines,
+  recallPurchase: orders.recallPurchase,
+  assignSupplier: orders.assignSupplier,
+  moveBatch: work.moveBatch,
+  undoBatch: work.undoBatch,
+  saveKit: work.saveKit,
+  deleteKit: work.deleteKit,
+  saveJob: work.saveJob,
+  takeForJob: work.takeForJob,
+  returnFromJob: work.returnFromJob,
+  closeJob: work.closeJob,
+  cancelJob: work.cancelJob,
+  reopenJob: work.reopenJob,
+  linkEquivalent: work.linkEquivalent,
+  unlinkEquivalent: work.unlinkEquivalent,
+  createParcel: stock.createParcel,
+  settleParcel: stock.settleParcel,
+  countStock: work.countStock,
+  settleCount: work.settleCount,
+  saveLocations: stock.saveLocations,
+  dropLocations: stock.dropLocations,
 });
 
 const NAMES = new Map(Object.entries(OPS).map(([name, fn]) => [fn, name]));

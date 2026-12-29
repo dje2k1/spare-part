@@ -15,6 +15,9 @@
   --bg-soft: #e6eaf3;
   --bg-sunken: #dde2ee;
   --surface: #ffffff;
+  --tab: #ffffff; /* plaque neutre posée dans un creux : la case choisie d'un sélecteur */
+  --plate: #dde2ee; /* plaque neutre posée sur une carte : une date, une touche, le fond d'une jauge */
+  --ticket: #0f1631; /* message : un ticket d'encre, texte blanc dans les deux thèmes */
   --overlay: rgba(10, 16, 40, 0.55);
 
   /* Texte : encre marine */
@@ -72,6 +75,7 @@
   /* Mouvement : sortie exponentielle, jamais de rebond ; le mouvement dit un changement d'état */
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --dur: 180ms;
   --dur-slow: 320ms;
 }
@@ -81,7 +85,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --overlay: rgba(0, 0, 0, 0.62);
+    --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --tab: #3a4676; --plate: #252e50; --ticket: #2a355f; --overlay: rgba(0, 0, 0, 0.62);
     --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf; --on-ink: #0f1631;
     --line: #222a46; --line-strong: #333e63; --control: #7d88a8;
     --red: #ff9a84; --red-bg: #3a1712;
@@ -95,7 +99,7 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --overlay: rgba(0, 0, 0, 0.62);
+  --bg: #0a0f1f; --bg-soft: #0f152a; --bg-sunken: #151c35; --surface: #121933; --tab: #3a4676; --plate: #252e50; --ticket: #2a355f; --overlay: rgba(0, 0, 0, 0.62);
   --ink: #f1f4fb; --ink-2: #c3cbdf; --ink-3: #9aa4bf; --on-ink: #0f1631;
   --line: #222a46; --line-strong: #333e63; --control: #7d88a8;
   --red: #ff9a84; --red-bg: #3a1712;
