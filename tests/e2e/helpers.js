@@ -67,7 +67,9 @@ export async function seedDemo(page, mutate) {
  */
 export async function chooseProfile(page, name, depot) {
   const depots = page.locator('[data-action="login.depot"]'), back = page.locator('[data-action="login.back"]'), who = page.locator('.login__who');
-  const step = async () => { await page.locator('.login__step').first().waitFor(); return page.locator('.login__step').last().getAttribute('data-key'); };
+  // Mode serveur : après le code d'accès, les dépôts et les personnes arrivent du serveur ; on les attend
+  const ready = page.locator('.login__step:is([data-key^="depot"], [data-key^="user"], [data-key^="pin"])');
+  const step = async () => { await ready.first().waitFor(); return page.locator('.login__step').last().getAttribute('data-key'); };
   if ((await step()).startsWith('pin')) {
     const shown = await who.innerText();
     if (shown.includes(name) && (!depot || shown.includes(depot))) return;

@@ -89,7 +89,7 @@ test.describe('administration', () => {
     await expect(page.locator('#view .pick-loc', { hasText: code })).toHaveCount(0);
     await undo(page);
     await expect(page.locator('#view .pick-loc', { hasText: code })).toHaveCount(1);
-    await page.locator('#view .row', { hasText: /\d pièces?$/ }).first().click();
+    await page.locator('#view .row', { hasText: /\d\spièces?$/ }).first().click();
     await page.locator('[data-action="adm.loc.delete"]').click();
     await expect(page.locator('#modal')).toContainText(/cet emplacement/);
     await page.locator('#modal [data-r="no"]').click();
@@ -129,7 +129,7 @@ test.describe('administration', () => {
     await page.locator('#view details summary', { hasText: 'du fichier' }).click();
     await name.selectOption(at);
     await expect(name).toHaveValue(at);
-    await page.getByRole('button', { name: /^Importer \d+ pièces?$/ }).click();
+    await page.getByRole('button', { name: /^Importer \d+\spièces?$/ }).click();
     await expect(page.getByTestId('terminus')).toContainText('quantités reprises');
     const d = await db(page), lyon = Object.values(d.depots).find((x) => x.name.includes('Lyon'));
     const moves = d.history.filter((h) => h.note === 'Import du catalogue');

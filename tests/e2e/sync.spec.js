@@ -165,7 +165,7 @@ test.describe('mode serveur', () => {
     await atelier.locator('#cart-q').press('Enter');
     await expect(atelier.locator('.cart-line')).toHaveCount(1);
     await atelier.getByTestId('cart-submit').click(); // sans confirmation : « Annuler » rattrape un envoi
-    await expect(toastText(atelier)).toContainText(/Commande CMD \d+ envoyée/);
+    await expect(toastText(atelier)).toContainText(/Commande CMD \d+\senvoyée/);
     await expect(badge).toHaveText(String(before + 1), { timeout: 8000 });
     const order = Object.values(srv.app.store.db.orders).filter((o) => o.status === 'submitted').sort((a, b) => b.no - a.no)[0];
     expect(order.submittedBy).toBe('Sophie Martin');

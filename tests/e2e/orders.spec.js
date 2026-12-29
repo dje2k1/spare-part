@@ -39,7 +39,7 @@ test('commande atelier → préparation entrepôt (reliquat) → réception avec
   await page.locator(`.cart-line [data-action="cart.step"][data-ean="${zip.ean}"][data-delta="1"]`).click();
   await expect(page.locator(`.cart-line input[data-ean="${zip.ean}"]`)).toHaveValue('20');
   await page.getByTestId('cart-submit').click();
-  await expect(toastText(page)).toContainText(/Commande CMD \d+ envoyée/); // sans question : « Annuler » la reprend
+  await expect(toastText(page)).toContainText(/Commande CMD \d+\senvoyée/); // sans question : « Annuler » la reprend
   await expect(page).toHaveURL(/#\/orders/);
   let d = await db(page);
   const order = Object.values(d.orders).filter((o) => o.depotId === depotBy(d, 'DEP-01').id && o.status === 'submitted').sort((a, b) => b.no - a.no)[0];

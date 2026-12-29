@@ -204,7 +204,7 @@ test('désactivé : PIN demandé, plus proposé ; refusé : plus proposé non pl
   await expect(offer).toHaveCount(0);
   await menu(page);
   await page.locator('#drawer [data-action="unlock.on"]').click();
-  await expect(page.locator('#modal')).toContainText(/2 personnes se servent de cet appareil/);
+  await expect(page.locator('#modal')).toContainText(/2\spersonnes se servent de cet appareil/);
   expect(await sensor.count()).toBe(1);
 });
 

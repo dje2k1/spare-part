@@ -56,7 +56,7 @@ for (const scheme of ['light', 'dark']) {
       await page.locator('#imp-file').setInputFiles(fileURLToPath(new URL('../fixtures/stock-openpyxl.xlsx', import.meta.url)));
       await page.locator('#view details summary').first().click();
       await audit(page, 'import : vérification');
-      await page.getByRole('button', { name: /^Importer \d+ pièces?$/ }).click();
+      await page.getByRole('button', { name: /^Importer \d+\spièces?$/ }).click();
       await expect(page.getByTestId('terminus')).toBeVisible();
       await audit(page, 'import : terminé');
       await go(page, '#/admin?s=locations');

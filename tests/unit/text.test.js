@@ -38,7 +38,7 @@ test('html`` échappe toute valeur interpolée', () => {
 test('typographie : aucun signe ni unité ne peut se retrouver seul en début de ligne', () => {
   const shown = (s) => String(s).replace(/\u00a0/g, '_');
   assert.equal(shown(typo('Annuler « Zip » ? Oui : 12 € !')), 'Annuler «_Zip_»_? Oui_: 12_€_!');
-  assert.equal(shown(typo('SAV n° 12 – 5 cm, 3 h, 30 s, ≈ 2 j, × 3, 5 hommes, 4 joints, 2 sorties')), 'SAV n°_12_– 5_cm, 3_h, 30_s, ≈_2_j, ×_3, 5 hommes, 4 joints, 2 sorties');
+  assert.equal(shown(typo('SAV n° 12 – 5 cm, 3 h, 30 s, ≈ 2 j, × 3, 5 hommes, 4 joints, 2 sorties')), 'SAV n°_12_– 5_cm, 3_h, 30_s, ≈_2_j, ×_3, 5_hommes, 4_joints, 2_sorties');
   assert.equal(shown(html`<p title="Quoi ?">Total : ${12} € « ${'Fil : or'} » ${3} j ${4} jours ${html`<b>5 cm</b>`} ?</p>`), '<p title="Quoi ?">Total_: 12_€ «_Fil_: or_» 3_j 4 jours <b>5_cm</b>_?</p>');
 });
 

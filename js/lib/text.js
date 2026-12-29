@@ -15,8 +15,8 @@ export class SafeHtml {
 export const raw = (s) => new SafeHtml(String(s));
 
 const NB = '\u00a0', UNIT = '(?:j|h|min|s|cm|mm|kg)(?![\\p{L}\\d])';
-const BEFORE = / (?=[:;!?»%€–])/g, AFTER = new RegExp(`([«≈×]|n°) |(\\d) (?=${UNIT})`, 'gu'), LEADING = new RegExp(`^ (?=${UNIT})`, 'u');
-/** Espaces insécables du français : ni « ? », ni « € », ni « cm » seuls en début de ligne, ni « « » seul à la fin. */
+const BEFORE = / (?=[:;!?»%€–])/g, AFTER = /([«≈×]|n°) |(\d) (?=\p{L})/gu, LEADING = new RegExp(`^ (?=${UNIT})`, 'u');
+/** Espaces insécables du français : ni « ? », ni « € », ni « cm » seuls en début de ligne, ni « « » ou « 12 » (pièces) seul à la fin. */
 export const typo = (s) => s.replace(BEFORE, NB).replace(AFTER, `$1$2${NB}`);
 
 const render = (v, text) => {
