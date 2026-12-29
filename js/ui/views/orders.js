@@ -104,7 +104,7 @@ export const ordersRoute = { title: 'Commandes', nav: 'orders', render, redirect
 // ── Détail d'une commande ──
 const STEPS = [['submittedAt', 'submittedBy', 'Envoyée'], ['pickingAt', 'pickedBy', 'Préparation'], ['shippedAt', 'shippedBy', 'Expédiée'], ['receivedAt', 'receivedBy', 'Reçue']];
 
-export function openOrder(id) {
+function openOrder(id) {
   const o = db().orders[id];
   if (!o) return;
   const d = depot();
@@ -131,7 +131,7 @@ export function openOrder(id) {
 }
 
 /** Bon de livraison (expédition) ou de réception, imprimable. */
-export function printSlip(o) {
+function printSlip(o) {
   const received = o.status === 'received';
   printDocument({
     title: received ? 'Bon de réception' : 'Bon de livraison',
@@ -143,6 +143,15 @@ export function printSlip(o) {
     notes: o.note || '',
     signatures: true,
   });
+}
+
+/** L'entrepôt refuse une commande : le motif, obligatoire, est affiché à l'atelier. `leave` : quitter l'écran de la commande. */
+export async function refuseOrder(id, leave) {
+  const reason = await promptDialog({ title: 'Refuser la commande', label: 'Motif (affiché à l\'atelier)', confirmLabel: 'Refuser', validate: (v) => (v.trim() ? '' : 'Le motif est obligatoire.') });
+  if (!reason) return;
+  run(cancelOrder, { id, reason });
+  await leave();
+  toast('Commande refusée : l\'atelier est informé.');
 }
 
 export function initOrders() {
@@ -169,11 +178,6 @@ export function initOrders() {
       run(cancelOrder, { id: el.dataset.id });
       await closeSheet(); toast('Commande annulée.'); refresh();
     },
-    async 'orders.refuse'(el) {
-      const reason = await promptDialog({ title: 'Refuser la commande', label: 'Motif (affiché à l\'atelier)', confirmLabel: 'Refuser', validate: (v) => (v.trim() ? '' : 'Le motif est obligatoire.') });
-      if (!reason) return;
-      run(cancelOrder, { id: el.dataset.id, reason });
-      await closeSheet(); toast('Commande refusée : l\'atelier est informé.'); refresh();
-    },
+    'orders.refuse': (el) => refuseOrder(el.dataset.id, async () => { await closeSheet(); refresh(); }),
   });
 }

@@ -21,7 +21,8 @@ import { feedback } from '../feedback.js';
 import { toast, dismissToast } from '../toast.js';
 import { touch } from '../session.js';
 import { refresh, replaceHash, navigate } from '../router.js';
-import { listenWedge } from '../codebar.js';
+import { listenWedge, RETICLE } from '../codebar.js';
+import { hasKeyboard } from '../numpad.js';
 import { recents, remember } from '../habits.js';
 import { lotOf, saveLot, addToLot, setLotQty } from '../lot.js';
 import { askCount, recordCount, undoGroup } from '../quick.js';
@@ -52,7 +53,6 @@ const inLot = () => prefs.get('scanLot', false);
 const takes = () => S.mode !== 'in'; // l'opération retire du stock d'ici
 const target = (lot) => { const id = lot?.toDepotId || S.toDepotId; return otherDepots().find((d) => d.id === id) ?? otherDepots()[0]; };
 /** Un ordinateur garde le curseur dans le champ ; un téléphone n'ouvre pas son clavier tout seul. */
-const hasKeyboard = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 const signed = (n) => `${S.mode === 'in' ? '+' : '−'}${fmtInt(n)}`;
 
 // ── Écran ──
@@ -85,7 +85,7 @@ function camera(lot) {
   }[S.cam];
   return html`<div class="scanner" id="scanner" data-state="${S.cam}">
     <div id="scanner-video" class="scanner__video" data-keep></div>
-    <div class="reticle" aria-hidden="true"><i class="reticle__c reticle__c--tl"></i><i class="reticle__c reticle__c--tr"></i><i class="reticle__c reticle__c--bl"></i><i class="reticle__c reticle__c--br"></i><i class="reticle__line"></i></div>
+    ${RETICLE}
     ${plate ? html`<button type="button" class="scanner__start" data-action="scan.camera">${plate()}</button>` : ''}
     <div class="scanner__bar">
       <button type="button" class="scanner__lot" data-action="scan.lot" aria-pressed="${String(inLot())}">${icon('list', 'i--sm')}En lot${waiting ? html`<span class="scanner__count num">${waiting}</span>` : ''}</button>
@@ -369,7 +369,7 @@ function undoEntry(e) {
 const session = () => ({
   title: 'Opérations de la session',
   body: html`<p class="muted">Annulation possible pendant ${LIMITS.undoWindowMs / 60_000} minutes (un transfert : tant qu'il n'est pas reçu). Au-delà, un responsable corrige le stock depuis la fiche de la pièce.</p>
-    <ul class="list" id="scan-history">${[...S.done].reverse().map((e) => html`<li class="row row--compact ${e.undone ? 'is-undone' : ''}" data-key="${e.id}">
+    <ul class="list">${[...S.done].reverse().map((e) => html`<li class="row row--compact ${e.undone ? 'is-undone' : ''}" data-key="${e.id}">
       <span class="row__bar row__bar--${e.tone}" aria-hidden="true"></span>
       <span class="row__body"><span class="row__title">${e.label}</span><span class="row__meta">${fmtRelative(e.at)}${e.undone ? ' · annulée' : ''}</span></span>
       ${!e.undone && e.undoable() ? html`<span class="row__trail"><button type="button" class="btn btn--secondary btn--sm" data-action="scan.undo" data-id="${e.id}">Annuler</button></span>` : ''}</li>`)}</ul>`,

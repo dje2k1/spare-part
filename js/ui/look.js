@@ -41,7 +41,7 @@ const LOOK = {
 };
 
 /** Mode du scan → famille (entrée verte, sortie rouge, transfert bleu, consultation indigo). */
-export const SCAN_FAMILY = { in: 'green', out: 'red', transfer: 'blue', find: 'indigo' };
+const SCAN_FAMILY = { in: 'green', out: 'red', transfer: 'blue', find: 'indigo' };
 
 /** Émail de chaque famille (= barre du haut) : barre d'état du téléphone (meta theme-color). Voir css/tokens.css. */
 const TOP = {

@@ -504,7 +504,7 @@ test('série d\'emplacements : créés d\'un coup, existants laissés ; retirée
   assert.equal(JSON.stringify(db), before, 'rien n\'est écrit avant que tout soit validé');
   ops.setArticleLocation(db, mgr, { ean: EAN.button, code: 'R5-A2' });
   expectOpError(() => ops.dropLocations(db, ctxFor(db, 'mgrLyon'), { ids }), /refusé/);
-  assert.deepEqual(ops.dropLocations(db, mgr, { ids: [...ids, 'inconnu', '__proto__', 7] }), { removed: 2 });
+  ops.dropLocations(db, mgr, { ids: [...ids, 'inconnu', '__proto__', 7] });
   assert.deepEqual(ids.map((id) => Boolean(db.locations[id])), [false, true, false]);
   expectOpError(() => ops.dropLocations(db, mgr, { ids }), /Aucun emplacement vide/);
 });
@@ -530,14 +530,14 @@ test('invariants : stock = initial + Σ deltas, jamais négatif, conservation de
     const qty = 1 + Math.floor(rnd() * 12);
     const roll = rnd();
     try {
-      if (roll < 0.3) { const r = ops.moveStock(db, ctx, { type: 'in', ean, qty }); external += qty; applied++; }
+      if (roll < 0.3) { ops.moveStock(db, ctx, { type: 'in', ean, qty }); external += qty; applied++; }
       else if (roll < 0.55) { ops.moveStock(db, ctx, { type: 'out', ean, qty }); external -= qty; applied++; }
       else if (roll < 0.7) { ops.createTransfer(db, ctx, { ean, qty, toDepotId: ctx.depotId === IDS.paris ? IDS.lyon : IDS.paris }); applied++; }
       else if (roll < 0.82) { const t = Object.values(db.transfers).filter((x) => x.status === 'pending'); if (t.length) { ops.receiveTransfer(db, { ...ctxFor(db, 'admin'), now: ctx.now }, t[Math.floor(rnd() * t.length)].id); applied++; } }
       else if (roll < 0.88) { const t = Object.values(db.transfers).filter((x) => x.status === 'pending'); if (t.length) { ops.cancelTransfer(db, { ...ctxFor(db, 'admin'), now: ctx.now }, t[Math.floor(rnd() * t.length)].id); applied++; } }
       else if (roll < 0.92) { const t = Object.values(db.transfers).filter((x) => x.status === 'pending'); if (t.length) { ops.refuseTransfer(db, { ...ctxFor(db, 'admin'), now: ctx.now }, t[Math.floor(rnd() * t.length)].id); applied++; } }
       else if (roll < 0.96) { const cur = stockOf(db, ctx.depotId, ean); const r = ops.adjustStock(db, { ...ctxFor(db, 'admin', { depotId: ctx.depotId }), now: ctx.now }, { ean, qty: Math.max(0, cur + Math.floor(rnd() * 11) - 5) }); adjustDelta += r.diff; applied++; }
-      else { const h = db.history.find((x) => (x.type === 'in' || x.type === 'out') && !x.undone && !x.undoOf); if (h) { const cur = db.history.length; ops.undoMovement(db, { ...ctxFor(db, 'admin', { depotId: h.depotId }), now: ctx.now }, h.id); external -= h.delta; applied++; } }
+      else { const h = db.history.find((x) => (x.type === 'in' || x.type === 'out') && !x.undone && !x.undoOf); if (h) { ops.undoMovement(db, { ...ctxFor(db, 'admin', { depotId: h.depotId }), now: ctx.now }, h.id); external -= h.delta; applied++; } }
     } catch (e) {
       if (!e.isOpError) throw e;
       refused++;

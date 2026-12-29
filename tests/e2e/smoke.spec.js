@@ -1,4 +1,4 @@
-import { test, expect, seedDemo, login, loginDemo, db } from './helpers.js';
+import { test, expect, login, loginDemo } from './helpers.js';
 
 test('première visite : accueil d\'installation, démo, connexion en 3 temps', async ({ page }) => {
   await page.goto('./');
@@ -36,30 +36,6 @@ test('accueil de l\'entrepôt central : préparer, réceptionner, sortir, comman
   await page.getByTestId('lookup').click();
   await expect(page.locator('#topbar-title')).toHaveText('Rechercher');
   await expect(page.locator('#find-q')).toBeFocused();
-});
-
-test('captures (design)', async ({ page }, info) => {
-  test.skip(!process.env.SHOTS_DIR, 'captures désactivées');
-  const dir = process.env.SHOTS_DIR;
-  await seedDemo(page);
-  await page.goto('./');
-  await page.screenshot({ path: `${dir}/01-depot.png` });
-  await page.locator('[data-action="login.depot"]').first().click();
-  await page.screenshot({ path: `${dir}/02-profil.png` });
-  await page.locator('[data-action="login.user"]').first().click();
-  await page.locator('.keypad [data-key="1"]').click();
-  await page.locator('.keypad [data-key="2"]').click();
-  await page.screenshot({ path: `${dir}/03-pin.png` });
-  await page.locator('.keypad [data-key="3"]').click();
-  await page.locator('.keypad [data-key="4"]').click();
-  await expect(page.locator('#app')).toBeVisible();
-  await page.screenshot({ path: `${dir}/03-journee.png` });
-  await page.getByRole('button', { name: 'C\'est parti' }).click();
-  await expect(page.locator('#sheet[open]')).toHaveCount(0);
-  await page.screenshot({ path: `${dir}/04-accueil.png` });
-  await page.screenshot({ path: `${dir}/04-accueil-full.png`, fullPage: true });
-  await page.locator('[data-action="menu.open"]').first().click();
-  await page.screenshot({ path: `${dir}/05-menu.png` });
 });
 
 test.describe('avec les animations', () => {

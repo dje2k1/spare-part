@@ -6,14 +6,15 @@ import { icon, actions } from '../dom.js';
 import { state, db, can, run, screenState } from '../state.js';
 import { locCode } from '../../core/queries.js';
 import { pickList, orderLabel, centralQueue } from '../../core/planning.js';
-import { claimOrder, releaseOrder, shipOrder, cancelOrder } from '../../core/ops-orders.js';
+import { claimOrder, releaseOrder, shipOrder } from '../../core/ops-orders.js';
 import { pageHead, emptyState, terminus } from '../components.js';
-import { confirmDialog, promptDialog } from '../dialogs.js';
+import { confirmDialog } from '../dialogs.js';
 import { navigate, refresh } from '../router.js';
 import { toast } from '../toast.js';
 import { feedback } from '../feedback.js';
 import { listenWedge } from '../codebar.js';
 import { openCheck, closeCheck, forgetCheck, checkStatus, checkView, checkCode } from '../checklist.js';
+import { refuseOrder } from './orders.js';
 
 const P = screenState(() => ({ id: null, backorder: true, gone: null })); // `gone` : commande qui vient de partir
 let stopWedge = null;
@@ -96,13 +97,9 @@ export function initPick() {
       toast('Commande remise dans la file « À préparer ».');
       navigate('orders');
     },
-    async 'pick.refuse'() {
-      const reason = await promptDialog({ title: 'Refuser la commande', label: 'Motif (affiché à l\'atelier)', confirmLabel: 'Refuser', validate: (v) => (v.trim() ? '' : 'Le motif est obligatoire.') });
-      if (!reason) return;
-      run(cancelOrder, { id: P.id, reason });
-      forgetCheck(P.id);
-      toast('Commande refusée : l\'atelier est informé.');
-      navigate('orders');
+    'pick.refuse'() {
+      const { id } = P;
+      return refuseOrder(id, () => { forgetCheck(id); navigate('orders'); });
     },
     // Tout est pointé et complet : on expédie. Sinon, une seule question, qui dit ce qui cloche.
     async 'pick.ship'() {

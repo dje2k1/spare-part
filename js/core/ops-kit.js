@@ -8,7 +8,7 @@ import { can } from './auth.js';
 import { stockOf, locCode } from './queries.js';
 import { isCode } from '../lib/ean.js';
 import { uid } from '../lib/id.js';
-import { toInt, plural } from '../lib/text.js';
+import { toInt, plural, clean } from '../lib/text.js';
 
 const DAY = 86_400_000;
 
@@ -38,8 +38,6 @@ export function depotFor(db, ctx, depotId) {
   if (!can(ctx.user.role, 'depot.any') && ctx.user.depotId !== depotId) fail('Accès refusé à ce dépôt.', 'forbidden');
   return d;
 }
-
-export const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export function qtyOf(v, label = 'Quantité') {
   const n = toInt(v);

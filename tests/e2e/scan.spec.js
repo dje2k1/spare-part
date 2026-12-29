@@ -1,6 +1,5 @@
 import { test, expect, loginDemo, login, db, toastText, stockedArticle, wedge, paris } from './helpers.js';
 import { countPlan } from '../../js/core/work.js';
-import { KEYS } from '../../js/core/config.js';
 
 const stockOf = (data, depotName, ean) => {
   const d = Object.values(data.depots).find((x) => x.name.includes(depotName));

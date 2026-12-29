@@ -1,6 +1,6 @@
 // Planification (lecture seule) : seuils intelligents, prévisions de rupture, commandes, briefing du jour,
 // rapport hebdomadaire. Fonctions pures (db, paramètres, now) → données.
-import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow, buysDirect } from './queries.js';
+import { stockOf, levelOf, incomingIndex, reorderList, articleLocations, isLow, buysDirect, roundPack } from './queries.js';
 import { weekOf } from './ops-kit.js';
 import { openJobs, jobName, gapsToSettle, countPlan } from './work.js';
 import { backupState } from './setup.js';
@@ -48,7 +48,7 @@ export function usageStats(db, depotId, ean, now = new Date(), { weeks = 13 } = 
   for (const n of series) spread += (n - past / span) ** 2;
   const sdWeekly = Math.sqrt(spread / (span - 1));
   const confidence = activeWeeks >= 6 ? 'high' : activeWeeks >= 3 ? 'medium' : activeWeeks >= 1 ? 'low' : 'none';
-  return { avgDaily, sdDaily: sdWeekly / Math.sqrt(7), total, weeks: span, activeWeeks, confidence, series };
+  return { avgDaily, sdDaily: sdWeekly / Math.sqrt(7), confidence, series };
 }
 
 /** Lecteur de consommation partagé par plusieurs calculs d'un même instant : chaque pièce n'est lue qu'une fois. */
@@ -88,8 +88,6 @@ export function leadDaysFor(db, depot, article, measured) {
   return (measured === undefined ? measuredLeadDays(db, depot.id) : measured) ?? s.leadDaysInternal;
 }
 
-const roundPack = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
-
 /**
  * Seuils proposés : point de commande = consommation pendant le délai + stock de sécurité
  * (z × écart-type journalier × √délai, z selon le niveau de service) ; maximum = point de commande
@@ -105,7 +103,7 @@ export function proposeLevel(db, depot, article, now = new Date(), { measured, u
   const safety = z * st.sdDaily * Math.sqrt(Math.max(1, lead));
   const min = Math.max(1, Math.ceil(st.avgDaily * lead + safety));
   const max = roundPack(Math.max(min + 1, Math.ceil(min + st.avgDaily * cover)), article.pack || 1);
-  return { min, max, lead, safety: Math.round(safety * 10) / 10, avgDaily: st.avgDaily, confidence: st.confidence, stats: st };
+  return { min, max, lead, avgDaily: st.avgDaily, confidence: st.confidence, stats: st };
 }
 
 export const daysLeft = (qty, avgDaily) => (avgDaily > 0 ? qty / avgDaily : Infinity);
@@ -350,7 +348,7 @@ export function weeklyReport(db, depotId, now = new Date(), { days: span = 7 } =
     }).filter((x) => x.orders)
     : [];
   return {
-    depot, from: new Date(since), to: new Date(now), span,
+    depot, from: new Date(since), to: new Date(now),
     outUnits: sum(moves.filter((h) => h.type === 'out' || h.type === 'transfer'), (h) => h.qty),
     outValue: sum(moves.filter((h) => h.type === 'out' || h.type === 'transfer'), (h) => h.qty * price(h.ean)),
     inUnits: sum(moves.filter((h) => h.type === 'in' || h.type === 'transfer_in'), (h) => h.qty),

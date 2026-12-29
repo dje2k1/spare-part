@@ -38,7 +38,7 @@ export function printerSheet() {
     body: html`<form class="stack" data-submit="labels.printer.save" novalidate>
       <p class="muted">Réglage propre à cet appareil. Une imprimante thermique (Intermec, Honeywell…) s'utilise via son pilote (impression système) ou en fichier ZPL si son émulation ZPL est activée.</p>
       <div class="field"><span class="field__label">Type</span>
-        ${segmented({ action: 'labels.printer.type', value: p.type, label: 'Type d\'imprimante', items: Object.entries(PRINTER_TYPES).map(([value, t]) => ({ value, label: value === 'office' ? 'Bureau (A4)' : 'Thermique' })) })}</div>
+        ${segmented({ action: 'labels.printer.type', value: p.type, label: 'Type d\'imprimante', items: Object.entries(PRINTER_TYPES).map(([value, { label }]) => ({ value, label })) })}</div>
       <label class="field"><span class="field__label">Format</span><select class="select" name="format">${PRINTER_TYPES[p.type].formats.map((f) => html`<option value="${f}" ${f === p.format ? 'selected' : ''}>${LABEL_FORMATS[f].name}</option>`)}</select></label>
       ${p.type === 'thermal' ? html`
         <label class="field"><span class="field__label">Résolution</span><select class="select" name="dpi">${[203, 300, 406].map((d) => html`<option value="${d}" ${d === p.dpi ? 'selected' : ''}>${d} dpi</option>`)}</select></label>

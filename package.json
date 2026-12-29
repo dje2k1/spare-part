@@ -14,13 +14,13 @@
     "server:demo": "DEMO=1 DATA_DIR=server/data-demo node server/index.js",
     "vendor": "node scripts/vendor.js",
     "sw": "node scripts/sw-precache.js",
-    "icons": "node scripts/icons.js"
+    "icons": "node scripts/icons.js",
+    "guide": "node scripts/guide.js"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@fontsource-variable/archivo": "^5.3.0",
     "@playwright/test": "^1.56.0",
-    "axe-core": "^4.10.0",
     "html5-qrcode": "2.3.8",
     "qrcode-generator": "1.4.4"
   }

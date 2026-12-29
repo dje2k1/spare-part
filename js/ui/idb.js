@@ -2,7 +2,7 @@
 // ~5 Mo pour localStorage). Elle permet de démarrer et de travailler hors ligne.
 //
 // Un seul magasin, trois sortes de clés :
-//   'main'    l'instantané : { id, v, db, ops, savedAt }
+//   'main'    l'instantané : { id, v, db, ops }
 //   'head'    son identifiant, relu avant chaque ajout sans avoir à relire toute la base
 //   [id, v]   les événements reçus depuis
 // Un événement ne prolonge que son instantané : un autre onglet, ou une version antérieure de l'application (qui n'écrit que

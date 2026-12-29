@@ -22,7 +22,7 @@ let currentDef = null;
 export const defineRoutes = (map) => Object.assign(routes, map);
 
 const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } }; // lien abîmé : pris tel quel
-export function parseHash(hash = location.hash) {
+function parseHash(hash = location.hash) {
   const m = /^#\/([a-z-]*)(?:\/([^?]*))?(?:\?(.*))?$/.exec(hash);
   return { name: m?.[1] || 'home', rest: (m?.[2] || '').split('/').filter(Boolean).map(decode), params: new URLSearchParams(m?.[3] || '') };
 }
@@ -110,7 +110,7 @@ const refreshLater = () => {
 };
 
 /** Rend la route courante. `keepScroll` : mise à jour sur place (données modifiées). `resume` : l'écran reprend là où il en était. */
-export function render({ keepScroll = false, resume = false } = {}) {
+function render({ keepScroll = false, resume = false } = {}) {
   if (!state.session) return;
   // Un rendu déclenché PENDANT un rendu (changement de champ au moment du remplacement) est rejoué après
   if (rendering) { again = true; return; }

@@ -101,7 +101,7 @@ function renderList(r) {
 }
 
 /** Livraisons encore attendues d'un fournisseur, même si l'entrepôt central a pris le relais depuis. */
-export const awaited = () => purchaseOverview(db(), depot().id).open;
+const awaited = () => purchaseOverview(db(), depot().id).open;
 
 export const purchasesRoute = {
   title: 'Commandes fournisseurs', nav: 'orders', perm: 'order.receive', render: renderList,

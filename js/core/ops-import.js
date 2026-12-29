@@ -4,9 +4,9 @@
 import { LIMITS } from './config.js';
 import { locCode, stockOf, resolveEan, articleLocations } from './queries.js';
 import { isCode, hasValidCheck, internalEan, nextInternalEan } from '../lib/ean.js';
-import { intIn, toMoney, fold, plural } from '../lib/text.js';
+import { intIn, toMoney, fold, plural, clean } from '../lib/text.js';
 import { normHeader } from '../lib/csv.js';
-import { fail, own, obj, need, depotFor, clean, newId, audit, logMove, setStock, parseLocCode, initStocks, readParts } from './ops-kit.js';
+import { fail, own, obj, need, depotFor, newId, audit, logMove, setStock, parseLocCode, initStocks, readParts } from './ops-kit.js';
 import { kitName, saveKit } from './ops-work.js';
 
 /** Ce qu'une colonne peut contenir : [rôle, libellé, titres reconnus (en-tête normalisé : voir csv.js)]. */

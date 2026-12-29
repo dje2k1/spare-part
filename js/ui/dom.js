@@ -160,7 +160,7 @@ export function cssVars(vars, unit = '') {
 }
 
 /** Valeur d'un champ du formulaire `root` par son attribut name. */
-export const field = (root, name) => root.querySelector(`[name="${name}"]`);
+const field = (root, name) => root.querySelector(`[name="${name}"]`);
 export const val = (root, name) => (field(root, name)?.value ?? '').trim();
 
 /** Télécharge un fichier : un texte (JSON, ZPL) ou un contenu déjà prêt (classeur). */
@@ -172,4 +172,4 @@ export function download(filename, content, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export { html, raw };
+export { html };

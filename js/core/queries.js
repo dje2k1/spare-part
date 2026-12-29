@@ -99,19 +99,14 @@ export function kpis(db, depotId, { days = 30, now = new Date() } = {}) {
     if (q === 0) zeros++;
     if (min > 0) { tracked++; if (q > min) healthy++; }
   }
-  let ins = 0, outs = 0, moves = 0, net = 0;
+  let ins = 0, outs = 0, moves = 0;
   for (const h of db.history) {
     if (h.depotId !== depotId || new Date(h.date).getTime() < since) continue;
-    moves++; net += h.delta;
+    moves++;
     const dir = flowOf(db, h);
     if (dir === 'in') ins += h.qty; else if (dir === 'out') outs += h.qty;
   }
-  return { refs: arts.length, units, value, alerts, zeros, tracked, healthy, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves, net };
-}
-
-export function movesToday(db, depotId, now = new Date()) {
-  const start = new Date(now); start.setHours(0, 0, 0, 0);
-  return db.history.filter((h) => h.depotId === depotId && new Date(h.date) >= start).length;
+  return { refs: arts.length, units, value, alerts, zeros, tracked, healthy, serviceRate: tracked ? Math.round((healthy / tracked) * 100) : 100, ins, outs, moves };
 }
 
 const endOfDay = (d) => { const e = new Date(d); e.setHours(23, 59, 59, 999); return e; };
@@ -257,7 +252,8 @@ export function reservedIndex(db, depotId) {
   return out;
 }
 
-const roundUp = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
+/** Quantité arrondie au conditionnement supérieur. */
+export const roundPack = (n, pack) => (pack > 1 ? Math.ceil(n / pack) * pack : n);
 
 /**
  * Réassort : articles sous leur seuil (en comptant ce qui est déjà en route et ce qui est promis à une réparation),
@@ -276,7 +272,7 @@ export function reorderList(db, depotId, { withDraft = false } = {}) {
     const incoming = route.get(a.ean) ?? 0;
     const free = qty + incoming - reserved;
     if (min > 0 ? free > min : free >= 0) continue;
-    const suggested = roundUp(Math.max(1, max - free), a.pack || 1);
+    const suggested = roundPack(Math.max(1, max - free), a.pack || 1);
     rows.push({ article: a, qty, min, max, threshold: min, target: max, incoming, reserved, suggested, cost: suggested * (a.price || 0), locs: articleLocations(db, a.ean, depotId) });
   }
   const urgency = (r) => (r.qty - r.reserved) / Math.max(1, r.min);
@@ -318,7 +314,6 @@ export function planModel(db, depotId) {
     total: all.length,
     occupied: all.filter((c) => c.units > 0).length,
     alerts: all.filter((c) => c.state === 'alert').length,
-    cellOf: (id) => stats.get(id),
   };
 }
 

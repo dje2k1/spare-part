@@ -79,7 +79,7 @@ function workbench() {
   followDepot();
   const r = report();
   const found = COLUMNS.map(([role]) => role).filter((role) => I.roles[role] >= 0), missing = COLUMNS.map(([role]) => role).filter((role) => I.roles[role] < 0);
-  const extra = I.table.columns.filter((c, i) => !Object.values(I.roles).includes(i)).length;
+  const extra = I.table.columns.filter((_, i) => !Object.values(I.roles).includes(i)).length;
   const ready = r.created + r.updated + r.stockSet + r.placed > 0;
   const inside = depot().name;
   const also = [r.unchanged && `${plural(r.unchanged, 'pièce')} déjà à jour`, r.stockSet && plural(r.stockSet, 'quantité'), r.placed && plural(r.placed, 'rangement'), r.newPlaces && plural(r.newPlaces, 'nouvel emplacement', 'nouveaux emplacements')].filter(Boolean);

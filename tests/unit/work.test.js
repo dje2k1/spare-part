@@ -409,7 +409,7 @@ test('en trop ici, manquante ailleurs : quantité à envoyer bornée par le surp
   const db = orgDb();
   db.levels = { [IDS.paris]: { [zip]: { min: 2, max: 6 } }, [IDS.lyon]: { [zip]: { min: 8, max: 12 } } };
   const rows = usefulElsewhere(db, IDS.paris);
-  assert.deepEqual(rows.map((r) => [r.article.ean, r.spare, r.depot.id, r.need, r.send]), [[zip, 14, IDS.lyon, 7, 7]]);
+  assert.deepEqual(rows.map((r) => [r.article.ean, r.depot.id, r.need, r.send]), [[zip, IDS.lyon, 7, 7]]);
   OPS.saveJob(db, ctxFor(db, 'opParis'), { ref: 'J', lines: [{ ean: zip, qty: 12 }] });
   assert.equal(usefulElsewhere(db, IDS.paris)[0].send, 2, 'une pièce promise n\'est pas en trop');
 });

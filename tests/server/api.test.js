@@ -2,7 +2,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, client, openStream, ORG, opId, byName, demoDb } from './helpers.js';
-import { makeBackup } from '../../js/core/schema.js';
 import { hashPin } from '../../js/core/auth.js';
 
 let srv;

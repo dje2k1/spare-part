@@ -266,7 +266,7 @@ test('réveil de l\'appareil : un appui n\'empêche pas le verrouillage', async 
 
 // ── Mode serveur ──
 const online = test.extend({
-  srv: async ({}, use) => { const s = await startApp(); await use(s); await s.stop(); }, // eslint-disable-line no-empty-pattern
+  srv: async ({}, use) => { const s = await startApp(); await use(s); await s.stop(); },
   expectedHttpErrors: [[/\/api\//], { option: true }],
 });
 

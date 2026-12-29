@@ -1,8 +1,5 @@
-// Parcours de toutes les vues avec la base de démo : aucune erreur JS/CSP, contenu attendu, captures optionnelles.
+// Parcours de toutes les vues avec la base de démo : aucune erreur JS/CSP, contenu attendu.
 import { test, expect, loginDemo, go, db } from './helpers.js';
-
-const SHOTS = process.env.SHOTS_DIR;
-const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
 
 const ROUTES = [
   ['#/home', /Bonjour|Bonsoir/], ['#/articles', 'Articles'], ['#/order', 'Panier'], ['#/plan', 'Emplacements'],
@@ -26,7 +23,6 @@ test.describe('vues', () => {
       await go(page, hash);
       await expect(page.locator('#view')).toContainText(title);
       await noSideScroll(page, hash);
-      await shot(page, hash.slice(2));
     }
     for (const hash of ['#/orders', '#/order', '#/levels', '#/labels', '#/reports', '#/scan/in', '#/scan/out', '#/scan/find']) {
       await go(page, hash);

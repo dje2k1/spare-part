@@ -8,6 +8,8 @@ le téléphone, la tablette et l'ordinateur (PWA), utilisable hors ligne, en th�
 > du jour, reconnaissance d'une pièce par photo, Face ID, grands écrans. Charte graphique « Plaques & lignes » : la
 > signalétique parisienne appliquée au stock ([système de design](DESIGN.md)).
 
+**[Guide d'utilisation (PDF, 40 pages)](docs/guide-utilisateur.pdf)** : un geste par page, avec l'écran où il se fait.
+
 ## Deux façons de l'utiliser
 
 | | **Mode serveur** (plusieurs sites) | **Mode autonome** |
@@ -99,6 +101,7 @@ npm run test:unit           # tests unitaires (node:test), sans navigateur
 npm run test:server         # serveur : journal, API, sécurité, temps réel, moteur de synchronisation, relais IA
 npm run test:e2e            # bout en bout (Chromium via Playwright), modes autonome ET serveur
 npm run sw                  # régénère la liste de pré-cache de sw.js — OBLIGATOIRE après tout ajout/suppression de fichier
+npm run guide               # refait docs/guide-utilisateur.pdf (une vingtaine de secondes) — à relancer quand un écran change
 ```
 
 ### Architecture
@@ -132,6 +135,8 @@ server/                 serveur de synchronisation (node:http, sans framework)
   ai.js index.js        relais d'analyse photo (SDK Anthropic) · configuration par variables d'environnement
 Dockerfile docker-compose.yml Caddyfile .env.example   déploiement (voir docs/DEPLOIEMENT.md)
 tests/unit/ tests/server/ tests/e2e/
+scripts/                guide d'utilisation (guide.js : ouvre l'application, fait chaque geste, photographie, compose le PDF ;
+                        textes dans guide/pages.js) · liste de pré-cache · icônes · bibliothèques embarquées
 ```
 
 Conventions : bloc__élément--modificateur en CSS ; aucune interaction par attribut `onclick` — tout passe par
@@ -142,12 +147,13 @@ serveur).
 
 ### Tests
 
-* **Unitaires** (320) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
+* **Unitaires** (323) : schéma et migrations, stockage (instantané, journal, reprise après écriture interrompue), PIN et
   verrouillage, chaque opération métier (limites, rôles, cloisonnement, commandes, reliquats, achats, réparations,
   réservations, comptages), enregistreur de deltas (retour arrière, application à une copie), recherche et classement, seuils
   et prévisions, tableau de bord, import et export Excel, étiquettes, CSV, codes équivalents, QR, IA, clés d'accès, contrastes
   WCAG, cohérence PWA (empreinte du cache), règles statiques (syntaxe, imports manquants ou inutiles, `innerHTML`, styles et
-  gestionnaires en ligne, ARIA), **montée en charge** (3 000 pièces, 1 200 commandes : chaque écran sous budget),
+  gestionnaires en ligne, ARIA), **code mort** (fonction, classe, icône, variable CSS ou action que rien n'emploie),
+  boutons cités par le guide d'utilisation, **montée en charge** (3 000 pièces, 1 200 commandes : chaque écran sous budget),
   bibliothèques embarquées identiques aux paquets npm, durcissement du déploiement (Compose, Caddy, image).
 * **Serveur** (87, contre le vrai serveur) : journal (doublons, refus sans effet, identité imposée, reprise après arrêt
   brutal et ligne tronquée, journal corrompu refusé, archivage, base d'une autre version convertie ou refusée), API (code d'accès, verrouillage, cookie, CSRF, jetons forgés,

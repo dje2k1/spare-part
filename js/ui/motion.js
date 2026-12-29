@@ -3,7 +3,7 @@
 // d'animations (prefers-reduced-motion). Vocabulaire et durées : DESIGN.md.
 
 const $$ = (sel, root) => [...root.querySelectorAll(sel)]; // (pas d'import de dom.js : il dépend des notifications, qui dépendent d'ici)
-export const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: true };
 export const still = () => reduced.matches;
 
@@ -85,7 +85,7 @@ export const clearGhosts = (root) => { for (const g of $$('[data-ghost]', root))
  * Le texte de l'élément est exact dès la première image (lecteurs d'écran, copie) : l'ancien caractère n'est porté
  * que par un attribut, affiché en CSS (voir .flap dans css/components.css).
  */
-export function flap(el, was) {
+function flap(el, was) {
   const text = el.textContent;
   if (still() || !text || text.length > 12) return;
   const old = String(was).padStart(text.length, ' ').slice(-text.length);

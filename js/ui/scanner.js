@@ -35,7 +35,6 @@ export function createScanner({ containerId, onCode }) {
 
   return {
     get running() { return running; },
-    get paused() { return paused; },
 
     async start() {
       if (running) return;

@@ -13,9 +13,9 @@
 import { LIMITS } from './config.js';
 import { can } from './auth.js';
 import { stockOf, levelOf, isLow, locCode } from './queries.js';
-import { intIn, plural } from '../lib/text.js';
+import { intIn, plural, clean } from '../lib/text.js';
 import {
-  fail, own, obj, need, depotFor, clean, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
+  fail, own, obj, need, depotFor, eanOf, newId, audit, logMove, setStock, addUsage, setCount, checkUndo, reverseMove, readParts, needStock,
 } from './ops-kit.js';
 
 // ── Mouvements groupés ──
@@ -250,7 +250,7 @@ export function cancelJob(db, ctx, p) {
   }
   close(job, ctx, 'cancelled');
   audit(db, ctx, 'job', `${jobName(job)} annulée${used.length ? (restock ? ', pièces remises en stock' : ', pièces consommées') : ''}`, { jobId: job.id }, depot.id);
-  return { id: job.id, restocked: used.length > 0 && restock === true };
+  return { id: job.id };
 }
 
 export function reopenJob(db, ctx, p) {

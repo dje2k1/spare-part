@@ -56,11 +56,9 @@ mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: col
 /* Icônes SVG (sprite) : trait unique, extrémités rondes */
 .i { display: inline-block; vertical-align: -0.2em; width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .i--sm { width: 1rem; height: 1rem; }
-.i--lg { width: 1.75rem; height: 1.75rem; }
 .i--xl { width: 2.5rem; height: 2.5rem; stroke-width: 1.5; }
 
 /* Signalétique : capitales étroites et grasses (plaques, titres de section) ; chiffres étroits et tabulaires */
-.sign { font-weight: 800; font-stretch: var(--narrow); text-transform: uppercase; letter-spacing: 0.02em; line-height: 1; }
 .num { font-variant-numeric: lining-nums tabular-nums; }
 
 /* Utilitaires */
@@ -71,18 +69,14 @@ mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: col
 .eyebrow { font-size: var(--fs-sm); font-weight: 650; color: var(--ink-3); }
 /* …mais un titre de section (h3, h4) parle en signalétique */
 h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch: var(--narrow); text-transform: uppercase; letter-spacing: 0.05em; line-height: 1.15; color: var(--ink-2); }
-.gold { color: var(--amber); }
 .stack > * + * { margin-top: var(--gap, var(--s4)); }
 .stack--sm { --gap: var(--s2); }
-.stack--lg { --gap: var(--s6); }
 .flex { display: flex; align-items: center; gap: var(--gap, var(--s3)); }
 .flex--between { justify-content: space-between; flex-wrap: wrap; row-gap: var(--s2); }
 .flex--wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .block { display: block; }
-.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nowrap { white-space: nowrap; }
-.right { text-align: right; }
 .center { text-align: center; }
 
 /* ── Mouvement ──
@@ -96,7 +90,7 @@ h3.eyebrow, h4.eyebrow { font-size: var(--fs-md); font-weight: 800; font-stretch
 @keyframes bar-grow { from { transform: scaleY(0); } }
 @keyframes bar-grow-x { from { transform: scaleX(0); } }
 
-.is-entering .enter, .is-entering .dash-card { animation: rise 260ms var(--ease-out) both; }
+.is-entering .dash-card { animation: rise 260ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

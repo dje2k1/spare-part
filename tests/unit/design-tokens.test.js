@@ -28,7 +28,6 @@ const TEXT = 4.5, UI = 3;
 const SURFACES = ['bg', 'bg-soft', 'bg-sunken', 'surface', 'plate'];
 const PAIRS = [
   ...['ink', 'ink-2', 'ink-3'].flatMap((fg) => SURFACES.map((bg) => [fg, bg, TEXT])),
-  ['on-ink', 'ink', TEXT],
   ...['red', 'green', 'amber', 'blue'].flatMap((s) => [[s, 'bg', TEXT], [s, 'surface', TEXT], [s, `${s}-bg`, TEXT]]),
   ['control', 'bg', UI], ['control', 'surface', UI], ['ink', 'tab', TEXT],
 ];

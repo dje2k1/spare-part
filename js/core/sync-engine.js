@@ -15,11 +15,10 @@ import { OPS, isOpName } from './registry.js';
 import { record, applyPatch, stateHash } from './recorder.js';
 import { seededIds, OpError } from './ops-kit.js';
 import { completeDb } from './schema.js';
-import { KEYS, SYNC_BYTES } from './config.js';
+import { KEYS, SYNC_BYTES, REPLICA_LOGS } from './config.js';
 import { uid } from '../lib/id.js';
 import { plural } from '../lib/text.js';
 
-export const REPLICA_LOGS = { history: 4000, audit: 1500 };
 const BATCH = 100;
 const MAX_BYTES = SYNC_BYTES - 4096; // le reste de la requête (compte, version) doit tenir aussi
 const MAX_CONFIRMED = 5000;
@@ -33,7 +32,7 @@ const SAVE_MS = 250, REDO_MS = 60_000;
 const wire = (e) => ({ opId: e.opId, name: e.name, params: e.params, depotId: e.depotId, at: e.at });
 const weigh = (e) => new TextEncoder().encode(JSON.stringify(wire(e))).length;
 
-export class AuthExpired extends Error {
+class AuthExpired extends Error {
   constructor() { super('Session serveur expirée'); this.name = 'AuthExpired'; }
 }
 
@@ -57,7 +56,7 @@ const LABELS = {
 const MOVE_LABELS = { moveStock: ['Entrée', 'Sortie'], moveBatch: ['Entrée groupée', 'Sortie groupée'] };
 
 /** Libellé lisible d'une opération (file d'attente, refus). */
-export function describeOp(entry, db) {
+function describeOp(entry, db) {
   const p = entry?.params && typeof entry.params === 'object' ? entry.params : {};
   const base = MOVE_LABELS[entry?.name]?.[p.type === 'in' ? 0 : 1] ?? LABELS[entry?.name] ?? 'Opération';
   if (Array.isArray(p.lines) && p.lines.length && /^(moveBatch|takeForJob|returnFromJob)$/.test(entry.name)) return `${base} · ${plural(p.lines.length, 'référence')}`;
@@ -147,7 +146,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     const id = uid();
     undoAll();
     try {
-      Promise.resolve(replica.save({ id, v, db, ops: [...confirmed].slice(-2000), savedAt: now().toISOString() })).catch((e) => { if (base === id) lost(e); });
+      Promise.resolve(replica.save({ id, v, db, ops: [...confirmed].slice(-2000) })).catch((e) => { if (base === id) lost(e); });
     } finally { redoAll(); }
     base = id;
     unsaved = [];
@@ -242,7 +241,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     for (const r of results) {
       dropped.add(r.opId);
       const e = batch.find((x) => x.opId === r.opId);
-      list.unshift({ opId: r.opId, name: e?.name, label: describeOp(e, db), message: r.message || 'Refusée par le serveur.', code: r.code, at: e?.at, by: e?.user?.name, seenAt: null });
+      list.unshift({ opId: r.opId, name: e?.name, label: describeOp(e, db), message: r.message || 'Refusée par le serveur.', code: r.code, at: e?.at, by: e?.user?.name });
     }
     try { storage.setItem(KEYS.syncRejected, JSON.stringify(list.slice(0, MAX_REJECTED))); } catch { /* quota : le toast reste */ }
     emit('rejected', results.map((r) => ({ ...r, label: describeOp(batch.find((x) => x.opId === r.opId), db) })));
@@ -315,10 +314,8 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
 
   async function checkSession() {
     const r = await api.get('/api/session').catch(() => null);
-    if (!r) return null;
-    if (r.status === 200) { serverUser = r.json.user.id; setAuth('ok'); return r.json; }
-    if (r.status === 401) setAuth('expired');
-    return null;
+    if (r?.status === 200) { serverUser = r.json.user.id; setAuth('ok'); }
+    if (r?.status === 401) setAuth('expired');
   }
 
   function setAuth(next) {
@@ -329,10 +326,7 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
   }
 
   function status() {
-    const q = live();
-    const mine = q.filter((e) => e.user.id === serverUser).length;
-    const others = [...new Set(q.filter((e) => e.user.id !== serverUser).map((e) => e.user.name))];
-    const s = { v, connected, reachable, auth, pending: q.length, mine, others, rejected: readList(KEYS.syncRejected), lastSync, lastError };
+    const s = { v, connected, reachable, auth, pending: live().length, rejected: readList(KEYS.syncRejected), lastSync, lastError };
     emit('status', s);
     return s;
   }
@@ -412,7 +406,5 @@ export function createSyncEngine({ api, storage, replica, now = () => new Date()
     /** L'application passe en arrière-plan ou se ferme : ce qui n'est pas encore enregistré l'est maintenant. */
     persist: () => persistNow({ quiet: true }),
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
-    /** Arrêt (tests) : minuteries annulées. */
-    stop() { clearTimer(retryTimer); clearTimer(persistTimer); clearTimer(kickTimer); retryTimer = persistTimer = kickTimer = null; },
   };
 }

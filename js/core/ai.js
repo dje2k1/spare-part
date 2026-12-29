@@ -7,7 +7,7 @@
 //
 // Le JSON renvoyé par le modèle est une donnée NON FIABLE : il est validé et assaini champ par champ.
 import { KEYS, LIMITS } from './config.js';
-import { intIn } from '../lib/text.js';
+import { intIn, clean } from '../lib/text.js';
 
 export const AI = {
   url: 'https://api.anthropic.com/v1/messages',
@@ -82,8 +82,6 @@ export function buildRequest({ base64, mime = 'image/jpeg' }) {
 }
 
 // ── Réponse ──
-export const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-
 /** Extrait le premier objet JSON équilibré d'un texte (tolère balises ``` et texte parasite). */
 export function extractJson(text) {
   const s = String(text ?? '').replace(/```(?:json)?/gi, '');
@@ -116,19 +114,19 @@ export function parseResponse(data) {
   const raw = readAnswer(data);
   const priorities = ['high', 'medium', 'low'];
   const parts = (Array.isArray(raw.spare_parts) ? raw.spare_parts : []).flatMap((p) => {
-    const name = str(p?.name, LIMITS.name);
+    const name = clean(p?.name, LIMITS.name);
     if (!name) return [];
     return [{
-      name, family: str(p.family, LIMITS.short), description: str(p.description, 160),
+      name, family: clean(p.family, LIMITS.short), description: clean(p.description, 160),
       typical_threshold: intIn(p.typical_threshold, 0, 100000, 5),
       priority: priorities.includes(p.priority) ? p.priority : 'medium',
     }];
   }).slice(0, AI.maxParts).map((p, i) => ({ ...p, id: `p${i}` })); // on écarte les entrées vides AVANT de plafonner
   return {
     product: {
-      name: str(raw.product_name, LIMITS.name) || 'Produit non identifié',
-      description: str(raw.product_description, 240),
-      category: str(raw.product_category, LIMITS.short),
+      name: clean(raw.product_name, LIMITS.name) || 'Produit non identifié',
+      description: clean(raw.product_description, 240),
+      category: clean(raw.product_category, LIMITS.short),
       confidence: ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'low',
     },
     parts,
@@ -165,7 +163,7 @@ export async function callApi({ apiKey, request, fetchImpl = globalThis.fetch.bi
   if (!res.ok) {
     if (res.status === 401) throw new AiError('Clé API invalide ou révoquée. Saisissez-en une nouvelle.', { code: 'auth', clearKey: true });
     let detail = '';
-    try { detail = str((await res.json())?.error?.message, 160); } catch { /* corps non JSON */ }
+    try { detail = clean((await res.json())?.error?.message, 160); } catch { /* corps non JSON */ }
     const base = HTTP_MESSAGES[res.status] ?? (res.status >= 500 ? HTTP_MESSAGES[500] : `Erreur API (${res.status}).`);
     throw new AiError(detail && res.status === 400 ? `${base} (${detail})` : base, { code: `http${res.status}` });
   }
@@ -185,7 +183,7 @@ export async function callServer({ url, body, fetchImpl = globalThis.fetch.bind(
   try { data = await res.json(); } catch { /* corps non JSON */ }
   if (!res.ok) {
     if (res.status === 401) throw new AiError('Session expirée : reconnectez-vous pour analyser une photo.', { code: 'session' });
-    throw new AiError(str(data?.error, 200) || `Erreur du serveur (${res.status}).`, { code: `http${res.status}` });
+    throw new AiError(clean(data?.error, 200) || `Erreur du serveur (${res.status}).`, { code: `http${res.status}` });
   }
   return data;
 }

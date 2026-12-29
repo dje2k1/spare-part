@@ -88,6 +88,9 @@ export function listenWedge(onCode) {
   return () => document.removeEventListener('keydown', handler, true);
 }
 
+/** Viseur de la caméra : quatre coins et la ligne de lecture. */
+export const RETICLE = html`<div class="reticle" aria-hidden="true"><i class="reticle__c reticle__c--tl"></i><i class="reticle__c reticle__c--tr"></i><i class="reticle__c reticle__c--bl"></i><i class="reticle__c reticle__c--br"></i><i class="reticle__line"></i></div>`;
+
 let cam = null;
 
 /**
@@ -100,10 +103,10 @@ export function openCamera({ title = 'Scanner', hint = 'Visez le code-barres de 
     body: html`<div class="camsheet">
       <div class="scanner" id="camsheet-box" data-state="starting">
         <div id="camsheet-video" class="scanner__video"></div>
-        <div class="reticle" aria-hidden="true"><i class="reticle__c reticle__c--tl"></i><i class="reticle__c reticle__c--tr"></i><i class="reticle__c reticle__c--bl"></i><i class="reticle__c reticle__c--br"></i><i class="reticle__line"></i></div>
+        ${RETICLE}
         <div class="scanner__start" id="camsheet-msg"><span class="spinner" role="status"></span><span class="scanner__hint">Démarrage de la caméra…</span></div>
       </div>
-      <p class="muted center" id="camsheet-hint">${hint}</p>
+      <p class="muted center">${hint}</p>
       <p class="camsheet__last" id="camsheet-last" aria-live="polite"></p>${more}</div>`,
     foot: html`<button type="button" class="btn btn--secondary btn--block" data-action="sheet.close">Terminer</button>`,
     onClose: () => { cam?.stop(); cam = null; },

@@ -66,6 +66,9 @@ export function html(strings, ...values) {
   return new SafeHtml(out);
 }
 
+/** Texte saisi ou reçu, remis au propre : une ligne, sans caractère de contrôle, `max` caractères au plus. */
+export const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
 /** Normalise pour la recherche : minuscules, sans accents, œ→oe, æ→ae. */
 export const fold = (s) =>
   String(s ?? '')

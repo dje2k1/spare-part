@@ -79,7 +79,7 @@ function startAt(user, depotId) {
 
 /** `key` : reconnue par l'appareil (Face ID, empreinte), sans taper son PIN. */
 export function startSession(user, depotId, { key = false } = {}) {
-  state.session = { user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId, loginAt: Date.now() };
+  state.session = { user: { id: user.id, name: user.name, role: user.role, depotId: user.depotId }, depotId };
   if (!state.serverMode) run(recordAuth, { kind: key ? 'key-login' : 'login' }); // en mode serveur, la connexion est journalisée par le serveur
   if (!key) prefs.set('pins', prefs.get('pins', 0) + 1); // PIN tapés ici : voir unlock.js, `unlockOffer`
   prefs.set('lastDepot', depotId);
